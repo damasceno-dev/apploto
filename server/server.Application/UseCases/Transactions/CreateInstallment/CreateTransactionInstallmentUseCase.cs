@@ -32,9 +32,8 @@ public class CreateTransactionInstallmentUseCase(
         string? idempotencyKey,
         CancellationToken ct = default)
     {
-        Validate(request);
-        var branchUser = await authenticationService.GetAuthenticatedBranchUser();
         var utcNow = branchClock.UtcNow();
+        var branchUser = await authenticationService.GetAuthenticatedBranchUser();
 
         var replay = await financialCommandIdempotency
             .TryReplay<RequestCreateTransactionInstallmentJson, ResponseCreateTransactionInstallmentJson>(
@@ -47,6 +46,9 @@ public class CreateTransactionInstallmentUseCase(
                 ct);
         if (replay is not null)
             return replay;
+
+        // A committed original intent remains recoverable after the branch day changes.
+        Validate(request, branchClock.LocalBusinessDate(utcNow));
 
         await using var coordination = await dailyCloseAccountCoordination.Acquire(
             branchUser.BranchId,
@@ -124,9 +126,9 @@ public class CreateTransactionInstallmentUseCase(
         return response;
     }
 
-    private static void Validate(RequestCreateTransactionInstallmentJson request)
+    private static void Validate(RequestCreateTransactionInstallmentJson request, DateTime businessToday)
     {
-        var result = new CreateTransactionInstallmentFluentValidation().Validate(request);
+        var result = new CreateTransactionInstallmentFluentValidation(businessToday).Validate(request);
         if (result.IsValid is false)
         {
             throw new OnValidationException(result.Errors.Select(e => e.ErrorMessage).ToList());

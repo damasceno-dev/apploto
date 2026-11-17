@@ -9,7 +9,7 @@ public class CreateTransactionInstallmentFluentValidation : AbstractValidator<Re
     internal const int MinimumInstallments = 2; // One cheque is handled by CreateTransactionUseCase
     internal const int MaximumInstallments = 24;
 
-    public CreateTransactionInstallmentFluentValidation()
+    public CreateTransactionInstallmentFluentValidation(DateTime businessToday)
     {
         RuleFor(request => request.OpeningAcknowledgment!)
             .SetValidator(new Sessions.Start.SessionOpeningAcknowledgmentFluentValidation())
@@ -62,7 +62,7 @@ public class CreateTransactionInstallmentFluentValidation : AbstractValidator<Re
                 .WithMessage(ResourcesErrorMessages.TRANSACTION_CHEQUE_REQUIRES_DUE_DATE);
 
             RuleFor(r => r.DueDate)
-                .Must(dueDate => dueDate is null || dueDate.Value.Date > DateTime.Today)
+                .Must(dueDate => dueDate is null || dueDate.Value.Date > businessToday.Date)
                 .WithMessage(ResourcesErrorMessages.TRANSACTION_INSTALLMENT_FIRST_DUE_DATE_MUST_BE_FUTURE);
         });
 
@@ -93,7 +93,7 @@ public class CreateTransactionInstallmentFluentValidation : AbstractValidator<Re
                 .WithMessage(ResourcesErrorMessages.TRANSACTION_DUE_DATE_BEFORE_DATE);
 
             RuleFor(r => r)
-                .Must(FirstDueDateIsInFuture)
+                .Must(request => FirstDueDateIsInFuture(request, businessToday))
                 .WithMessage(ResourcesErrorMessages.TRANSACTION_INSTALLMENT_FIRST_DUE_DATE_MUST_BE_FUTURE);
 
             RuleFor(r => r)
@@ -120,10 +120,10 @@ public class CreateTransactionInstallmentFluentValidation : AbstractValidator<Re
                request.Installments.All(installment => installment.DueDate >= request.Date);
     }
 
-    private static bool FirstDueDateIsInFuture(RequestCreateTransactionInstallmentJson request)
+    private static bool FirstDueDateIsInFuture(RequestCreateTransactionInstallmentJson request, DateTime businessToday)
     {
         return HasAllowedInstallmentCount(request.Installments) &&
-               request.Installments[0].DueDate.Date > DateTime.Today;
+               request.Installments[0].DueDate.Date > businessToday.Date;
     }
 
     private static bool DueDatesAreStrictlyIncreasing(RequestCreateTransactionInstallmentJson request)

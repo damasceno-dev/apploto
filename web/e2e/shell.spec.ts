@@ -104,7 +104,7 @@ test('compact shell drawer supports Escape and keyboard focus return', async ({ 
   await expect(page.getByRole('dialog', { name: 'Menu de navegação' })).toHaveCount(0);
 });
 
-test('every visible management destination resolves to its protected catalog placeholder', async ({
+test('every visible management destination resolves to its protected product or catalog boundary', async ({
   page,
 }) => {
   await login(page, state.users.ana);
@@ -121,9 +121,18 @@ test('every visible management destination resolves to its protected catalog pla
     const response = await page.goto(`${state.webUrl}${link.href}`);
     expect(response?.status()).toBe(200);
     await expect(page.getByRole('heading', { name: link.title, exact: true })).toBeVisible();
-    await expect(
-      page.getByText('Esta função estará disponível em uma próxima etapa.'),
-    ).toBeVisible();
+    const delivered = [
+      '/gestao/fila',
+      '/gestao/liquidacoes',
+      '/transacoes',
+      '/transacoes/nova',
+      '/transacoes/cheque-pre-datado/novo',
+      '/clientes',
+      '/gestao/implantacao',
+    ].some((route) => link.href === `/f/${state.branches.alfa}${route}`);
+    const boundary = page.getByText('Esta função estará disponível em uma próxima etapa.');
+    if (delivered) await expect(boundary).toHaveCount(0);
+    else await expect(boundary).toBeVisible();
   }
   const unknown = await page.goto(branchUrl(state, state.branches.alfa, '/gestao/inventado'));
   expect(unknown?.status()).toBe(404);
@@ -253,7 +262,9 @@ test('foreground rechecks account loss and link loss without claiming removal hi
         admin.token,
       );
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await expect(page.getByText('Seu operador ainda não tem uma conta disponível.')).toBeVisible();
+    await expect(
+      page.getByText('Você ainda não tem um terminal atribuído.', { exact: true }),
+    ).toBeVisible();
     await admin.call(
       'PUT',
       `/operator/${employee.id}`,
@@ -261,7 +272,11 @@ test('foreground rechecks account loss and link loss without claiming removal hi
       admin.token,
     );
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await expect(page.getByText('Seu login ainda não está vinculado a um operador.')).toBeVisible();
+    await expect(
+      page.getByText('Seu login ainda não está vinculado a um operador desta filial.', {
+        exact: true,
+      }),
+    ).toBeVisible();
   } finally {
     await admin.call(
       'PUT',

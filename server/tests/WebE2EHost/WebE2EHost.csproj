@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../server.API/server.API.csproj" /></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../server.API/Network/*.cs" Link="Network/%(Filename)%(Extension)" />
+    <Compile Include="../../server.API/Configuration/AccountSecurityConfiguration.cs" Link="Configuration/AccountSecurityConfiguration.cs" />
+    <Compile Include="../../server.API/Configuration/SecurityRateLimits.cs" Link="Configuration/SecurityRateLimits.cs" />
+    <Compile Include="../../server.API/Configuration/TrustedProxyConfiguration.cs" Link="Configuration/TrustedProxyConfiguration.cs" />
+  </ItemGroup>
+</Project>
