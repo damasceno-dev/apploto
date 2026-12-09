@@ -130,7 +130,7 @@ function CloseForm({
   review: ResponseDailyCloseReviewJson;
   correction: boolean;
 }) {
-  const { snapshot, engine } = useSession();
+  const { snapshot } = useSession();
   const shell = useShell();
   const client = useScopedApiClient();
   const reads = useDayReads();
@@ -253,12 +253,12 @@ function CloseForm({
     const ifMatch = toIfMatch(form.version());
     void conferir.run(
       conferirFingerprint,
-      (key) =>
+      (key, bound) =>
         postSessionSessionIdConferir(
           session.id,
           conferirBody,
           { 'Idempotency-Key': key, 'If-Match': ifMatch },
-          { client: engine.client() },
+          { client: bound },
         ),
       (result) => {
         form.adopt(result.data.session);
@@ -273,12 +273,12 @@ function CloseForm({
     const ifMatch = toIfMatch(form.version());
     void recount.run(
       JSON.stringify(['recount', session.id, form.version(), previousAttemptId]),
-      (key) =>
+      (key, bound) =>
         postSessionSessionIdRecount(
           session.id,
           { previousAttemptId },
           { 'Idempotency-Key': key, 'If-Match': ifMatch },
-          { client: engine.client() },
+          { client: bound },
         ),
       (result) => {
         form.adopt(result.data);
@@ -298,13 +298,8 @@ function CloseForm({
     };
     void submit.run(
       JSON.stringify(['submit', session.id, form.version(), body]),
-      () =>
-        postSessionSessionIdSubmit(
-          session.id,
-          body,
-          { 'If-Match': ifMatch },
-          { client: engine.client() },
-        ),
+      (_key, bound) =>
+        postSessionSessionIdSubmit(session.id, body, { 'If-Match': ifMatch }, { client: bound }),
       async (result) => {
         form.adopt(result.data);
         setUndo({});
@@ -353,6 +348,8 @@ function CloseForm({
       ) : null}
       <RetainedNotice
         visible={!!form.draft.retained}
+        draft={form.draft}
+        locked={readOnly || (busy && !form.saving)}
         onRestore={() => {
           const retained = form.draft.retained!.input;
           form.draft.dismissRetained();
@@ -397,6 +394,7 @@ function CloseForm({
         count={count}
         stillObserved={stillObserved}
         setStillObserved={setStillObserved}
+        stillObservedLocked={conferir.locked}
         omitted={omitted}
       />
       <Card title="Contagem por produto" testID="close-count">
@@ -641,7 +639,7 @@ function CloseForm({
             onPress={() =>
               void recall.run(
                 JSON.stringify(['recall', session.id, form.version()]),
-                () => postSessionSessionIdRecall(session.id, { client: engine.client() }),
+                (_key, bound) => postSessionSessionIdRecall(session.id, { client: bound }),
                 async () => {
                   toast.show('Envio desfeito.');
                   await refreshAll();
@@ -828,11 +826,14 @@ function Conference({
   count,
   stillObserved,
   setStillObserved,
+  stillObservedLocked,
   omitted,
 }: {
   count: ResponseDailyCloseReviewJson['count'];
   stillObserved: boolean;
   setStillObserved: (v: boolean) => void;
+  /** Part of what Conferir sends: closed while it is on the way or its outcome is unknown. */
+  stillObservedLocked: boolean;
   omitted: ReturnType<typeof omittedOpeningProducts>;
 }) {
   const state = count.candidateState;
@@ -870,6 +871,7 @@ function Conference({
               testID="close-still-observed"
               label="Confirmo que esta contagem ainda representa o caixa"
               checked={stillObserved}
+              disabled={stillObservedLocked}
               onCheckedChange={setStillObserved}
             />
           ) : null}
@@ -1081,7 +1083,7 @@ function Custody({
   history: UseQueryResult<ResponseDailyCloseHistoryJson>;
   refresh: () => Promise<unknown>;
 }) {
-  const { engine, snapshot } = useSession();
+  const { snapshot } = useSession();
   const client = useScopedApiClient();
   const reads = useDayReads();
   const toast = useToast();
@@ -1112,6 +1114,9 @@ function Custody({
   const exception = !mine;
   const needsReason = exception;
   const reasonText = reason.trim();
+  // The reason and the next operator close while any of these commands is on the way or its outcome
+  // is unknown (`locked`): a retry sends what was sent, and its answer changes this panel.
+  const locked = finish.locked || offer.locked || withdraw.locked;
   const after = async (message: string) => {
     toast.show(message);
     await queries.invalidateQueries({ queryKey: ['day', snapshot.scope] });
@@ -1162,6 +1167,7 @@ function Custody({
           testID="close-custody-reason"
           value={reason}
           maxLength={500}
+          disabled={locked}
           onChangeText={setReason}
         />
       </FormField>
@@ -1197,12 +1203,12 @@ function Custody({
           onPress={() =>
             void withdraw.run(
               JSON.stringify(['withdraw', pending.id, pending.version, reasonText]),
-              () =>
+              (_key, bound) =>
                 postSessionHandoverHandoverIdWithdraw(
                   pending.id,
                   { reason: reasonText },
                   { 'If-Match': toIfMatch(pending.version) },
-                  { client: engine.client() },
+                  { client: bound },
                 ),
               () => after('Passagem retirada.'),
             )
@@ -1223,12 +1229,12 @@ function Custody({
               const ifMatch = toIfMatch(version());
               void finish.run(
                 JSON.stringify(['finish', session.id, version(), reasonText]),
-                (key) =>
+                (key, bound) =>
                   postSessionSessionIdFinish(
                     session.id,
                     reasonText ? { reason: reasonText } : {},
                     { 'Idempotency-Key': key, 'If-Match': ifMatch },
-                    { client: engine.client() },
+                    { client: bound },
                   ),
                 () => after('Turno encerrado.'),
               );
@@ -1246,6 +1252,7 @@ function Custody({
                     <Select
                       testID="close-offer-incoming"
                       value={incoming}
+                      disabled={locked}
                       onValueChange={setIncoming}
                       options={operators.data
                         .filter((o) => o.id !== session.custody.custodianOperatorId)
@@ -1281,12 +1288,12 @@ function Custody({
                     const ifMatch = toIfMatch(version());
                     void offer.run(
                       JSON.stringify(['offer', session.id, version(), body]),
-                      (key) =>
+                      (key, bound) =>
                         postSessionSessionIdHandover(
                           session.id,
                           body,
                           { 'Idempotency-Key': key, 'If-Match': ifMatch },
-                          { client: engine.client() },
+                          { client: bound },
                         ),
                       () => after('Passagem oferecida.'),
                     );

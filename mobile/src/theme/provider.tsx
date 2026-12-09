@@ -31,6 +31,7 @@ import {
   type ThemePreference,
 } from './theme';
 import { colorVariables, nativeTokens } from './token-adapter';
+import { inOrder } from '../storage/in-order';
 
 /** Device storage for the preference only — never the session/credential store. */
 export interface ThemePreferenceStore {
@@ -173,7 +174,8 @@ export function ThemeProvider({
       apply(next);
       const write = ++writes.current;
       try {
-        await store.setItem(themePreferenceKey, next);
+        // In the order chosen: an earlier choice never lands after a later one.
+        await inOrder(store, themePreferenceKey, () => store.setItem(themePreferenceKey, next));
         if (write === writes.current) setPersistFailed(false);
       } catch {
         if (write === writes.current) setPersistFailed(true);

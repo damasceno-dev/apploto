@@ -30,14 +30,15 @@ import {
   ConfirmDialog,
   DetailList,
   EmptyState,
+  FieldsLocked,
   FormField,
+  moveFocusTo,
   Notice,
   Overlay,
   Radio,
   RadioGroup,
   Select,
   TextField,
-  moveFocusTo,
   useToast,
 } from '@/ui';
 import {
@@ -286,7 +287,7 @@ export function AccountsScreen() {
         <AccountDialog
           key={`${dialog.kind}:${dialog.kind === 'create' ? dialog.type : dialog.account.id}`}
           dialog={dialog}
-          visible={reads}
+          visible
           accounts={list}
           terminals={terminalList}
           returnFocus={trigger}
@@ -426,7 +427,6 @@ function AccountCreate({
     if (!composed.ok) return setProblem(composed.reason);
     void command.run(
       async () => {
-        const kept = await draft.keep(candidate, base);
         const { request } = composed;
         const result =
           request.route === 'bank'
@@ -434,17 +434,17 @@ function AccountCreate({
             : request.route === 'safe'
               ? await safe.mutateAsync({ data: request.data })
               : await terminal.mutateAsync({ data: request.data });
-        return { result, kept };
+        return { result };
       },
-      async ({ result, kept }) => {
+      async ({ result }) => {
         // The 201 is the receipt: record it before anything else can fail, so no recovery path
         // makes this non-idempotent create sendable again. Close only after a reread succeeds.
         written.confirm();
-        await draft.acknowledge(kept);
         toast.show(`Conta ${result.data.name} criada no servidor.`);
         await refetch();
         written.settle();
       },
+      draft.sending(candidate, base),
     );
   };
   const reconcile = () =>
@@ -465,7 +465,8 @@ function AccountCreate({
       title={`Adicionar ${kindLabels[type].toLowerCase()}`}
       busy={busy}
       returnFocus={returnFocus}
-      onDismiss={cancel}
+      // Closed without Cancelar: leaving it, its text is kept, or the person is asked.
+      onDismiss={() => draft.leave(onClose)}
       testID="account-editor"
       footer={
         <>
@@ -482,118 +483,127 @@ function AccountCreate({
         </>
       }
     >
-      <RetainedNotice
-        visible={!!draft.retained}
-        onRestore={() => {
-          const value = draft.retained!.input;
-          inputRef.current = value;
-          setInput(value);
-          draft.dismissRetained();
-        }}
-      />
-      {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
-      {checked ? (
-        <Notice
-          kind="info"
-          testID="account-reconciled"
-          title={
-            checked.length
-              ? `Contas ativas com este nome: ${checked.map((a) => `${a.name} (${accountTypeLabels[a.type]})`).join('; ')}.`
-              : 'Nenhuma conta ativa com este nome na releitura.'
-          }
-          body="Confira antes de salvar de novo; nada é reenviado automaticamente."
+      {draft.leaveQuestion}
+      <FieldsLocked locked={command.locked}>
+        <RetainedNotice
+          visible={!!draft.retained}
+          draft={draft}
+          locked={command.locked}
+          onRestore={() => {
+            const value = draft.retained!.input;
+            inputRef.current = value;
+            setInput(value);
+            draft.dismissRetained();
+          }}
         />
-      ) : null}
-      <CommandNotices
-        command={command}
-        receipt="Conta criada no servidor."
-        reconcile={reconcile}
-        reconcileLabel="Reler contas para conferir"
-      />
-      {problem ? <Notice kind="danger" title={problem} /> : null}
-      {type === 'Safe' ? <AppText variant="helper">{SAFE_EXPLANATION}</AppText> : null}
-      <FormField label="Nome" required>
-        <TextField
-          testID="account-name"
-          value={input.name}
-          maxLength={255}
-          onChangeText={(name) => change({ ...input, name })}
+        {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
+        {checked ? (
+          <Notice
+            kind="info"
+            testID="account-reconciled"
+            title={
+              checked.length
+                ? `Contas ativas com este nome: ${checked.map((a) => `${a.name} (${accountTypeLabels[a.type]})`).join('; ')}.`
+                : 'Nenhuma conta ativa com este nome na releitura.'
+            }
+            body="Confira antes de salvar de novo; nada é reenviado automaticamente."
+          />
+        ) : null}
+        <CommandNotices
+          command={command}
+          receipt="Conta criada no servidor."
+          reconcile={reconcile}
+          reconcileLabel="Reler contas para conferir"
         />
-      </FormField>
-      <FormField label="Instituição">
-        <TextField
-          testID="account-institution"
-          value={input.institution}
-          onChangeText={(institution) => change({ ...input, institution })}
-        />
-      </FormField>
-      <FormField label="Número">
-        <TextField
-          testID="account-number"
-          value={input.number}
-          onChangeText={(number) => change({ ...input, number })}
-        />
-      </FormField>
-      {type === 'Terminal' ? (
-        <>
-          <FormField label="Conta fiado" helper={PAIRING_GRANTS_NOTHING}>
-            <RadioGroup
-              testID="account-pairing"
-              value={input.pairing}
-              onValueChange={(pairing) =>
-                change({ ...input, pairing: pairing as AccountInput['pairing'], tabAccountId: '' })
-              }
-            >
-              <Radio
-                value="new"
-                label="Criar conta fiado nova"
-                description="Uma conta fiado nova, com o mesmo nome, nasce pareada a este caixa."
-                testID="account-pairing-new"
-              />
-              <Radio
-                value="existing"
-                label="Usar uma conta fiado existente"
-                description={
-                  tabs.length ? undefined : 'Nenhuma conta fiado sem caixa nesta leitura.'
+        {problem ? <Notice kind="danger" title={problem} /> : null}
+        {type === 'Safe' ? <AppText variant="helper">{SAFE_EXPLANATION}</AppText> : null}
+        <FormField label="Nome" required>
+          <TextField
+            testID="account-name"
+            value={input.name}
+            maxLength={255}
+            onChangeText={(name) => change({ ...input, name })}
+          />
+        </FormField>
+        <FormField label="Instituição">
+          <TextField
+            testID="account-institution"
+            value={input.institution}
+            onChangeText={(institution) => change({ ...input, institution })}
+          />
+        </FormField>
+        <FormField label="Número">
+          <TextField
+            testID="account-number"
+            value={input.number}
+            onChangeText={(number) => change({ ...input, number })}
+          />
+        </FormField>
+        {type === 'Terminal' ? (
+          <>
+            <FormField label="Conta fiado" helper={PAIRING_GRANTS_NOTHING}>
+              <RadioGroup
+                testID="account-pairing"
+                value={input.pairing}
+                onValueChange={(pairing) =>
+                  change({
+                    ...input,
+                    pairing: pairing as AccountInput['pairing'],
+                    tabAccountId: '',
+                  })
                 }
-                disabled={tabs.length === 0}
-                testID="account-pairing-existing"
-              />
-              <Radio
-                value="none"
-                label="Sem conta fiado"
-                description={NO_TAB_CONSEQUENCE}
-                testID="account-pairing-none"
-              />
-            </RadioGroup>
-          </FormField>
-          {input.pairing === 'existing' ? (
-            <FormField label="Conta fiado existente" required>
+              >
+                <Radio
+                  value="new"
+                  label="Criar conta fiado nova"
+                  description="Uma conta fiado nova, com o mesmo nome, nasce pareada a este caixa."
+                  testID="account-pairing-new"
+                />
+                <Radio
+                  value="existing"
+                  label="Usar uma conta fiado existente"
+                  description={
+                    tabs.length ? undefined : 'Nenhuma conta fiado sem caixa nesta leitura.'
+                  }
+                  disabled={tabs.length === 0}
+                  testID="account-pairing-existing"
+                />
+                <Radio
+                  value="none"
+                  label="Sem conta fiado"
+                  description={NO_TAB_CONSEQUENCE}
+                  testID="account-pairing-none"
+                />
+              </RadioGroup>
+            </FormField>
+            {input.pairing === 'existing' ? (
+              <FormField label="Conta fiado existente" required>
+                <Select
+                  testID="account-existing-tab"
+                  value={input.tabAccountId || null}
+                  onValueChange={(tabAccountId) => change({ ...input, tabAccountId })}
+                  options={tabs.map((t) => ({ value: t.id, label: t.name }))}
+                  emptyText="Nenhuma conta fiado sem caixa."
+                />
+              </FormField>
+            ) : null}
+            <FormField label="Terminal CAIXA" helper={TERMINAL_EXPLANATION}>
               <Select
-                testID="account-existing-tab"
-                value={input.tabAccountId || null}
-                onValueChange={(tabAccountId) => change({ ...input, tabAccountId })}
-                options={tabs.map((t) => ({ value: t.id, label: t.name }))}
-                emptyText="Nenhuma conta fiado sem caixa."
+                testID="account-terminal-id"
+                value={input.terminalId}
+                onValueChange={(terminalId) => change({ ...input, terminalId })}
+                options={[
+                  { value: '', label: 'Criar referência com o nome do caixa' },
+                  ...terminals.map((t) => ({
+                    value: t.id,
+                    label: t.externalReference ? `${t.name} (${t.externalReference})` : t.name,
+                  })),
+                ]}
               />
             </FormField>
-          ) : null}
-          <FormField label="Terminal CAIXA" helper={TERMINAL_EXPLANATION}>
-            <Select
-              testID="account-terminal-id"
-              value={input.terminalId}
-              onValueChange={(terminalId) => change({ ...input, terminalId })}
-              options={[
-                { value: '', label: 'Criar referência com o nome do caixa' },
-                ...terminals.map((t) => ({
-                  value: t.id,
-                  label: t.externalReference ? `${t.name} (${t.externalReference})` : t.name,
-                })),
-              ]}
-            />
-          </FormField>
-        </>
-      ) : null}
+          </>
+        ) : null}
+      </FieldsLocked>
     </Overlay>
   );
 }
@@ -639,19 +649,18 @@ function AccountEditor({
     const candidate = inputRef.current;
     void command.run(
       async () => {
-        const kept = await draft.keep(candidate, base);
         const result = await update.mutateAsync({
           accountId: account.id,
           data: accountUpdatePayload(candidate),
         });
-        return { kept, result };
+        return { result };
       },
-      async ({ kept }) => {
+      async () => {
         setSaved(true);
-        await draft.acknowledge(kept);
         toast.show('Conta salva no servidor.');
         await refetch();
       },
+      draft.sending(candidate, base),
     );
   };
   return (
@@ -660,7 +669,8 @@ function AccountEditor({
       title={`Editar ${account.name}`}
       busy={command.pending}
       returnFocus={returnFocus}
-      onDismiss={cancel}
+      // Closed without Cancelar: leaving it, its text is kept, or the person is asked.
+      onDismiss={() => draft.leave(onClose)}
       testID="account-editor"
       footer={
         <>
@@ -683,51 +693,56 @@ function AccountEditor({
         </>
       }
     >
-      <RetainedNotice
-        visible={!!draft.retained}
-        onRestore={() => {
-          const value = draft.retained!.input;
-          inputRef.current = value;
-          setInput(value);
-          draft.dismissRetained();
-        }}
-      />
-      {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
-      {saved && !command.postWriteError ? (
-        <Notice kind="success" title="Conta salva no servidor." />
-      ) : null}
-      <CommandNotices
-        command={command}
-        receipt="Conta salva no servidor."
-        reconcile={() =>
-          void refetch()
-            .then(() => command.clear())
-            .catch(() => undefined)
-        }
-      />
-      <AppText testID="account-type-readonly">{`Tipo: ${accountTypeLabels[account.type]} (não muda depois de criada)`}</AppText>
-      <FormField label="Nome" required>
-        <TextField
-          testID="account-name"
-          value={input.name}
-          maxLength={255}
-          onChangeText={(name) => change({ ...input, name })}
+      {draft.leaveQuestion}
+      <FieldsLocked locked={command.locked}>
+        <RetainedNotice
+          visible={!!draft.retained}
+          draft={draft}
+          locked={command.locked}
+          onRestore={() => {
+            const value = draft.retained!.input;
+            inputRef.current = value;
+            setInput(value);
+            draft.dismissRetained();
+          }}
         />
-      </FormField>
-      <FormField label="Instituição">
-        <TextField
-          testID="account-institution"
-          value={input.institution}
-          onChangeText={(institution) => change({ ...input, institution })}
+        {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
+        {saved && !command.postWriteError ? (
+          <Notice kind="success" title="Conta salva no servidor." />
+        ) : null}
+        <CommandNotices
+          command={command}
+          receipt="Conta salva no servidor."
+          reconcile={() =>
+            void refetch()
+              .then(() => command.clear())
+              .catch(() => undefined)
+          }
         />
-      </FormField>
-      <FormField label="Número">
-        <TextField
-          testID="account-number"
-          value={input.number}
-          onChangeText={(number) => change({ ...input, number })}
-        />
-      </FormField>
+        <AppText testID="account-type-readonly">{`Tipo: ${accountTypeLabels[account.type]} (não muda depois de criada)`}</AppText>
+        <FormField label="Nome" required>
+          <TextField
+            testID="account-name"
+            value={input.name}
+            maxLength={255}
+            onChangeText={(name) => change({ ...input, name })}
+          />
+        </FormField>
+        <FormField label="Instituição">
+          <TextField
+            testID="account-institution"
+            value={input.institution}
+            onChangeText={(institution) => change({ ...input, institution })}
+          />
+        </FormField>
+        <FormField label="Número">
+          <TextField
+            testID="account-number"
+            value={input.number}
+            onChangeText={(number) => change({ ...input, number })}
+          />
+        </FormField>
+      </FieldsLocked>
     </Overlay>
   );
 }
@@ -890,6 +905,7 @@ function AccountCommand({
           <Select
             testID="account-pair-choice"
             value={choice}
+            disabled={command.locked}
             onValueChange={setChoice}
             options={tabs.map((t) => ({ value: t.id, label: t.name }))}
             emptyText="Nenhuma conta fiado sem caixa. Crie uma conta fiado para este caixa."
@@ -903,6 +919,7 @@ function AccountCommand({
             <Select
               testID="account-terminal-choice"
               value={choice}
+              disabled={command.locked}
               onValueChange={setChoice}
               options={terminalOptions.map((t) => ({
                 value: t.id,

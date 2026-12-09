@@ -15,6 +15,7 @@ import {
   ScrollView,
   TextInput,
   type ScrollViewProps,
+  type View,
 } from 'react-native';
 import { spacing } from '@/theme/style';
 
@@ -56,6 +57,17 @@ export function useRevealFocused() {
   return useContext(RevealContext);
 }
 
+const ScrollIntoViewContext = createContext<(node: View | null | undefined) => void>(
+  () => undefined,
+);
+/**
+ * Scrolls the screen so a mounted row is visible again (a report returning from a drill-down to
+ * the row that opened it). A node that is gone is skipped: the caller decides the fallback.
+ */
+export function useScrollIntoView() {
+  return useContext(ScrollIntoViewContext);
+}
+
 /**
  * A screen's scroll container that keeps the focused field reachable above the keyboard. iOS uses
  * the native inset adjustment; Android 15+ draws edge to edge and no longer resizes the window for
@@ -84,19 +96,38 @@ export const ScreenScroll = forwardRef<ScrollView, ScrollViewProps>(function Scr
   useEffect(() => {
     if (keyboard !== 0) reveal();
   }, [keyboard, reveal]);
+  const scrollIntoView = useCallback((node: View | null | undefined) => {
+    const container = scroll.current;
+    // Present at runtime on every supported React Native version; absent from the public typings.
+    const content = (
+      container as unknown as { getInnerViewRef?: () => View | null } | null
+    )?.getInnerViewRef?.();
+    if (!node || !container || !content || typeof node.measureLayout !== 'function') return;
+    node.measureLayout(
+      content as never,
+      (_x, y) =>
+        container.scrollTo({
+          y: Math.max(0, y - spacing.size['touch-target-comfortable']),
+          animated: false,
+        }),
+      () => undefined,
+    );
+  }, []);
   return (
-    <RevealContext.Provider value={reveal}>
-      <ScrollView
-        ref={scroll}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode={android ? 'on-drag' : 'interactive'}
-        automaticallyAdjustKeyboardInsets
-        {...props}
-        contentContainerStyle={[
-          contentContainerStyle,
-          android && keyboard > 0 ? { paddingBottom: keyboard + spacing.stack.lg } : null,
-        ]}
-      />
-    </RevealContext.Provider>
+    <ScrollIntoViewContext.Provider value={scrollIntoView}>
+      <RevealContext.Provider value={reveal}>
+        <ScrollView
+          ref={scroll}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={android ? 'on-drag' : 'interactive'}
+          automaticallyAdjustKeyboardInsets
+          {...props}
+          contentContainerStyle={[
+            contentContainerStyle,
+            android && keyboard > 0 ? { paddingBottom: keyboard + spacing.stack.lg } : null,
+          ]}
+        />
+      </RevealContext.Provider>
+    </ScrollIntoViewContext.Provider>
   );
 });

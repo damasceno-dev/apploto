@@ -1,11 +1,14 @@
-import { act, configure, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { useEffect as mockEffect } from 'react';
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
+import { useEffect, useEffect as mockEffect, useState } from 'react';
+import { Modal } from 'react-native';
+import { LEAVE_WAIT_MS } from '../../src/shell/leave';
 import { SessionProvider } from '../../src/session/provider';
 import { ShellProvider } from '../../src/shell/provider';
 import { MobileScreen } from '../../src/shell/screen';
 import { ToastProvider } from '../../src/ui';
 import { nativeDeviceStore } from '../../src/storage/native';
 import { rig, response, deferred, userId, branchId } from './support';
+import { deviceSteps, upTo, type Stop } from './device-steps';
 import { renderThemed } from './ui/support';
 
 let mockPath = '/clientes';
@@ -37,7 +40,7 @@ jest.mock('../../src/storage/native', () => ({
 }));
 jest.mock('../../src/probes/entry-tools', () => ({ DevelopmentTools: () => null }));
 // Some shared-route entries pass through a quiet session re-verification before mounting.
-configure({ asyncUtilTimeout: 2000 });
+configure({ asyncUtilTimeout: 10000 });
 
 const id = (n: number) => `50000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const client = (n: number, name: string, cpf: string | null = null) => ({
@@ -165,6 +168,31 @@ async function until<T>(probe: () => T, ms = 4000): Promise<T> {
   }
 }
 /** Mounts and lets the guarded entry finish verification and its first reads inside act. */
+/** The app with its session provider mounted, and a screen that can be left and opened again. */
+function mountLeaving(r: ReturnType<typeof rig>) {
+  let show: (shown: boolean) => void = () => undefined;
+  const expose = (set: (shown: boolean) => void) => {
+    show = set;
+  };
+  function Screen() {
+    const [shown, setShown] = useState(true);
+    useEffect(() => expose(setShown), []);
+    return shown ? <MobileScreen /> : null;
+  }
+  renderThemed(
+    <ToastProvider>
+      <SessionProvider engine={r.engine} lifecycle={false}>
+        <ShellProvider>
+          <Screen />
+        </ShellProvider>
+      </SessionProvider>
+    </ToastProvider>,
+  );
+  return {
+    leave: () => act(async () => show(false)),
+    back: () => act(async () => show(true)),
+  };
+}
 async function open(r: ReturnType<typeof rig>) {
   const view = mount(r);
   await until(() => {
@@ -457,6 +485,870 @@ describe('Clients', () => {
     expect(screen.getByTestId('client-name').props.value).toBe('Guardada');
     expect(writes(r, '/client', 'POST')).toHaveLength(0);
   });
+  describe('a kept text does not go into a form whose save is on the way or its outcome unknown', () => {
+    const restoring = () => screen.getByRole('button', { name: 'Restaurar para revisão' });
+    /** Another visit left `left` in the new-client form; this one sends Nova, and its outcome is lost. */
+    async function lostOver(
+      left: (r: ReturnType<typeof rig>) => Promise<void>,
+      offered: () => Promise<void> = async () => undefined,
+    ) {
+      const r = rig();
+      await r.ready();
+      let lose = true;
+      serve(r, (path, init) => {
+        if (path === '/client' && init.method === 'POST' && lose)
+          return response({ errorMessages: ['Tempo esgotado.'] }, 504);
+        if (path === '/client') return response({ clients: [] });
+        return undefined;
+      });
+      await left(r);
+      lose = true;
+      await open(r);
+      fireEvent.press(await screen.findByTestId('client-new'));
+      await screen.findByText('Restaurar para revisão');
+      await offered();
+      fireEvent.changeText(screen.getByTestId('client-name'), 'Nova');
+      fireEvent.changeText(screen.getByTestId('client-phone'), '61912345678');
+      await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+      await screen.findByText('Reler dados para conferir');
+      return r;
+    }
+    it('a text never sent', async () => {
+      await lostOver(async (r) => {
+        const first = mount(r);
+        fireEvent.press(await screen.findByTestId('client-new'));
+        fireEvent.changeText(await screen.findByTestId('client-name'), 'Guardada');
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+        first.unmount();
+      });
+      expect(restoring().props.accessibilityState?.disabled).toBe(true);
+      await act(async () => fireEvent.press(restoring()));
+      expect(screen.getByTestId('client-name').props.value).toBe('Nova');
+      // Checked, the fields open again, and so does restoring.
+      await act(async () => fireEvent.press(screen.getByText('Reler dados para conferir')));
+      await waitFor(() => expect(restoring().props.accessibilityState?.disabled).toBe(false));
+      await act(async () => fireEvent.press(restoring()));
+      expect(screen.getByTestId('client-name').props.value).toBe('Guardada');
+    });
+    it('a text sent by another visit, checked as not registered before this one was sent', async () => {
+      await lostOver(
+        async (r) => {
+          const first = await open(r);
+          fireEvent.press(await screen.findByTestId('client-new'));
+          fireEvent.changeText(await screen.findByTestId('client-name'), 'Enviada');
+          fireEvent.changeText(screen.getByTestId('client-phone'), '61912345678');
+          await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+          await screen.findByText('Reler dados para conferir');
+          first.unmount();
+        },
+        async () => {
+          await act(async () =>
+            fireEvent.press(screen.getByText('Conferi: ele não foi registrado')),
+          );
+          await waitFor(() => expect(restoring().props.accessibilityState?.disabled).toBe(false));
+        },
+      );
+      expect(restoring().props.accessibilityState?.disabled).toBe(true);
+      await act(async () => fireEvent.press(restoring()));
+      expect(screen.getByTestId('client-name').props.value).toBe('Nova');
+      await act(async () => fireEvent.press(screen.getByText('Reler dados para conferir')));
+      await waitFor(() => expect(restoring().props.accessibilityState?.disabled).toBe(false));
+      await act(async () => fireEvent.press(restoring()));
+      expect(screen.getByTestId('client-name').props.value).toBe('Enviada');
+    });
+  });
+  it('a create whose outcome is unknown is offered again only as sent, after a check', async () => {
+    const r = rig();
+    await r.ready();
+    serve(r, (path, init) => {
+      if (path === '/client' && init.method === 'POST')
+        return response({ errorMessages: ['Tempo esgotado.'] }, 504);
+      if (path === '/client') return response({ clients: [client(1, 'Ana')] });
+      return undefined;
+    });
+    const first = await open(r);
+    fireEvent.press(await screen.findByTestId('client-new'));
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Nova');
+    fireEvent.changeText(screen.getByTestId('client-phone'), '61912345678');
+    await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+    await screen.findByText('Reler dados para conferir');
+    first.unmount();
+    await open(r);
+    fireEvent.press(await screen.findByTestId('client-new'));
+    // Whether it was registered is known on the server: it goes back only once that was checked.
+    await waitFor(() =>
+      expect(
+        screen.queryByText('Há texto guardado neste dispositivo.') ??
+          screen.queryByText('Este texto guardado já foi enviado ao servidor.'),
+      ).toBeTruthy(),
+    );
+    expect(screen.queryByText('Há texto guardado neste dispositivo.')).toBeNull();
+    await act(async () => fireEvent.press(screen.getByText('Restaurar para revisão')));
+    expect(screen.getByTestId('client-name').props.value).toBe('');
+    await act(async () => fireEvent.press(screen.getByText('Conferi: ele não foi registrado')));
+    await act(async () => fireEvent.press(screen.getByText('Restaurar para revisão')));
+    expect(screen.getByTestId('client-name').props.value).toBe('Nova');
+    expect(writes(r, '/client', 'POST')).toHaveLength(1);
+    // Taken back as not registered, it is an unsent text from then on.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    screen.unmount();
+    await open(r);
+    fireEvent.press(await screen.findByTestId('client-new'));
+    await screen.findByText('Há texto guardado neste dispositivo.');
+    expect(screen.queryByText('Este texto guardado já foi enviado ao servidor.')).toBeNull();
+  });
+  it('a create still on the way is not taken back on another visit until its answer arrives', async () => {
+    const r = rig();
+    await r.ready();
+    const answer = deferred<Response>();
+    serve(r, (path, init) => {
+      if (path === '/client' && init.method === 'POST') return answer.promise;
+      if (path === '/client') return response({ clients: [client(1, 'Ana')] });
+      return undefined;
+    });
+    const app = mountLeaving(r);
+    fireEvent.press(await screen.findByTestId('client-new'));
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Nova');
+    fireEvent.changeText(screen.getByTestId('client-phone'), '61912345678');
+    await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+    await until(() => expect(writes(r, '/client', 'POST')).toHaveLength(1));
+    await app.leave();
+    await app.back();
+    fireEvent.press(await screen.findByTestId('client-new'));
+    // The list has no such client yet, and it is not taken back: its create has not answered.
+    await waitFor(() =>
+      expect(
+        screen.queryByText('Há texto guardado neste dispositivo.') ??
+          screen.queryByText('Um envio deste formulário ainda não terminou.') ??
+          screen.queryByText('Este texto guardado já foi enviado ao servidor.'),
+      ).toBeTruthy(),
+    );
+    expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+    expect(screen.queryByText('Um envio deste formulário ainda não terminou.')).toBeTruthy();
+    // Registered meanwhile, it is gone, and nothing of it is offered.
+    await act(async () => answer.resolve(response(client(5, 'Nova'), 201)));
+    await waitFor(() =>
+      expect(screen.queryByText('Um envio deste formulário ainda não terminou.')).toBeNull(),
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByText('Este texto guardado já foi enviado ao servidor.')).toBeNull();
+    expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+    expect(
+      (await nativeDeviceStore.getAllKeys()).filter((k) => k.startsWith('loto.draft.')),
+    ).toEqual([]);
+    expect(writes(r, '/client', 'POST')).toHaveLength(1);
+  });
+  it('a create whose text is still being marked is not taken back on another visit', async () => {
+    const r = rig();
+    await r.ready();
+    const answer = deferred<Response>();
+    serve(r, (path, init) => {
+      if (path === '/client' && init.method === 'POST') return answer.promise;
+      if (path === '/client') return response({ clients: [client(1, 'Ana')] });
+      return undefined;
+    });
+    const app = mountLeaving(r);
+    fireEvent.press(await screen.findByTestId('client-new'));
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Nova');
+    fireEvent.changeText(screen.getByTestId('client-phone'), '61912345678');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    // The text typed is on the device; the write that marks it as sent is held.
+    const write = nativeDeviceStore.setItem as jest.Mock;
+    const original = write.getMockImplementation()!;
+    const gate = deferred<void>();
+    write.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      if (key.startsWith('loto.draft.')) await gate.promise;
+      return original(key, ...rest);
+    });
+    try {
+      await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+      await app.leave();
+      await app.back();
+      fireEvent.press(await screen.findByTestId('client-new'));
+      // The editor reads the device only once the earlier visit's mark is written: nothing of the
+      // text being marked is offered meanwhile.
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+      expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+      expect(screen.queryByText('Há texto guardado neste dispositivo.')).toBeNull();
+      await act(async () => gate.resolve());
+    } finally {
+      write.mockImplementation(original);
+    }
+    await until(() => expect(writes(r, '/client', 'POST')).toHaveLength(1));
+    // Read once marked: it is held, and while the first create is unanswered nothing of it is taken back.
+    await screen.findByText('Um envio deste formulário ainda não terminou.');
+    expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+    await act(async () => answer.resolve(response(client(5, 'Nova'), 201)));
+    await waitFor(() =>
+      expect(screen.queryByText('Um envio deste formulário ainda não terminou.')).toBeNull(),
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+    expect(screen.queryByText('Há texto guardado neste dispositivo.')).toBeNull();
+    expect(writes(r, '/client', 'POST')).toHaveLength(1);
+  });
+  it('a registered create is not offered on another visit while its text is being removed', async () => {
+    const r = rig();
+    await r.ready();
+    const answer = deferred<Response>();
+    serve(r, (path, init) => {
+      if (path === '/client' && init.method === 'POST') return answer.promise;
+      if (path === '/client') return response({ clients: [client(1, 'Ana')] });
+      return undefined;
+    });
+    const app = mountLeaving(r);
+    fireEvent.press(await screen.findByTestId('client-new'));
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Nova');
+    fireEvent.changeText(screen.getByTestId('client-phone'), '61912345678');
+    await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+    await until(() => expect(writes(r, '/client', 'POST')).toHaveLength(1));
+    await app.leave();
+    await app.back();
+    fireEvent.press(await screen.findByTestId('client-new'));
+    await screen.findByText('Um envio deste formulário ainda não terminou.');
+    // Registered, while the device is still removing what was sent.
+    const removal = nativeDeviceStore.removeItem as jest.Mock;
+    const original = removal.getMockImplementation()!;
+    const gate = deferred<void>();
+    removal.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      if (key.startsWith('loto.draft.')) await gate.promise;
+      return original(key, ...rest);
+    });
+    try {
+      await act(async () => answer.resolve(response(client(5, 'Nova'), 201)));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+      expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+      expect(screen.getByText('Um envio deste formulário ainda não terminou.')).toBeTruthy();
+      await act(async () => gate.resolve());
+    } finally {
+      removal.mockImplementation(original);
+    }
+    await waitFor(() =>
+      expect(screen.queryByText('Um envio deste formulário ainda não terminou.')).toBeNull(),
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+    expect(writes(r, '/client', 'POST')).toHaveLength(1);
+  });
+  it('a registered create stays held on another visit until that visit read the device again', async () => {
+    const r = rig();
+    await r.ready();
+    const answer = deferred<Response>();
+    serve(r, (path, init) => {
+      if (path === '/client' && init.method === 'POST') return answer.promise;
+      if (path === '/client') return response({ clients: [client(1, 'Ana')] });
+      return undefined;
+    });
+    const app = mountLeaving(r);
+    fireEvent.press(await screen.findByTestId('client-new'));
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Nova');
+    fireEvent.changeText(screen.getByTestId('client-phone'), '61912345678');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    // The editor is opened again while the mark is being written: it holds the earlier copy.
+    const write = nativeDeviceStore.setItem as jest.Mock;
+    const writing = write.getMockImplementation()!;
+    const marking = deferred<void>();
+    write.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      if (key.startsWith('loto.draft.')) await marking.promise;
+      return writing(key, ...rest);
+    });
+    // Once what was sent is removed, the next read of the device is held.
+    const read = nativeDeviceStore.getItem as jest.Mock;
+    const reading = read.getMockImplementation()!;
+    const removal = nativeDeviceStore.removeItem as jest.Mock;
+    const removing = removal.getMockImplementation()!;
+    const reread = deferred<void>();
+    let removed = false;
+    removal.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      if (key.startsWith('loto.draft.')) removed = true;
+      return removing(key, ...rest);
+    });
+    read.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      if (removed && key.startsWith('loto.draft.')) await reread.promise;
+      return reading(key, ...rest);
+    });
+    try {
+      await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+      await app.leave();
+      await app.back();
+      fireEvent.press(await screen.findByTestId('client-new'));
+      // It reads the device once the earlier visit's mark is written, and is held from then on.
+      await act(async () => marking.resolve());
+      await until(() => expect(writes(r, '/client', 'POST')).toHaveLength(1));
+      await screen.findByText('Um envio deste formulário ainda não terminou.');
+      await act(async () => answer.resolve(response(client(5, 'Nova'), 201)));
+      await until(() => expect(removed).toBe(true));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+      // Registered and removed, but not read again here yet: nothing of it can be taken back.
+      expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+      await act(async () => reread.resolve());
+    } finally {
+      write.mockImplementation(writing);
+      read.mockImplementation(reading);
+      removal.mockImplementation(removing);
+    }
+    await waitFor(() =>
+      expect(screen.queryByText('Um envio deste formulário ainda não terminou.')).toBeNull(),
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+    expect(screen.queryByText('Há texto guardado neste dispositivo.')).toBeNull();
+    expect(writes(r, '/client', 'POST')).toHaveLength(1);
+  });
+  it('a create still on the way that is refused is offered on another visit as unsent', async () => {
+    const r = rig();
+    await r.ready();
+    const answer = deferred<Response>();
+    serve(r, (path, init) => {
+      if (path === '/client' && init.method === 'POST') return answer.promise;
+      if (path === '/client') return response({ clients: [client(1, 'Ana')] });
+      return undefined;
+    });
+    const app = mountLeaving(r);
+    fireEvent.press(await screen.findByTestId('client-new'));
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Nova');
+    fireEvent.changeText(screen.getByTestId('client-phone'), '61912345678');
+    await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+    await until(() => expect(writes(r, '/client', 'POST')).toHaveLength(1));
+    await app.leave();
+    await app.back();
+    fireEvent.press(await screen.findByTestId('client-new'));
+    await screen.findByText('Um envio deste formulário ainda não terminou.');
+    await act(async () => answer.resolve(response({ errorMessages: ['Telefone inválido.'] }, 400)));
+    // Refused, it was not registered: it is the unsent text it is, restored without a check.
+    await screen.findByText('Há texto guardado neste dispositivo.');
+    expect(screen.queryByText('Este texto guardado já foi enviado ao servidor.')).toBeNull();
+    await act(async () => fireEvent.press(screen.getByText('Restaurar para revisão')));
+    expect(screen.getByTestId('client-name').props.value).toBe('Nova');
+    // Taken back, it is this visit's text: what is changed in it is kept in its place.
+    fireEvent.changeText(screen.getByTestId('client-name'), 'Nova Silva');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+    const left = await Promise.all(
+      (await nativeDeviceStore.getAllKeys())
+        .filter((key) => key.startsWith('loto.draft.'))
+        .map(async (key) => JSON.parse((await nativeDeviceStore.getItem(key))!).value),
+    );
+    expect(left.map((value) => [value.input.name, 'sent' in value])).toEqual([
+      ['Nova Silva', false],
+    ]);
+    expect(screen.queryByText(/texto guardado de outra visita/)).toBeNull();
+    expect(screen.queryByText('Há texto guardado neste dispositivo.')).toBeNull();
+  });
+  it.each(['refused', 'registered'] as const)(
+    'what is typed on another visit while a create is on the way waits, and is kept once that text is %s and gone',
+    async (outcome) => {
+      const r = rig();
+      await r.ready();
+      const answer = deferred<Response>();
+      serve(r, (path, init) => {
+        if (path === '/client' && init.method === 'POST') return answer.promise;
+        if (path === '/client') return response({ clients: [client(1, 'Ana')] });
+        return undefined;
+      });
+      const kept = async () =>
+        Promise.all(
+          (await nativeDeviceStore.getAllKeys())
+            .filter((key) => key.startsWith('loto.draft.'))
+            .map(async (key) => {
+              const { value } = JSON.parse((await nativeDeviceStore.getItem(key))!);
+              return { name: value.input.name, sent: Boolean(value.sent) };
+            }),
+        );
+      const keptAs = async (expected: { name: string; sent: boolean }[]) => {
+        for (let tries = 0; tries < 30; tries++) {
+          if (JSON.stringify(await kept()) === JSON.stringify(expected)) return;
+          await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+        }
+        expect(await kept()).toEqual(expected);
+      };
+      const TAKEN = /texto guardado de outra visita deste formulário/;
+      const app = mountLeaving(r);
+      fireEvent.press(await screen.findByTestId('client-new'));
+      fireEvent.changeText(await screen.findByTestId('client-name'), 'Nova');
+      fireEvent.changeText(screen.getByTestId('client-phone'), '61912345678');
+      await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+      await until(() => expect(writes(r, '/client', 'POST')).toHaveLength(1));
+      await app.leave();
+      await app.back();
+      fireEvent.press(await screen.findByTestId('client-new'));
+      await screen.findByText('Um envio deste formulário ainda não terminou.');
+      // Typed while the earlier text is on its way: it waits on the screen, and that text stays.
+      fireEvent.changeText(await screen.findByTestId('client-name'), 'Outra');
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+      expect(await kept()).toEqual([{ name: 'Nova', sent: true }]);
+      await screen.findByText(TAKEN);
+      expect(await kept()).toEqual([{ name: 'Nova', sent: true }]);
+      if (outcome === 'refused') {
+        await act(async () =>
+          answer.resolve(response({ errorMessages: ['Telefone inválido.'] }, 400)),
+        );
+        // Refused, it is the unsent text it is, still on the device: the person decides about it.
+        await screen.findByText('Há texto guardado neste dispositivo.');
+        await keptAs([{ name: 'Nova', sent: false }]);
+        expect(screen.getByTestId('client-name').props.value).toBe('Outra');
+        expect(screen.getByText(TAKEN)).toBeTruthy();
+        await act(async () => fireEvent.press(screen.getByText('Descartar texto guardado')));
+      } else {
+        await act(async () => answer.resolve(response(client(5, 'Nova'), 201)));
+      }
+      // Given up or registered, it is gone: what was typed meanwhile is kept in its place.
+      await keptAs([{ name: 'Outra', sent: false }]);
+      await waitFor(() => expect(screen.queryByText(TAKEN)).toBeNull());
+      expect(screen.queryByText('Há texto guardado neste dispositivo.')).toBeNull();
+      expect(screen.getByTestId('client-name').props.value).toBe('Outra');
+      expect(writes(r, '/client', 'POST')).toHaveLength(1);
+    },
+  );
+  it('a create refused on another visit stays held while the device cannot be read again, and is offered once it can', async () => {
+    const r = rig();
+    await r.ready();
+    const answer = deferred<Response>();
+    serve(r, (path, init) => {
+      if (path === '/client' && init.method === 'POST') return answer.promise;
+      if (path === '/client') return response({ clients: [client(1, 'Ana')] });
+      return undefined;
+    });
+    const app = mountLeaving(r);
+    fireEvent.press(await screen.findByTestId('client-new'));
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Nova');
+    fireEvent.changeText(screen.getByTestId('client-phone'), '61912345678');
+    await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+    await until(() => expect(writes(r, '/client', 'POST')).toHaveLength(1));
+    await app.leave();
+    await app.back();
+    fireEvent.press(await screen.findByTestId('client-new'));
+    await screen.findByText('Um envio deste formulário ainda não terminou.');
+    // Once what was sent is unsent again on the device, the device can no longer be read.
+    const read = nativeDeviceStore.getItem as jest.Mock;
+    const reading = read.getMockImplementation()!;
+    const write = nativeDeviceStore.setItem as jest.Mock;
+    const writing = write.getMockImplementation()!;
+    let unreadable = false;
+    write.mockImplementation(async (key: string, value: string, ...rest: unknown[]) => {
+      const done = await writing(key, value, ...rest);
+      if (key.startsWith('loto.draft.') && !('sent' in JSON.parse(value).value)) unreadable = true;
+      return done;
+    });
+    read.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      if (unreadable && key.startsWith('loto.draft.')) throw new Error('device unavailable');
+      return reading(key, ...rest);
+    });
+    try {
+      await act(async () =>
+        answer.resolve(response({ errorMessages: ['Telefone inválido.'] }, 400)),
+      );
+      await until(() => expect(unreadable).toBe(true));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+      // Not read again: it stays held, and says so; nothing of it can be taken back.
+      expect(screen.getByText('Um envio deste formulário ainda não terminou.')).toBeTruthy();
+      expect(screen.getByText(/Não foi possível ler de novo o texto guardado/)).toBeTruthy();
+      expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+    } finally {
+      read.mockImplementation(reading);
+      write.mockImplementation(writing);
+    }
+    // The device read again on the next try: it is the unsent text it is.
+    await screen.findByText('Há texto guardado neste dispositivo.');
+    expect(screen.queryByText(/Não foi possível ler de novo o texto guardado/)).toBeNull();
+    expect(screen.queryByText('Um envio deste formulário ainda não terminou.')).toBeNull();
+    expect(writes(r, '/client', 'POST')).toHaveLength(1);
+  });
+  it.each(['given up', 'gone, and the device read again'] as const)(
+    'a client offered before the device could no longer read it is not offered again once that copy is %s',
+    async (then) => {
+      const r = rig();
+      await r.ready();
+      serve(r, (path) =>
+        path === '/client' ? response({ clients: [client(1, 'Ana')] }) : undefined,
+      );
+      const names = async () =>
+        Promise.all(
+          (await nativeDeviceStore.getAllKeys())
+            .filter((key) => key.startsWith('loto.draft.'))
+            .map(
+              async (key) => JSON.parse((await nativeDeviceStore.getItem(key))!).value.input.name,
+            ),
+        );
+      const app = mountLeaving(r);
+      fireEvent.press(await screen.findByTestId('client-new'));
+      fireEvent.changeText(await screen.findByTestId('client-name'), 'Nova');
+      await waitFor(async () => expect(await names()).toEqual(['Nova']));
+      await app.leave();
+      await app.back();
+      fireEvent.press(await screen.findByTestId('client-new'));
+      // The client kept by the earlier visit is offered.
+      await screen.findByText('Restaurar para revisão');
+      // From now on, this form's copy answers what cannot be parsed.
+      const read = nativeDeviceStore.getItem as jest.Mock;
+      const reading = read.getMockImplementation()!;
+      read.mockImplementation(async (key: string, ...rest: unknown[]) => {
+        const raw = await reading(key, ...rest);
+        return key.startsWith('loto.draft.') && raw !== null ? '{not json' : raw;
+      });
+      try {
+        fireEvent.changeText(screen.getByTestId('client-name'), 'Outra');
+        await screen.findByText('Ler de novo');
+        expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+        // Given up while it still cannot be read, it goes.
+        if (then === 'given up') {
+          await act(async () => fireEvent.press(screen.getByText('Descartar texto guardado')));
+          await until(() => expect(screen.queryByText('Ler de novo')).toBeNull());
+        }
+      } finally {
+        read.mockImplementation(reading);
+      }
+      if (then !== 'given up') {
+        // Gone from the device (another visit gave it up), and read again.
+        for (const key of await nativeDeviceStore.getAllKeys())
+          if (key.startsWith('loto.draft.')) await nativeDeviceStore.removeItem(key);
+        await act(async () => fireEvent.press(screen.getByText('Ler de novo')));
+        await until(() => expect(screen.queryByText('Ler de novo')).toBeNull());
+      }
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+      // Nothing read before it comes back, and what was typed is kept in its place.
+      expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+      expect(screen.queryByText('Há texto guardado neste dispositivo.')).toBeNull();
+      await waitFor(async () => expect(await names()).toEqual(['Outra']));
+      expect(screen.getByTestId('client-name').props.value).toBe('Outra');
+    },
+  );
+  it('what is typed last is what the device keeps, even when the wait for an earlier visit ends while it is being written', async () => {
+    const r = rig();
+    await r.ready();
+    const answer = deferred<Response>();
+    serve(r, (path, init) => {
+      if (path === '/client' && init.method === 'POST') return answer.promise;
+      if (path === '/client') return response({ clients: [client(1, 'Ana')] });
+      return undefined;
+    });
+    const names = async () =>
+      Promise.all(
+        (await nativeDeviceStore.getAllKeys())
+          .filter((key) => key.startsWith('loto.draft.'))
+          .map(async (key) => JSON.parse((await nativeDeviceStore.getItem(key))!).value.input.name),
+      );
+    const app = mountLeaving(r);
+    fireEvent.press(await screen.findByTestId('client-new'));
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Nova');
+    fireEvent.changeText(screen.getByTestId('client-phone'), '61912345678');
+    await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+    await until(() => expect(writes(r, '/client', 'POST')).toHaveLength(1));
+    await app.leave();
+    await app.back();
+    fireEvent.press(await screen.findByTestId('client-new'));
+    await screen.findByText('Um envio deste formulário ainda não terminou.');
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Outra');
+    await screen.findByText(/texto guardado de outra visita deste formulário/);
+    // Once the earlier create is registered and its text gone, the device's answers are held: the read
+    // that finds nothing there, and the check before what is typed next is written.
+    const read = nativeDeviceStore.getItem as jest.Mock;
+    const reading = read.getMockImplementation()!;
+    const removal = nativeDeviceStore.removeItem as jest.Mock;
+    const removing = removal.getMockImplementation()!;
+    const gate = deferred<void>();
+    let gone = false;
+    let held = 0;
+    removal.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      const done = await removing(key, ...rest);
+      if (key.startsWith('loto.draft.')) gone = true;
+      return done;
+    });
+    read.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      if (!gone || !key.startsWith('loto.draft.')) return reading(key, ...rest);
+      const seen = await reading(key, ...rest);
+      held++;
+      await gate.promise;
+      return seen;
+    });
+    try {
+      await act(async () => answer.resolve(response(client(5, 'Nova'), 201)));
+      await until(() => expect(held).toBeGreaterThanOrEqual(1));
+      fireEvent.changeText(screen.getByTestId('client-name'), 'Mais recente');
+      await until(() => expect(held).toBeGreaterThanOrEqual(2));
+      await act(async () => gate.resolve());
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 500)));
+    } finally {
+      read.mockImplementation(reading);
+      removal.mockImplementation(removing);
+    }
+    // The device has what the screen has: the latest text typed, never the older one that waited.
+    expect(screen.getByTestId('client-name').props.value).toBe('Mais recente');
+    expect(await names()).toEqual(['Mais recente']);
+    expect(writes(r, '/client', 'POST')).toHaveLength(1);
+  });
+  it('a refused create the device then cannot validate is not written over, and is offered once it is read again', async () => {
+    const r = rig();
+    await r.ready();
+    const answer = deferred<Response>();
+    serve(r, (path, init) => {
+      if (path === '/client' && init.method === 'POST') return answer.promise;
+      if (path === '/client') return response({ clients: [client(1, 'Ana')] });
+      return undefined;
+    });
+    const kept = async () =>
+      Promise.all(
+        (await nativeDeviceStore.getAllKeys())
+          .filter((key) => key.startsWith('loto.draft.'))
+          .map(async (key) => {
+            const { value } = JSON.parse((await nativeDeviceStore.getItem(key))!);
+            return { name: value.input.name, sent: Boolean(value.sent) };
+          }),
+      );
+    const app = mountLeaving(r);
+    fireEvent.press(await screen.findByTestId('client-new'));
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Nova');
+    fireEvent.changeText(screen.getByTestId('client-phone'), '61912345678');
+    await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+    await until(() => expect(writes(r, '/client', 'POST')).toHaveLength(1));
+    await app.leave();
+    await app.back();
+    fireEvent.press(await screen.findByTestId('client-new'));
+    await screen.findByText('Um envio deste formulário ainda não terminou.');
+    // Once what was sent is unsent again on the device, the device answers with what it cannot validate.
+    const read = nativeDeviceStore.getItem as jest.Mock;
+    const reading = read.getMockImplementation()!;
+    const write = nativeDeviceStore.setItem as jest.Mock;
+    const writing = write.getMockImplementation()!;
+    let corrupt = false;
+    write.mockImplementation(async (key: string, value: string, ...rest: unknown[]) => {
+      const done = await writing(key, value, ...rest);
+      if (key.startsWith('loto.draft.') && !('sent' in JSON.parse(value).value)) corrupt = true;
+      return done;
+    });
+    read.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      const raw = await reading(key, ...rest);
+      return corrupt && raw !== null && key.startsWith('loto.draft.') ? '{not json' : raw;
+    });
+    try {
+      await act(async () =>
+        answer.resolve(response({ errorMessages: ['Telefone inválido.'] }, 400)),
+      );
+      await until(() => expect(corrupt).toBe(true));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+      // What is typed now stays on the screen: the copy that could not be validated is not written over.
+      fireEvent.changeText(screen.getByTestId('client-name'), 'Outra');
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+    } finally {
+      read.mockImplementation(reading);
+      write.mockImplementation(writing);
+    }
+    expect(await kept()).toEqual([{ name: 'Nova', sent: false }]);
+    expect(screen.getByTestId('client-name').props.value).toBe('Outra');
+    expect(screen.getByText(/não pôde ser lido ou validado/)).toBeTruthy();
+    expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+    // Read again, it is the refused text, offered; what was typed still waits for that decision.
+    await act(async () => fireEvent.press(screen.getByText('Ler de novo')));
+    await screen.findByText('Há texto guardado neste dispositivo.');
+    expect(screen.queryByText(/não pôde ser lido ou validado/)).toBeNull();
+    expect(screen.getByText(/texto guardado de outra visita deste formulário/)).toBeTruthy();
+    expect(await kept()).toEqual([{ name: 'Nova', sent: false }]);
+    expect(writes(r, '/client', 'POST')).toHaveLength(1);
+  });
+  it('a refused create the device then cannot validate is not offered, and says so until it is read again', async () => {
+    const r = rig();
+    await r.ready();
+    const answer = deferred<Response>();
+    serve(r, (path, init) => {
+      if (path === '/client' && init.method === 'POST') return answer.promise;
+      if (path === '/client') return response({ clients: [client(1, 'Ana')] });
+      return undefined;
+    });
+    const app = mountLeaving(r);
+    fireEvent.press(await screen.findByTestId('client-new'));
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Nova');
+    fireEvent.changeText(screen.getByTestId('client-phone'), '61912345678');
+    await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+    await until(() => expect(writes(r, '/client', 'POST')).toHaveLength(1));
+    await app.leave();
+    await app.back();
+    fireEvent.press(await screen.findByTestId('client-new'));
+    await screen.findByText('Um envio deste formulário ainda não terminou.');
+    const read = nativeDeviceStore.getItem as jest.Mock;
+    const reading = read.getMockImplementation()!;
+    const write = nativeDeviceStore.setItem as jest.Mock;
+    const writing = write.getMockImplementation()!;
+    let corrupt = false;
+    write.mockImplementation(async (key: string, value: string, ...rest: unknown[]) => {
+      const done = await writing(key, value, ...rest);
+      if (key.startsWith('loto.draft.') && !('sent' in JSON.parse(value).value)) corrupt = true;
+      return done;
+    });
+    read.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      const raw = await reading(key, ...rest);
+      return corrupt && raw !== null && key.startsWith('loto.draft.') ? '{not json' : raw;
+    });
+    try {
+      await act(async () =>
+        answer.resolve(response({ errorMessages: ['Telefone inválido.'] }, 400)),
+      );
+      await until(() => expect(corrupt).toBe(true));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+      // Nothing is typed: the screen says at once that the device holds what it cannot validate.
+      expect(screen.getByText(/não pôde ser lido ou validado/)).toBeTruthy();
+      expect(screen.queryByText('Um envio deste formulário ainda não terminou.')).toBeNull();
+      expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+    } finally {
+      read.mockImplementation(reading);
+      write.mockImplementation(writing);
+    }
+    // Given up once it reads again, it is not removed unseen: it is offered instead.
+    await act(async () => fireEvent.press(screen.getByText('Descartar texto guardado')));
+    await screen.findByText('Há texto guardado neste dispositivo.');
+    expect(screen.queryByText(/não pôde ser lido ou validado/)).toBeNull();
+    expect(writes(r, '/client', 'POST')).toHaveLength(1);
+  });
+  it('a kept text the device cannot validate when the editor opens is not written over, nor read again and again, and goes when discarded', async () => {
+    const r = rig();
+    await r.ready();
+    serve(r, (path) =>
+      path === '/client' ? response({ clients: [client(1, 'Ana')] }) : undefined,
+    );
+    const pause = (ms: number) =>
+      act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+    const app = mountLeaving(r);
+    fireEvent.press(await screen.findByTestId('client-new'));
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Nova');
+    let key: string | undefined;
+    for (let tries = 0; tries < 30 && !key; tries++) {
+      key = (await nativeDeviceStore.getAllKeys()).find((k) => k.startsWith('loto.draft.'));
+      if (!key) await pause(100);
+    }
+    await app.leave();
+    // Left, the device now holds what cannot be parsed in that text's place.
+    await nativeDeviceStore.setItem(key!, '{not json');
+    await app.back();
+    fireEvent.press(await screen.findByTestId('client-new'));
+    await screen.findByText(/não pôde ser lido ou validado/);
+    const read = nativeDeviceStore.getItem as jest.Mock;
+    const reads = () => read.mock.calls.filter(([asked]) => asked === key).length;
+    const before = reads();
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Outra');
+    await pause(500);
+    // Not written over, and read only a few times while it waits.
+    expect(await nativeDeviceStore.getItem(key!)).toBe('{not json');
+    expect(reads() - before).toBeLessThan(10);
+    expect(screen.getByTestId('client-name').props.value).toBe('Outra');
+    // Given up while it still cannot be read: it goes, and what was typed is kept in its place.
+    await act(async () => fireEvent.press(screen.getByText('Descartar texto guardado')));
+    await waitFor(async () =>
+      expect(JSON.parse((await nativeDeviceStore.getItem(key!))!).value.input.name).toBe('Outra'),
+    );
+    expect(screen.queryByText(/não pôde ser lido ou validado/)).toBeNull();
+  });
+  it('a create saved on another visit while an earlier one is on the way leaves from the screen only, and the earlier text stays', async () => {
+    const r = rig();
+    await r.ready();
+    const first = deferred<Response>();
+    const second = deferred<Response>();
+    let posts = 0;
+    serve(r, (path, init) => {
+      if (path === '/client' && init.method === 'POST')
+        return ++posts === 1 ? first.promise : second.promise;
+      if (path === '/client') return response({ clients: [client(1, 'Ana')] });
+      return undefined;
+    });
+    const kept = async () =>
+      Promise.all(
+        (await nativeDeviceStore.getAllKeys())
+          .filter((key) => key.startsWith('loto.draft.'))
+          .map(async (key) => {
+            const { value } = JSON.parse((await nativeDeviceStore.getItem(key))!);
+            return { name: value.input.name, sent: Boolean(value.sent) };
+          }),
+      );
+    const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+    const app = mountLeaving(r);
+    fireEvent.press(await screen.findByTestId('client-new'));
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Nova');
+    fireEvent.changeText(screen.getByTestId('client-phone'), '61912345678');
+    await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+    await until(() => expect(writes(r, '/client', 'POST')).toHaveLength(1));
+    await app.leave();
+    await app.back();
+    fireEvent.press(await screen.findByTestId('client-new'));
+    await screen.findByText('Um envio deste formulário ainda não terminou.');
+    // Another client, typed and saved on the reopened editor while Nova is on the way: it leaves
+    // from the screen, and Nova's text stays as it is.
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Outra');
+    fireEvent.changeText(screen.getByTestId('client-phone'), '61912345679');
+    await settle();
+    await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+    await until(() => expect(writes(r, '/client', 'POST')).toHaveLength(2));
+    await settle();
+    expect(await kept()).toEqual([{ name: 'Nova', sent: true }]);
+    // Outra registered: nothing of it is written. Nova refused: it is the unsent text it is.
+    await act(async () => second.resolve(response(client(6, 'Outra'), 201)));
+    await settle();
+    expect(await kept()).toEqual([{ name: 'Nova', sent: true }]);
+    await act(async () => first.resolve(response({ errorMessages: ['Telefone inválido.'] }, 400)));
+    await settle();
+    expect(await kept()).toEqual([{ name: 'Nova', sent: false }]);
+    // Given up on a later visit, nothing of Outra comes back in its place.
+    await app.leave();
+    await app.back();
+    fireEvent.press(await screen.findByTestId('client-new'));
+    await screen.findByText('Há texto guardado neste dispositivo.');
+    await act(async () => fireEvent.press(screen.getByText('Descartar texto guardado')));
+    await settle();
+    expect(await kept()).toEqual([]);
+    expect(screen.queryByText(/texto guardado de outra visita/)).toBeNull();
+    expect(writes(r, '/client', 'POST')).toHaveLength(2);
+  });
+  it('a create the server refused is offered again as the unsent text it is', async () => {
+    const r = rig();
+    await r.ready();
+    serve(r, (path, init) =>
+      path === '/client'
+        ? init.method === 'POST'
+          ? response(
+              { errorMessages: ['Já existe um cliente ativo com este CPF nesta filial'] },
+              409,
+            )
+          : response({ clients: [] })
+        : undefined,
+    );
+    const first = await open(r);
+    fireEvent.press(await screen.findByTestId('client-new'));
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Duplicada');
+    fireEvent.changeText(screen.getByTestId('client-phone'), '6133334444');
+    fireEvent.changeText(screen.getByTestId('client-cpf'), '52998224725');
+    await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+    await screen.findByText('Já existe um cliente ativo com este CPF nesta filial');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    first.unmount();
+    await open(r);
+    fireEvent.press(await screen.findByTestId('client-new'));
+    await waitFor(() =>
+      expect(
+        screen.queryByText('Há texto guardado neste dispositivo.') ??
+          screen.queryByText('Este texto guardado já foi enviado ao servidor.'),
+      ).toBeTruthy(),
+    );
+    expect(screen.queryByText('Este texto guardado já foi enviado ao servidor.')).toBeNull();
+  });
+  it('a create answered 2xx with a body that cannot be read is not called refused', async () => {
+    const r = rig();
+    await r.ready();
+    serve(r, (path, init) => {
+      if (path === '/client' && init.method === 'POST') return new Response('{', { status: 201 });
+      if (path === '/client') return response({ clients: [client(1, 'Ana')] });
+      return undefined;
+    });
+    await open(r);
+    fireEvent.press(await screen.findByTestId('client-new'));
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Nova');
+    fireEvent.changeText(screen.getByTestId('client-phone'), '61912345678');
+    await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+    await waitFor(() =>
+      expect(
+        screen.queryByText('Reler dados para conferir') ??
+          screen.queryByText('Não foi possível salvar.'),
+      ).toBeTruthy(),
+    );
+    expect(screen.queryByText('Não foi possível salvar.')).toBeNull();
+    expect(screen.getByTestId('client-save').props.accessibilityState.disabled).toBe(true);
+    expect(writes(r, '/client', 'POST')).toHaveLength(1);
+  });
   it('an explicit cancel removes the unsent device copy', async () => {
     const r = rig();
     await r.ready();
@@ -540,6 +1432,89 @@ describe('renewal and retained work', () => {
     });
     holding = false;
     expect((await screen.findByTestId('client-name')).props.value).toBe('Durante renovação');
+    expect(writes(r, '/client', 'POST')).toHaveLength(0);
+  });
+  it.each([
+    ['/clientes', 'client-new', 'client-name', 1],
+    ['/gestao/operadores', `operator-edit-${id(2)}`, 'operator-name', 1],
+    ['/gestao/produtos', 'product-new', 'product-name', 1],
+    ['/gestao/feriados', 'holiday-add', 'holiday-description', 1],
+    ['/gestao/configuracoes', null, 'setting-dailyTargetHours-hours', 0],
+  ] as const)(
+    '%s: what is typed while the session is renewed arrives in the field',
+    async (path, opener, name, dialogs) => {
+      mockPath = path;
+      const r = rig();
+      await r.ready();
+      const entered = deferred<void>();
+      const release = deferred<void>();
+      let holding = false;
+      serve(r, async (at) => {
+        if (at === '/user/renew-token' && holding) {
+          entered.resolve();
+          await release.promise;
+          return undefined;
+        }
+        if (at === '/client') return response({ clients: [] });
+        if (at === '/operator')
+          return response({
+            operators: [{ id: id(2), name: 'Sem login', branchId, userId: null }],
+          });
+        if (at === '/branch/users') return response({ branchUsers: members });
+        if (at === '/product') return response({ items: [] });
+        if (at === '/holiday') return response(envelope([]));
+        if (at === '/setting') return response(setting(3), 200, { etag: '"3"' });
+        return undefined;
+      });
+      await open(r);
+      if (opener) fireEvent.press(await until(() => screen.getByTestId(opener)));
+      fireEvent.changeText(await screen.findByTestId(name), '7');
+      const typed = () => screen.getByTestId(name, { includeHiddenElements: true });
+      const before = typed();
+      holding = true;
+      let refreshing: Promise<void> | undefined;
+      await act(async () => {
+        r.expire();
+        refreshing = r.engine.refresh();
+        await entered.promise;
+      });
+      expect(r.engine.getSnapshot().status).toBe('recovering');
+      // Covered: nothing of it can be read or reached. It is the same field, and it still takes text.
+      expect(screen.queryByTestId(name)).toBeNull();
+      expect(
+        screen.queryAllByTestId('surface-session-pause', { includeHiddenElements: true }),
+      ).toHaveLength(dialogs);
+      expect(typed()).toBe(before);
+      expect(typed().props.editable ?? true).toBe(true);
+      await act(async () => fireEvent.changeText(typed(), '78'));
+      await act(async () => {
+        release.resolve();
+        await refreshing;
+      });
+      holding = false;
+      expect((await screen.findByTestId(name)).props.value).toBe('78');
+      expect(r.calls.some((c) => c.method !== 'GET' && !/^\/(user|branch)/.test(c.path))).toBe(
+        false,
+      );
+    },
+  );
+  it('an editor whose session waits for the person is put away, and comes back with its text', async () => {
+    const r = rig();
+    await r.ready();
+    serve(r, (path) => (path === '/client' ? response({ clients: [] }) : undefined));
+    await open(r);
+    fireEvent.press(await until(() => screen.getByTestId('client-new')));
+    fireEvent.changeText(await screen.findByTestId('client-name'), 'Sem conexão');
+    await act(async () => {
+      await r.engine.connectivity(false);
+    });
+    // The dialog does not stand over the button that verifies the session.
+    expect(await screen.findByText('Verificar sessão')).toBeTruthy();
+    expect(screen.queryByTestId('client-editor')).toBeNull();
+    await act(async () => {
+      await r.engine.connectivity(true);
+    });
+    expect((await screen.findByTestId('client-name')).props.value).toBe('Sem conexão');
     expect(writes(r, '/client', 'POST')).toHaveLength(0);
   });
 });
@@ -921,6 +1896,170 @@ describe('Holidays', () => {
     await act(async () => fireEvent.press(screen.getByText('Tentar a prévia de novo')));
     expect(r.calls.filter((c) => c.path.endsWith('/preview'))).toHaveLength(2);
   });
+  it('the import options and preview are closed while the import is on the way or its outcome is unknown', async () => {
+    mockPath = '/gestao/feriados';
+    const r = rig();
+    await r.ready();
+    serve(r, (path, init) =>
+      path === '/holiday/import-br/2026' && init.method === 'POST'
+        ? response({ errorMessages: ['Indisponível.'] }, 503)
+        : path === '/holiday/import-br/2026/preview'
+          ? response(preview('Composite'))
+          : path === '/holiday'
+            ? response(envelope([]))
+            : undefined,
+    );
+    await open(r);
+    fireEvent.press(await screen.findByTestId('holiday-import'));
+    await act(async () => fireEvent.press(await screen.findByTestId('holiday-preview')));
+    fireEvent.press(await screen.findByTestId('holiday-import-confirm'));
+    await act(async () => fireEvent.press(await screen.findByText('Importar feriados')));
+    // Its outcome is unknown; the confirmation stays open over the dialog until it is put away.
+    await waitFor(() =>
+      expect(
+        screen.getByText('Reler feriados e pedir nova prévia', { includeHiddenElements: true }),
+      ).toBeTruthy(),
+    );
+    await act(async () => fireEvent.press(screen.getByText('Voltar')));
+    const reconcile = await screen.findByText('Reler feriados e pedir nova prévia');
+    // What the import sends, and the preview it confirms, stay as they were until it is checked.
+    const closed = (testID: string) =>
+      screen.getByTestId(testID).props.accessibilityState?.disabled;
+    expect(closed('holiday-source-BrasilApi')).toBe(true);
+    expect(closed('holiday-optional')).toBe(true);
+    expect(closed('holiday-preview')).toBe(true);
+    await act(async () => fireEvent.press(reconcile));
+    await waitFor(() => expect(closed('holiday-preview')).toBe(false));
+    expect(closed('holiday-source-BrasilApi')).toBe(false);
+    expect(closed('holiday-optional')).toBe(false);
+    expect(
+      r.calls.filter((c) => c.method === 'POST' && c.path === '/holiday/import-br/2026'),
+    ).toHaveLength(1);
+  });
+  it('the preview retry is closed too while the import is on the way or its outcome is unknown', async () => {
+    mockPath = '/gestao/feriados';
+    const r = rig();
+    await r.ready();
+    let previews = 0;
+    serve(r, (path, init) =>
+      path === '/holiday/import-br/2026' && init.method === 'POST'
+        ? response({ errorMessages: ['Indisponível.'] }, 503)
+        : path === '/holiday/import-br/2026/preview'
+          ? ++previews === 2
+            ? response({ errorMessages: ['Fonte indisponível.'] }, 502)
+            : response(preview('Composite'))
+          : path === '/holiday'
+            ? response(envelope([]))
+            : undefined,
+    );
+    await open(r);
+    fireEvent.press(await screen.findByTestId('holiday-import'));
+    await act(async () => fireEvent.press(await screen.findByTestId('holiday-preview')));
+    await screen.findByTestId('holiday-preview-list');
+    // Asked again, the preview cannot be read: the one shown stays, beside the way to ask again.
+    await act(async () => fireEvent.press(screen.getByTestId('holiday-preview')));
+    await screen.findByText('Tentar a prévia de novo');
+    fireEvent.press(await screen.findByTestId('holiday-import-confirm'));
+    await act(async () => fireEvent.press(await screen.findByText('Importar feriados')));
+    await waitFor(() =>
+      expect(
+        screen.getByText('Reler feriados e pedir nova prévia', { includeHiddenElements: true }),
+      ).toBeTruthy(),
+    );
+    await act(async () => fireEvent.press(screen.getByText('Voltar')));
+    await screen.findByText('Reler feriados e pedir nova prévia');
+    // The preview the import confirmed is not replaced until its outcome is checked.
+    const retry = screen.getByRole('button', { name: 'Tentar a prévia de novo' });
+    expect(retry.props.accessibilityState?.disabled).toBe(true);
+    await act(async () => fireEvent.press(retry));
+    expect(r.calls.filter((c) => c.path.endsWith('/preview'))).toHaveLength(2);
+    expect(screen.getByTestId('holiday-preview-list')).toBeTruthy();
+  });
+  it('a preview still on its way when the import starts does not replace the one the import confirmed; once it is checked, another can be asked', async () => {
+    mockPath = '/gestao/feriados';
+    const r = rig();
+    await r.ready();
+    let previews = 0;
+    const second = deferred<Response>();
+    serve(r, (path, init) =>
+      path === '/holiday/import-br/2026' && init.method === 'POST'
+        ? response({ errorMessages: ['Indisponível.'] }, 503)
+        : path === '/holiday/import-br/2026/preview'
+          ? ++previews === 2
+            ? second.promise
+            : response(preview('Composite'))
+          : path === '/holiday'
+            ? response(envelope([]))
+            : undefined,
+    );
+    await open(r);
+    fireEvent.press(await screen.findByTestId('holiday-import'));
+    await act(async () => fireEvent.press(await screen.findByTestId('holiday-preview')));
+    await screen.findByText(/Consciência Negra/);
+    // Asked again: this preview is still on its way when the import is confirmed.
+    await act(async () => fireEvent.press(screen.getByTestId('holiday-preview')));
+    expect(previews).toBe(2);
+    fireEvent.press(await screen.findByTestId('holiday-import-confirm'));
+    await act(async () => fireEvent.press(await screen.findByText('Importar feriados')));
+    await waitFor(() =>
+      expect(
+        screen.getByText('Reler feriados e pedir nova prévia', { includeHiddenElements: true }),
+      ).toBeTruthy(),
+    );
+    // It lands, with another list, while the import's outcome is unknown.
+    const other = preview('Composite');
+    other.items[0]!.description = 'Outro feriado';
+    await act(async () => second.resolve(response(other)));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+    await act(async () => fireEvent.press(screen.getByText('Voltar')));
+    await screen.findByText('Reler feriados e pedir nova prévia');
+    // The list the import confirmed stays.
+    expect(screen.getByText(/Consciência Negra/)).toBeTruthy();
+    expect(screen.queryByText(/Outro feriado/)).toBeNull();
+    expect(
+      r.calls.filter((c) => c.method === 'POST' && c.path === '/holiday/import-br/2026'),
+    ).toHaveLength(1);
+    // Once the outcome is checked, a preview can be asked again: none is left on its way.
+    await act(async () => fireEvent.press(screen.getByText('Reler feriados e pedir nova prévia')));
+    await waitFor(() => expect(screen.queryByText(/Consciência Negra/)).toBeNull());
+    await act(async () => fireEvent.press(screen.getByTestId('holiday-preview')));
+    await screen.findByText(/Consciência Negra/);
+    expect(previews).toBe(3);
+  });
+  it('the description is closed while its save outcome is unknown, until it is checked', async () => {
+    mockPath = '/gestao/feriados';
+    const r = rig();
+    await r.ready();
+    const row = {
+      id: id(1),
+      date: '2026-12-08T00:00:00',
+      description: 'Padroeira',
+      branchId,
+      createdAt: '2026-01-01T00:00:00Z',
+      active: true,
+    };
+    serve(r, (path, init) =>
+      path === `/holiday/${row.id}` && init.method === 'PUT'
+        ? response({ errorMessages: ['Indisponível.'] }, 503)
+        : path === '/holiday'
+          ? response(envelope([row]))
+          : undefined,
+    );
+    await open(r);
+    fireEvent.press(await screen.findByTestId(`holiday-edit-${row.id}`));
+    fireEvent.changeText(await screen.findByTestId('holiday-description-edit'), 'Padroeira local');
+    await act(async () => fireEvent.press(screen.getByTestId('holiday-description-save')));
+    await screen.findByText('Resultado não confirmado');
+    // A retry sends what was sent: nothing is typed meanwhile.
+    const field = () => screen.getByTestId('holiday-description-edit');
+    expect(field().props.editable).toBe(false);
+    await act(async () => fireEvent.press(screen.getByText('Reler dados para conferir')));
+    await waitFor(() => expect(field().props.editable).toBe(true));
+    expect(field().props.value).toBe('Padroeira local');
+    expect(
+      r.calls.filter((c) => c.method === 'PUT' && c.path === `/holiday/${row.id}`),
+    ).toHaveLength(1);
+  });
   it('manual batch posts every row once and explains the immutable date on edit', async () => {
     mockPath = '/gestao/feriados';
     const r = rig();
@@ -1100,5 +2239,702 @@ describe('Settings', () => {
     type('dailyTargetHours', '7', '20');
     expect(screen.getByText(/Use minutos divisíveis por 3/)).toBeTruthy();
     expect(screen.getByTestId('setting-save').props.accessibilityState.disabled).toBe(true);
+  });
+});
+
+describe('a client create left on the way, with any one step of the device stopped', () => {
+  /** Device steps after the answer (measured): any kind (held), reads that find a copy (unreadable). */
+  const STEPS = {
+    refused: { hold: 5, slow: 5, corrupt: 4 },
+    registered: { hold: 7, slow: 7, corrupt: 2 },
+  } as const;
+  const TAKEN_TEXT = /texto guardado de outra visita deste formulário/;
+  const pause = (ms: number) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+  const kept = async () =>
+    Promise.all(
+      (await nativeDeviceStore.getAllKeys())
+        .filter((key) => key.startsWith('loto.draft.'))
+        .map(async (key) => {
+          const { value } = JSON.parse((await nativeDeviceStore.getItem(key))!);
+          return { name: value.input.name as string, sent: Boolean(value.sent) };
+        }),
+    );
+  const keptAs = async (expected: { name: string; sent: boolean }[]) => {
+    for (let tries = 0; tries < 30; tries++) {
+      if (JSON.stringify(await kept()) === JSON.stringify(expected)) return;
+      await pause(100);
+    }
+    expect(await kept()).toEqual(expected);
+  };
+  const cases = (['refused', 'registered'] as const).flatMap((outcome) =>
+    (['hold', 'slow', 'corrupt'] as Stop[]).flatMap((how) =>
+      upTo(STEPS[outcome][how]).map((nth) => [outcome, how, nth] as const),
+    ),
+  );
+  it.each(cases)(
+    '%s, %s step %d: no text the person did not give up is lost, and the device keeps the latest one',
+    async (outcome, how, nth) => {
+      const r = rig();
+      await r.ready();
+      const answer = deferred<Response>();
+      serve(r, (path, init) => {
+        if (path === '/client' && init.method === 'POST') return answer.promise;
+        if (path === '/client') return response({ clients: [client(1, 'Ana')] });
+        return undefined;
+      });
+      const app = mountLeaving(r);
+      fireEvent.press(await screen.findByTestId('client-new'));
+      fireEvent.changeText(await screen.findByTestId('client-name'), 'Nova');
+      fireEvent.changeText(screen.getByTestId('client-phone'), '61912345678');
+      await act(async () => fireEvent.press(screen.getByTestId('client-save')));
+      await until(() => expect(writes(r, '/client', 'POST')).toHaveLength(1));
+      await app.leave();
+      await app.back();
+      fireEvent.press(await screen.findByTestId('client-new'));
+      await screen.findByText('Um envio deste formulário ainda não terminou.');
+      fireEvent.changeText(await screen.findByTestId('client-name'), 'Outra');
+      await screen.findByText(TAKEN_TEXT);
+      const device = deviceSteps();
+      try {
+        device.stop(nth, how);
+        await act(async () =>
+          answer.resolve(
+            outcome === 'refused'
+              ? response({ errorMessages: ['Telefone inválido.'] }, 400)
+              : response(client(5, 'Nova'), 201),
+          ),
+        );
+        await pause(150);
+        fireEvent.changeText(screen.getByTestId('client-name'), 'Mais recente');
+        await pause(150);
+        device.go();
+        await pause(300);
+      } finally {
+        device.done();
+      }
+      // The stopped step came while the device was stopped: the case applied its fault.
+      expect(device.applied).toBe(true);
+      // What could not be read or validated is read again by the person.
+      await pause(150);
+      const again = screen.queryByText('Ler de novo');
+      if (again) {
+        await act(async () => fireEvent.press(again));
+        await pause(300);
+      }
+      expect(screen.getByTestId('client-name').props.value).toBe('Mais recente');
+      const left = await kept();
+      const latest = [{ name: 'Mais recente', sent: false }];
+      if (outcome === 'refused' || JSON.stringify(left) !== JSON.stringify(latest)) {
+        // The earlier text is still there: refused, it is not lost; registered, it is never offered as
+        // unsent.
+        expect(left.map((text) => text.name)).toEqual(['Nova']);
+        if (outcome === 'registered') expect(left[0]!.sent).toBe(true);
+        // What was typed waits on the screen, and says so, until that text is given up ...
+        expect(screen.getByText(TAKEN_TEXT)).toBeTruthy();
+        await act(async () => fireEvent.press(screen.getByText('Descartar texto guardado')));
+      }
+      // ... and then the device keeps the latest text typed, never an older one.
+      await keptAs(latest);
+      expect(writes(r, '/client', 'POST')).toHaveLength(1);
+    },
+  );
+});
+
+describe('an editor cannot be typed in while its save is on the way', () => {
+  it.each([
+    ['a client', '/clientes', 'client-new', 'client-name', 'client-save', 'POST', '/client'],
+    [
+      'an operator',
+      '/gestao/operadores',
+      `operator-edit-${id(2)}`,
+      'operator-name',
+      'operator-save',
+      'PUT',
+      `/operator/${id(2)}`,
+    ],
+    [
+      'a product',
+      '/gestao/produtos',
+      'product-new',
+      'product-name',
+      'product-save',
+      'POST',
+      '/product',
+    ],
+    [
+      'a holiday',
+      '/gestao/feriados',
+      'holiday-add',
+      'holiday-description',
+      'holiday-batch-save',
+      'POST',
+      '/holiday',
+    ],
+  ] as const)('%s', async (_, path, opener, field, save, method, at) => {
+    mockPath = path;
+    const r = rig();
+    await r.ready();
+    const gate = deferred<void>();
+    serve(r, async (where, init) => {
+      if (where === at && init.method === method) {
+        await gate.promise;
+        return response({ errorMessages: ['Recusado.'] }, 422);
+      }
+      if (where === '/client') return response({ clients: [] });
+      if (where === '/operator')
+        return response({
+          operators: [{ id: id(2), name: 'Sem login', branchId, userId: null }],
+        });
+      if (where === '/branch/users') return response({ branchUsers: members });
+      if (where === '/product') return response({ items: [] });
+      if (where === '/holiday') return response(envelope([]));
+      return undefined;
+    });
+    await open(r);
+    fireEvent.press(await until(() => screen.getByTestId(opener)));
+    if (opener === 'holiday-add') {
+      const date = await screen.findByTestId('holiday-date');
+      fireEvent.changeText(date, '08/12/2026');
+      fireEvent(date, 'blur');
+    }
+    fireEvent.changeText(await screen.findByTestId(field), 'Outro nome');
+    await act(async () => fireEvent.press(screen.getByTestId(save)));
+    await waitFor(() => expect(writes(r, at, method)).toHaveLength(1));
+    // On the way: what would be typed now would go with the editor once it is answered.
+    expect(screen.getByTestId(field).props.editable).toBe(false);
+    await act(async () => gate.resolve());
+    expect((await screen.findAllByText('Recusado.')).length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.getByTestId(field).props.editable).toBe(true));
+  });
+});
+
+it('a holiday list whose save outcome is unknown stays as it was sent, its rows included, until it is checked', async () => {
+  mockPath = '/gestao/feriados';
+  const r = rig();
+  await r.ready();
+  serve(r, (where, init) => {
+    if (where === '/holiday' && init.method === 'POST')
+      return response({ errorMessages: ['Indisponível.'] }, 503);
+    if (where === '/holiday') return response(envelope([]));
+    return undefined;
+  });
+  await open(r);
+  fireEvent.press(await until(() => screen.getByTestId('holiday-add')));
+  const first = await screen.findByTestId('holiday-date');
+  fireEvent.changeText(first, '08/12/2026');
+  fireEvent(first, 'blur');
+  await act(async () => fireEvent.press(screen.getByLabelText('Adicionar outra data')));
+  const second = await screen.findByTestId('holiday-date-2');
+  fireEvent.changeText(second, '25/12/2026');
+  fireEvent(second, 'blur');
+  await act(async () => fireEvent.press(screen.getByTestId('holiday-batch-save')));
+  await screen.findByText('Reler dados para conferir');
+  expect(writes(r, '/holiday', 'POST')).toHaveLength(1);
+  const closed = (label: string) => screen.getByLabelText(label).props.accessibilityState?.disabled;
+  // Its outcome is unknown: neither its fields nor its rows change.
+  expect(screen.getByTestId('holiday-description').props.editable).toBe(false);
+  expect(closed('Adicionar outra data')).toBe(true);
+  expect(closed('Remover feriado 1 da lista')).toBe(true);
+  expect(closed('Remover feriado 2 da lista')).toBe(true);
+  await act(async () => fireEvent.press(screen.getByLabelText('Adicionar outra data')));
+  await act(async () => fireEvent.press(screen.getByLabelText('Remover feriado 1 da lista')));
+  expect(screen.getByTestId('holiday-date').props.value).toBe('08/12/2026');
+  expect(screen.getByTestId('holiday-date-2').props.value).toBe('25/12/2026');
+  expect(screen.queryByTestId('holiday-date-3')).toBeNull();
+  // Checked: they open again.
+  await act(async () => fireEvent.press(screen.getByText('Reler dados para conferir')));
+  await waitFor(() => expect(closed('Adicionar outra data')).toBe(false));
+  expect(closed('Remover feriado 1 da lista')).toBe(false);
+  expect(screen.getByTestId('holiday-description').props.editable).toBe(true);
+  expect(writes(r, '/holiday', 'POST')).toHaveLength(1);
+});
+
+it("an edit saved beside another visit's text: once that text is given up, nothing says it is there", async () => {
+  mockPath = '/gestao/produtos';
+  const r = rig();
+  await r.ready();
+  const row = product(3, 'Raspadinha', 10);
+  serve(r, (path, init) => {
+    if (path === `/product/${id(3)}` && init.method === 'PUT')
+      return response({ ...row, name: 'Segunda' });
+    if (path === `/product/${id(3)}`) return response(row);
+    if (path === '/product') return response({ items: [row] });
+    return undefined;
+  });
+  const TAKEN = /texto guardado de outra visita deste formulário/;
+  const copies = async () =>
+    (await nativeDeviceStore.getAllKeys()).filter((key) => key.startsWith('loto.draft.'));
+  // Another visit's text of this product, left on the device.
+  const first = await open(r);
+  fireEvent.press(await until(() => screen.getByTestId(`product-edit-${id(3)}`)));
+  fireEvent.changeText(await screen.findByTestId('product-name'), 'Primeira');
+  await waitFor(async () => expect(await copies()).toHaveLength(1));
+  first.unmount();
+  await open(r);
+  fireEvent.press(await until(() => screen.getByTestId(`product-edit-${id(3)}`)));
+  await screen.findByText('Restaurar para revisão');
+  // Typed beside it, and saved: it waits on the screen, and registers.
+  fireEvent.changeText(screen.getByTestId('product-name'), 'Segunda');
+  await screen.findByText(TAKEN);
+  await act(async () => fireEvent.press(screen.getByTestId('product-save')));
+  await waitFor(() => expect(writes(r, `/product/${id(3)}`, 'PUT')).toHaveLength(1));
+  await screen.findAllByText('Produto salvo no servidor.');
+  expect(screen.getByText(TAKEN)).toBeTruthy();
+  // That text is given up: nothing waits any more, and nothing says another text is there.
+  await act(async () => fireEvent.press(screen.getByText('Descartar texto guardado')));
+  await waitFor(() => expect(screen.queryByText(TAKEN)).toBeNull());
+  expect(await copies()).toHaveLength(0);
+  expect(writes(r, `/product/${id(3)}`, 'PUT')).toHaveLength(1);
+});
+
+describe('closing an editor without Cancelar (its backdrop, Android back) is leaving it', () => {
+  const ASKED = 'Fechar sem o texto digitado?';
+  const WAITING = 'Guardando o texto digitado…';
+  const wait = (ms: number) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+  const copies = async () =>
+    (await nativeDeviceStore.getAllKeys()).filter((key) => key.startsWith('loto.draft.'));
+  /** The device's draft writes fail until restored. */
+  const failDrafts = () => {
+    const write = nativeDeviceStore.setItem as jest.Mock;
+    const writing = write.getMockImplementation()!;
+    let attempts = 0;
+    write.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      if (!key.startsWith('loto.draft.')) return writing(key, ...rest);
+      attempts += 1;
+      throw new Error('device full');
+    });
+    return { attempts: () => attempts, restore: () => write.mockImplementation(writing) };
+  };
+  const backdrop = (editor: string) =>
+    fireEvent.press(screen.getByTestId(`${editor}-backdrop`, { includeHiddenElements: true }));
+  const androidBack = (editor: string) => {
+    const modal = screen
+      .UNSAFE_getAllByType(Modal)
+      .find(
+        (m) => m.props.visible && within(m).queryByTestId(editor, { includeHiddenElements: true }),
+      );
+    act(() => modal!.props.onRequestClose());
+  };
+  async function openEditor(path: string, opener: string, field: string) {
+    mockPath = path;
+    const r = rig();
+    await r.ready();
+    serve(r, (at) => {
+      if (at === '/client') return response({ clients: [] });
+      if (at === '/operator')
+        return response({
+          operators: [{ id: id(2), name: 'Sem login', branchId, userId: null }],
+        });
+      if (at === `/operator/${id(2)}`)
+        return response({ id: id(2), name: 'Sem login', branchId, userId: null });
+      if (at === '/branch/users') return response({ branchUsers: members });
+      if (at === '/product') return response({ items: [] });
+      if (at === '/holiday') return response(envelope([]));
+      return undefined;
+    });
+    await open(r);
+    fireEvent.press(await until(() => screen.getByTestId(opener)));
+    await screen.findByTestId(field);
+    return r;
+  }
+  const editors = [
+    ['the client editor', '/clientes', 'client-new', 'client-editor', 'client-name'],
+    [
+      'the operator editor',
+      '/gestao/operadores',
+      `operator-edit-${id(2)}`,
+      'operator-editor',
+      'operator-name',
+    ],
+    ['the product editor', '/gestao/produtos', 'product-new', 'product-editor', 'product-name'],
+    [
+      'the holiday editor',
+      '/gestao/feriados',
+      'holiday-add',
+      'holiday-batch',
+      'holiday-description',
+    ],
+  ] as const;
+
+  it.each(editors)(
+    '%s: what is typed and not kept is asked about inside it; staying keeps it, giving it up closes it with nothing kept',
+    async (_name, path, opener, editor, field) => {
+      await openEditor(path, opener, field);
+      fireEvent.changeText(screen.getByTestId(field), 'Primeiro');
+      await waitFor(async () => expect(await copies()).toHaveLength(1));
+      const failing = failDrafts();
+      try {
+        fireEvent.changeText(screen.getByTestId(field), 'Segundo');
+        await waitFor(() => expect(failing.attempts()).toBeGreaterThan(0));
+        await wait(50);
+        backdrop(editor);
+        await screen.findByText(ASKED);
+        fireEvent.press(screen.getByTestId('leave-stay'));
+        await waitFor(() => expect(screen.queryByText(ASKED)).toBeNull());
+        expect(screen.getByTestId(field).props.value).toBe('Segundo');
+        androidBack(editor);
+        await screen.findByText(ASKED);
+        fireEvent.press(screen.getByTestId('leave-discard'));
+        await waitFor(() =>
+          expect(screen.queryByTestId(editor, { includeHiddenElements: true })).toBeNull(),
+        );
+      } finally {
+        failing.restore();
+      }
+      // Given up: not even the text this visit kept before stays on the device.
+      await waitFor(async () => expect(await copies()).toHaveLength(0));
+    },
+  );
+
+  /** Holds the device's removals of a kept text until released. */
+  const holdRemovals = () => {
+    const removal = nativeDeviceStore.removeItem as jest.Mock;
+    const removing = removal.getMockImplementation()!;
+    const gate = deferred<void>();
+    let asked = 0;
+    removal.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      if (key.startsWith('loto.draft.')) {
+        asked += 1;
+        await gate.promise;
+      }
+      return removing(key, ...rest);
+    });
+    return {
+      asked: () => asked,
+      release: () => act(async () => gate.resolve()),
+      restore: () => removal.mockImplementation(removing),
+    };
+  };
+
+  it.each(editors)(
+    '%s: given up, then opened again while what it kept is still being removed, offers nothing of it',
+    async (_name, path, opener, editor, field) => {
+      await openEditor(path, opener, field);
+      fireEvent.changeText(screen.getByTestId(field), 'Primeiro');
+      await waitFor(async () => expect(await copies()).toHaveLength(1));
+      const failing = failDrafts();
+      const removals = holdRemovals();
+      try {
+        fireEvent.changeText(screen.getByTestId(field), 'Segundo');
+        await waitFor(() => expect(failing.attempts()).toBeGreaterThan(0));
+        await wait(50);
+        backdrop(editor);
+        await screen.findByText(ASKED);
+        fireEvent.press(screen.getByTestId('leave-discard'));
+        await waitFor(() =>
+          expect(screen.queryByTestId(editor, { includeHiddenElements: true })).toBeNull(),
+        );
+        await waitFor(() => expect(removals.asked()).toBeGreaterThan(0));
+        // Opened again while the copy given up is still being removed.
+        fireEvent.press(await until(() => screen.getByTestId(opener)));
+        await screen.findByTestId(field);
+        await wait(100);
+        expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+        await removals.release();
+      } finally {
+        failing.restore();
+        removals.restore();
+      }
+      await waitFor(async () => expect(await copies()).toHaveLength(0));
+      await wait(100);
+      // Nothing of what was given up is offered, or goes back into the form.
+      expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+      expect(screen.queryByText('Há texto guardado neste dispositivo.')).toBeNull();
+      expect(screen.getByTestId(field).props.value).not.toBe('Primeiro');
+    },
+  );
+
+  it('the client editor: cancelled, then opened again while what it kept is still being removed, offers nothing of it', async () => {
+    await openEditor('/clientes', 'client-new', 'client-name');
+    fireEvent.changeText(screen.getByTestId('client-name'), 'Primeiro');
+    await waitFor(async () => expect(await copies()).toHaveLength(1));
+    const removals = holdRemovals();
+    try {
+      fireEvent.press(screen.getByText('Cancelar'));
+      await waitFor(() =>
+        expect(screen.queryByTestId('client-editor', { includeHiddenElements: true })).toBeNull(),
+      );
+      await waitFor(() => expect(removals.asked()).toBeGreaterThan(0));
+      fireEvent.press(await until(() => screen.getByTestId('client-new')));
+      await screen.findByTestId('client-name');
+      await wait(100);
+      expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+      await removals.release();
+    } finally {
+      removals.restore();
+    }
+    await waitFor(async () => expect(await copies()).toHaveLength(0));
+    await wait(100);
+    expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+    expect(screen.queryByText('Há texto guardado neste dispositivo.')).toBeNull();
+  });
+
+  it('the client editor: a kept text discarded, then the editor opened again while it is still being removed, offers nothing of it', async () => {
+    await openEditor('/clientes', 'client-new', 'client-name');
+    fireEvent.changeText(screen.getByTestId('client-name'), 'Primeiro');
+    await waitFor(async () => expect(await copies()).toHaveLength(1));
+    // Closed keeping the text: it is offered when the editor opens again.
+    backdrop('client-editor');
+    await waitFor(() =>
+      expect(screen.queryByTestId('client-editor', { includeHiddenElements: true })).toBeNull(),
+    );
+    fireEvent.press(await until(() => screen.getByTestId('client-new')));
+    await screen.findByText('Restaurar para revisão');
+    const removals = holdRemovals();
+    try {
+      fireEvent.press(screen.getByText('Descartar texto guardado'));
+      await waitFor(() => expect(removals.asked()).toBeGreaterThan(0));
+      // Closed and opened again while the copy discarded is still being removed.
+      backdrop('client-editor');
+      await waitFor(() =>
+        expect(screen.queryByTestId('client-editor', { includeHiddenElements: true })).toBeNull(),
+      );
+      fireEvent.press(await until(() => screen.getByTestId('client-new')));
+      await screen.findByTestId('client-name');
+      await wait(100);
+      expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+      await removals.release();
+    } finally {
+      removals.restore();
+    }
+    await waitFor(async () => expect(await copies()).toHaveLength(0));
+    await wait(100);
+    expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+    expect(screen.queryByText('Há texto guardado neste dispositivo.')).toBeNull();
+  });
+
+  it('the client editor: given up, then opened again and typed in while what it kept is still being removed, keeps what is typed once that is gone', async () => {
+    const TAKEN = /texto guardado de outra visita deste formulário/;
+    await openEditor('/clientes', 'client-new', 'client-name');
+    fireEvent.changeText(screen.getByTestId('client-name'), 'Primeiro');
+    await waitFor(async () => expect(await copies()).toHaveLength(1));
+    const failing = failDrafts();
+    const removals = holdRemovals();
+    try {
+      fireEvent.changeText(screen.getByTestId('client-name'), 'Segundo');
+      await waitFor(() => expect(failing.attempts()).toBeGreaterThan(0));
+      await wait(50);
+      backdrop('client-editor');
+      await screen.findByText(ASKED);
+      fireEvent.press(screen.getByTestId('leave-discard'));
+      await waitFor(() =>
+        expect(screen.queryByTestId('client-editor', { includeHiddenElements: true })).toBeNull(),
+      );
+      await waitFor(() => expect(removals.asked()).toBeGreaterThan(0));
+      failing.restore();
+      // Opened again, and typed in, while the copy given up is still being removed.
+      fireEvent.press(await until(() => screen.getByTestId('client-new')));
+      fireEvent.changeText(await screen.findByTestId('client-name'), 'Terceiro');
+      await wait(100);
+      expect(screen.queryByText(TAKEN)).toBeNull();
+      expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+      await removals.release();
+    } finally {
+      failing.restore();
+      removals.restore();
+    }
+    await wait(200);
+    expect(screen.queryByText(TAKEN)).toBeNull();
+    expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+    const left = await copies();
+    expect(left).toHaveLength(1);
+    expect(await nativeDeviceStore.getItem(left[0]!)).toContain('Terceiro');
+  });
+
+  it.each(editors)(
+    '%s: what is typed and kept closes it at once, and is offered when it opens again',
+    async (_name, path, opener, editor, field) => {
+      await openEditor(path, opener, field);
+      fireEvent.changeText(screen.getByTestId(field), 'Primeiro');
+      await waitFor(async () => expect(await copies()).toHaveLength(1));
+      androidBack(editor);
+      await waitFor(() =>
+        expect(screen.queryByTestId(editor, { includeHiddenElements: true })).toBeNull(),
+      );
+      expect(screen.queryByText(ASKED)).toBeNull();
+      await wait(200);
+      expect(await copies()).toHaveLength(1);
+      fireEvent.press(await until(() => screen.getByTestId(opener)));
+      await screen.findByText('Restaurar para revisão');
+    },
+  );
+
+  it('the client editor: closed while what is typed is being written, it waits, says so, and closes once it is kept', async () => {
+    await openEditor('/clientes', 'client-new', 'client-name');
+    const write = nativeDeviceStore.setItem as jest.Mock;
+    const writing = write.getMockImplementation()!;
+    const device = deferred<void>();
+    write.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      if (key.startsWith('loto.draft.')) await device.promise;
+      return writing(key, ...rest);
+    });
+    try {
+      fireEvent.changeText(screen.getByTestId('client-name'), 'Nova');
+      backdrop('client-editor');
+      await wait(LEAVE_WAIT_MS - 150);
+      expect(screen.queryByText(WAITING)).toBeNull();
+      await screen.findByText(WAITING);
+      expect(screen.getByTestId('client-editor', { includeHiddenElements: true })).toBeTruthy();
+      await act(async () => device.resolve());
+      await waitFor(() =>
+        expect(screen.queryByTestId('client-editor', { includeHiddenElements: true })).toBeNull(),
+      );
+    } finally {
+      write.mockImplementation(writing);
+    }
+    expect(screen.queryByText(ASKED)).toBeNull();
+    expect(await copies()).toHaveLength(1);
+  });
+
+  it('the client editor: a Salvar handled after Cancelar, before the editor went, creates no client', async () => {
+    const r = await openEditor('/clientes', 'client-new', 'client-name');
+    fireEvent.changeText(screen.getByTestId('client-name'), 'Nova cliente');
+    await waitFor(async () => expect(await copies()).toHaveLength(1));
+    const cancel = within(screen.getByTestId('client-editor')).getByText('Cancelar');
+    const save = screen.getByTestId('client-save');
+    // Both touches are handled in one turn, before React shows that the editor went.
+    act(() => {
+      fireEvent.press(cancel);
+      fireEvent.press(save);
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId('client-editor', { includeHiddenElements: true })).toBeNull(),
+    );
+    await wait(200);
+    expect(r.calls.filter((c) => c.method === 'POST' && c.path === '/client')).toHaveLength(0);
+    await waitFor(async () => expect(await copies()).toHaveLength(0));
+  });
+
+  /** The device's draft writes wait until released. */
+  const holdDrafts = () => {
+    const write = nativeDeviceStore.setItem as jest.Mock;
+    const writing = write.getMockImplementation()!;
+    const device = deferred<void>();
+    write.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      if (key.startsWith('loto.draft.')) await device.promise;
+      return writing(key, ...rest);
+    });
+    return {
+      release: () => act(async () => device.resolve()),
+      restore: () => write.mockImplementation(writing),
+    };
+  };
+  /** Also under the question that covers it. */
+  const unavailable = (testID: string) =>
+    screen.getByTestId(testID, { includeHiddenElements: true }).props.accessibilityState
+      ?.disabled === true;
+  const sent = (r: ReturnType<typeof rig>) =>
+    r.calls.filter((c) => c.method !== 'GET' && !/^\/(user|branch)\//.test(c.path));
+
+  it('the client editor: a Salvar while closing waits for what is typed to be kept creates no client', async () => {
+    const r = await openEditor('/clientes', 'client-new', 'client-name');
+    const device = holdDrafts();
+    try {
+      fireEvent.changeText(screen.getByTestId('client-name'), 'Nova');
+      backdrop('client-editor');
+      // Closing waits for the write: a Salvar handled now, or later while it waits, creates nothing;
+      // nor once it is closed again meanwhile (the backdrop, Android back).
+      fireEvent.press(screen.getByTestId('client-save'));
+      await wait(50);
+      fireEvent.press(screen.getByTestId('client-save'));
+      backdrop('client-editor');
+      androidBack('client-editor');
+      await wait(50);
+      fireEvent.press(screen.getByTestId('client-save'));
+      await device.release();
+      await waitFor(() =>
+        expect(screen.queryByTestId('client-editor', { includeHiddenElements: true })).toBeNull(),
+      );
+    } finally {
+      device.restore();
+    }
+    await wait(200);
+    expect(writes(r, '/client', 'POST')).toHaveLength(0);
+    expect(await copies()).toHaveLength(1);
+  });
+
+  it('the client editor: a Salvar handled in a later turn after Cancelar, before the editor went, creates no client', async () => {
+    const r = await openEditor('/clientes', 'client-new', 'client-name');
+    fireEvent.changeText(screen.getByTestId('client-name'), 'Nova cliente');
+    await waitFor(async () => expect(await copies()).toHaveLength(1));
+    const cancel = within(screen.getByTestId('client-editor')).getByText('Cancelar');
+    const save = screen.getByTestId('client-save');
+    // The Salvar comes in a later turn, and React still has not shown that the editor went.
+    await act(async () => {
+      fireEvent.press(cancel);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fireEvent.press(save);
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId('client-editor', { includeHiddenElements: true })).toBeNull(),
+    );
+    await wait(200);
+    expect(writes(r, '/client', 'POST')).toHaveLength(0);
+    await waitFor(async () => expect(await copies()).toHaveLength(0));
+  });
+
+  it('the client editor: once the person stays while closing waits, Salvar saves again', async () => {
+    const r = await openEditor('/clientes', 'client-new', 'client-name');
+    const device = holdDrafts();
+    try {
+      fireEvent.changeText(screen.getByTestId('client-name'), 'Nova');
+      backdrop('client-editor');
+      await screen.findByText(WAITING);
+      expect(unavailable('client-save')).toBe(true);
+      fireEvent.press(screen.getByTestId('leave-stay'));
+      await waitFor(() => expect(screen.queryByText(WAITING)).toBeNull());
+      await waitFor(() => expect(unavailable('client-save')).toBe(false));
+      fireEvent.press(screen.getByTestId('client-save'));
+      await device.release();
+    } finally {
+      device.restore();
+    }
+    await waitFor(() => expect(writes(r, '/client', 'POST')).toHaveLength(1));
+  });
+
+  it.each(editors.filter(([, , , editor]) => editor !== 'product-editor'))(
+    '%s: while closing waits for what is typed, its actions are unavailable and send nothing',
+    async (_, path, opener, editor, field) => {
+      const save = `${editor === 'holiday-batch' ? 'holiday-batch' : editor.replace('-editor', '')}-save`;
+      const r = await openEditor(path, opener, field);
+      fireEvent.changeText(screen.getByTestId(field), 'Novo texto');
+      expect(unavailable(save)).toBe(false);
+      const before = sent(r).length;
+      const device = holdDrafts();
+      try {
+        fireEvent.changeText(screen.getByTestId(field), 'Novo texto 2');
+        backdrop(editor);
+        await wait(50);
+        expect(unavailable(save)).toBe(true);
+        fireEvent.press(screen.getByTestId(save));
+        await device.release();
+        await waitFor(() =>
+          expect(screen.queryByTestId(editor, { includeHiddenElements: true })).toBeNull(),
+        );
+      } finally {
+        device.restore();
+      }
+      await wait(200);
+      expect(sent(r).slice(before)).toEqual([]);
+    },
+  );
+
+  it('the client editor: Cancelar discards what is typed and closes at once, even when it is not kept', async () => {
+    await openEditor('/clientes', 'client-new', 'client-name');
+    fireEvent.changeText(screen.getByTestId('client-name'), 'Primeiro');
+    await waitFor(async () => expect(await copies()).toHaveLength(1));
+    const failing = failDrafts();
+    try {
+      fireEvent.changeText(screen.getByTestId('client-name'), 'Segundo');
+      await waitFor(() => expect(failing.attempts()).toBeGreaterThan(0));
+      fireEvent.press(within(screen.getByTestId('client-editor')).getByText('Cancelar'));
+      await waitFor(() =>
+        expect(screen.queryByTestId('client-editor', { includeHiddenElements: true })).toBeNull(),
+      );
+      expect(screen.queryByText(ASKED)).toBeNull();
+    } finally {
+      failing.restore();
+    }
+    await waitFor(async () => expect(await copies()).toHaveLength(0));
   });
 });

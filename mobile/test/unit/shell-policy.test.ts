@@ -14,7 +14,7 @@ import {
 } from '../../src/shell/navigation';
 import { MemoryDevice } from './device';
 import { ScopedDeviceStore, DeviceDraftStore } from '../../src/storage/scoped';
-import { rig, branchId, otherBranch, profile } from './support';
+import { rig, branchId, otherBranch, profile, deferred } from './support';
 
 it.each(['Member', 'Manager', 'Admin'] as const)(
   '%s has an exhaustive route/mode matrix',
@@ -101,13 +101,53 @@ it('isolates durable non-secret navigation by verified UserId, canonical email a
   await store.clear(profile, branchId);
   expect(await store.read(profile, branchId)).toBeNull();
 });
+/** A place store whose first key answers only when released (the e-mail hash is a native call per key). */
+const slowFirstKey = () => {
+  const device = new MemoryDevice();
+  const first = deferred<void>();
+  let keys = 0;
+  const store = new ShellNavigationStore(device, async (value) => {
+    if (keys++ === 0) await first.promise;
+    return 'hash:' + value;
+  });
+  return { device, store, release: () => first.resolve(), asked: () => keys };
+};
+/** Lets queued jobs start until `done` holds. */
+const until = async (done: () => boolean) => {
+  for (let turns = 0; !done() && turns < 50; turns++) await Promise.resolve();
+  expect(done()).toBe(true);
+};
+const place = (path: string) => ({ v: 1 as const, path, mode: 'management' as const, origins: [] });
+it('keeps the places in the order asked: one written earlier never lands after a later one, and a read sees the last one asked', async () => {
+  const { store, release, asked } = slowFirstKey();
+  const earlier = store.write(profile, branchId, place('/clientes'));
+  // The earlier write's key is being made (held) when the later write and the read are asked.
+  await until(() => asked() === 1);
+  const later = store.write(profile, branchId, place('/gestao/fila'));
+  const read = store.read(profile, branchId);
+  release();
+  await Promise.all([earlier, later]);
+  expect(await read).toEqual(place('/gestao/fila'));
+  expect(await store.read(profile, branchId)).toEqual(place('/gestao/fila'));
+});
+it('never lands a place written before a clear after it', async () => {
+  const { device, store, release, asked } = slowFirstKey();
+  const writing = store.write(profile, branchId, place('/clientes'));
+  // The write's key is being made (held) when the clear is asked.
+  await until(() => asked() === 1);
+  const clearing = store.clear(profile, branchId);
+  release();
+  await Promise.all([writing, clearing]);
+  expect(await store.read(profile, branchId)).toBeNull();
+  expect(device.values.size).toBe(0);
+});
 it('retains a blocker round-trip candidate without replaying a count, ETag or financial write', async () => {
   const r = rig();
   await r.ready();
   const device = new MemoryDevice();
   const scoped = new ScopedDeviceStore(device, r.engine, async () => 'canonical-email-hash');
   const drafts = new DeviceDraftStore(scoped, () => 'revision');
-  const scope = await scoped.scope();
+  const scope = await scoped.scope(r.engine.getSnapshot().scope);
   const input = { count: '', notes: 'Entrada retida', businessDate: '2026-10-27' };
   await drafts.save(scope, 'count:' + branchId, input, { count: '0' });
   const journey = {
@@ -122,7 +162,7 @@ it('retains a blocker round-trip candidate without replaying a count, ETag or fi
   expect(
     (
       await drafts.restore(
-        await scoped.scope(),
+        await scoped.scope(r.engine.getSnapshot().scope),
         'count:' + branchId,
         (v): v is typeof input => !!v,
         async () => true,
@@ -131,7 +171,7 @@ it('retains a blocker round-trip candidate without replaying a count, ETag or fi
   ).toBe('none');
   await r.engine.selectBranch(branchId);
   const restored = await drafts.restore(
-    await scoped.scope(),
+    await scoped.scope(r.engine.getSnapshot().scope),
     'count:' + branchId,
     (v): v is typeof input => !!v,
     async () => true,
@@ -149,6 +189,7 @@ it('keeps navigation groups contiguous and the catalog shortcut order on compact
   expect(groups.filter((group, index) => group !== groups[index - 1])).toEqual([
     'Gestão',
     'Relatórios',
+    'Resultado e conciliação',
     'Ponto',
     'Cadastros',
   ]);

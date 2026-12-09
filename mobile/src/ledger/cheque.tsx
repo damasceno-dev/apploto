@@ -28,6 +28,7 @@ import {
   Button,
   Card,
   DateField,
+  FieldsLocked,
   FormField,
   Notice,
   Overlay,
@@ -40,6 +41,7 @@ import {
 import {
   IntentNotices,
   errorMessages,
+  intentLocked,
   useAccounts,
   useClients,
   useFinancialIntent,
@@ -100,7 +102,10 @@ export function ChequeCard({
 }: {
   transactionId: string;
   onChanged: () => void;
-  /** The parent transaction read failed: keep receipts, offer no command until it succeeds. */
+  /**
+   * The parent transaction read failed, or its cancellation is on its way or unknown: keep receipts,
+   * offer no command until that ends.
+   */
   blocked?: boolean;
 }) {
   const { snapshot } = useSession();
@@ -197,6 +202,7 @@ export function ChequeCard({
       <IntentNotices
         intent={intent}
         testID="cheque-intent"
+        blocked={blocked}
         verify={<Button label="Reler o cheque" variant="secondary" onPress={() => void reread()} />}
       />
       {available.length === 0 ? (
@@ -414,7 +420,9 @@ function ChequeActionSheet({
             loading={sending}
             disabled={!!missing || intent.blocked || blocked}
             disabledReason={
-              blocked ? 'A transação não pôde ser relida: nada é enviado até reler.' : undefined
+              blocked
+                ? 'Nada é enviado deste cheque enquanto o aviso da transação estiver aberto.'
+                : undefined
             }
             onPress={() => {
               if (blocked || missing || intent.blocked) return;
@@ -431,86 +439,89 @@ function ChequeActionSheet({
           title="O cheque não está inteiro em aberto: esta ação vale só para o valor total do cheque."
         />
       ) : null}
-      {accountType ? (
-        <FormField
-          label={
-            accountType === 'Safe'
-              ? 'Cofre'
-              : accountType === 'BankAccount'
-                ? 'Conta bancária'
-                : 'Conta fiado'
-          }
-          required
-        >
-          <Select
-            testID="cheque-sheet-account"
-            value={input.accountId}
-            onValueChange={(accountId) => setInput((p) => ({ ...p, accountId }))}
-            emptyText="Nenhuma conta deste tipo cadastrada."
-            options={options.map((a) => ({ value: a.id, label: a.name }))}
-          />
-        </FormField>
-      ) : null}
-      {action === 'return' || action === 'convert' ? (
-        <FormField
-          label="Cliente"
-          required
-          readOnly={!!identified}
-          readOnlyReason={identified ? 'O cliente já foi identificado neste cheque.' : undefined}
-        >
-          <Select
-            testID="cheque-sheet-client"
-            searchable
-            resultNoun="clientes"
-            value={input.clientId}
-            onValueChange={(clientId) => setInput((p) => ({ ...p, clientId }))}
-            options={(clients.data ?? []).map((c) => ({ value: c.id, label: c.name }))}
-          />
-        </FormField>
-      ) : null}
-      {action === 'return' ? (
-        <>
-          <FormField label="Próxima data de depósito" required>
-            <DateField
-              testID="cheque-sheet-next"
-              today={parseCalendarDate(today) ?? undefined}
-              value={input.nextDate ? (parseCalendarDate(input.nextDate) as CalendarDate) : null}
-              onValueChange={(nextDate) => setInput((p) => ({ ...p, nextDate }))}
+      {/* What the operation sends: closed while it is on the way or its outcome is unknown. */}
+      <FieldsLocked locked={intentLocked(intent)}>
+        {accountType ? (
+          <FormField
+            label={
+              accountType === 'Safe'
+                ? 'Cofre'
+                : accountType === 'BankAccount'
+                  ? 'Conta bancária'
+                  : 'Conta fiado'
+            }
+            required
+          >
+            <Select
+              testID="cheque-sheet-account"
+              value={input.accountId}
+              onValueChange={(accountId) => setInput((p) => ({ ...p, accountId }))}
+              emptyText="Nenhuma conta deste tipo cadastrada."
+              options={options.map((a) => ({ value: a.id, label: a.name }))}
             />
           </FormField>
-          <FormField label="Alínea ou motivo" optional>
+        ) : null}
+        {action === 'return' || action === 'convert' ? (
+          <FormField
+            label="Cliente"
+            required
+            readOnly={!!identified}
+            readOnlyReason={identified ? 'O cliente já foi identificado neste cheque.' : undefined}
+          >
+            <Select
+              testID="cheque-sheet-client"
+              searchable
+              resultNoun="clientes"
+              value={input.clientId}
+              onValueChange={(clientId) => setInput((p) => ({ ...p, clientId }))}
+              options={(clients.data ?? []).map((c) => ({ value: c.id, label: c.name }))}
+            />
+          </FormField>
+        ) : null}
+        {action === 'return' ? (
+          <>
+            <FormField label="Próxima data de depósito" required>
+              <DateField
+                testID="cheque-sheet-next"
+                today={parseCalendarDate(today) ?? undefined}
+                value={input.nextDate ? (parseCalendarDate(input.nextDate) as CalendarDate) : null}
+                onValueChange={(nextDate) => setInput((p) => ({ ...p, nextDate }))}
+              />
+            </FormField>
+            <FormField label="Alínea ou motivo" optional>
+              <TextField
+                testID="cheque-sheet-reason"
+                value={input.reason}
+                maxLength={100}
+                onChangeText={(reason) => setInput((p) => ({ ...p, reason }))}
+              />
+            </FormField>
+          </>
+        ) : null}
+        <FormField
+          label="Data do evento"
+          required
+          helper="Quando aconteceu (pode ser antes de hoje)."
+        >
+          <DateField
+            testID="cheque-sheet-occurred"
+            today={parseCalendarDate(today) ?? undefined}
+            value={input.occurredOn ? (parseCalendarDate(input.occurredOn) as CalendarDate) : null}
+            onValueChange={(occurredOn) => setInput((p) => ({ ...p, occurredOn }))}
+          />
+        </FormField>
+        {action === 'deposit' || action === 'convert' ? (
+          <FormField label="Descrição" optional>
             <TextField
-              testID="cheque-sheet-reason"
-              value={input.reason}
-              maxLength={100}
-              onChangeText={(reason) => setInput((p) => ({ ...p, reason }))}
+              testID="cheque-sheet-description"
+              value={input.description}
+              maxLength={500}
+              onChangeText={(description) => setInput((p) => ({ ...p, description }))}
             />
           </FormField>
-        </>
-      ) : null}
-      <FormField
-        label="Data do evento"
-        required
-        helper="Quando aconteceu (pode ser antes de hoje)."
-      >
-        <DateField
-          testID="cheque-sheet-occurred"
-          today={parseCalendarDate(today) ?? undefined}
-          value={input.occurredOn ? (parseCalendarDate(input.occurredOn) as CalendarDate) : null}
-          onValueChange={(occurredOn) => setInput((p) => ({ ...p, occurredOn }))}
-        />
-      </FormField>
-      {action === 'deposit' || action === 'convert' ? (
-        <FormField label="Descrição" optional>
-          <TextField
-            testID="cheque-sheet-description"
-            value={input.description}
-            maxLength={500}
-            onChangeText={(description) => setInput((p) => ({ ...p, description }))}
-          />
-        </FormField>
-      ) : null}
-      <IntentNotices intent={intent} testID="cheque-sheet-intent" />
+        ) : null}
+      </FieldsLocked>
+      <IntentNotices intent={intent} testID="cheque-sheet-intent" blocked={blocked} />
     </Overlay>
   );
 }
@@ -629,39 +640,42 @@ export function ChequeBatch({
           ) : !loaded ? (
             <Skeleton label="Conferindo cada cheque no servidor…" />
           ) : null}
-          <RadioGroup
-            accessibilityLabel="O que fazer"
-            value={kind}
-            onValueChange={(v) => {
-              setKind(v as 'custody' | 'deposit');
-              setAccountId(null);
-            }}
-          >
-            <Radio value="custody" label="Levar ao cofre" description={consequence.custody} />
-            <Radio value="deposit" label="Depositar no banco" description={consequence.deposit} />
-          </RadioGroup>
-          <FormField label={kind === 'custody' ? 'Cofre' : 'Conta bancária'} required>
-            <Select
-              testID="cheque-batch-account"
-              value={accountId}
-              onValueChange={setAccountId}
-              emptyText="Nenhuma conta deste tipo cadastrada."
-              options={options.map((a) => ({ value: a.id, label: a.name }))}
-            />
-          </FormField>
-          <FormField label="Data do evento" required>
-            <DateField
-              testID="cheque-batch-occurred"
-              today={parseCalendarDate(today) ?? undefined}
-              value={occurredOn ? (parseCalendarDate(occurredOn) as CalendarDate) : null}
-              onValueChange={setOccurredOn}
-            />
-          </FormField>
-          {kind === 'deposit' ? (
-            <FormField label="Descrição" optional>
-              <TextField value={description} maxLength={500} onChangeText={setDescription} />
+          {/* What the batch sends: closed while it is on the way or its outcome is unknown. */}
+          <FieldsLocked locked={intentLocked(intent)}>
+            <RadioGroup
+              accessibilityLabel="O que fazer"
+              value={kind}
+              onValueChange={(v) => {
+                setKind(v as 'custody' | 'deposit');
+                setAccountId(null);
+              }}
+            >
+              <Radio value="custody" label="Levar ao cofre" description={consequence.custody} />
+              <Radio value="deposit" label="Depositar no banco" description={consequence.deposit} />
+            </RadioGroup>
+            <FormField label={kind === 'custody' ? 'Cofre' : 'Conta bancária'} required>
+              <Select
+                testID="cheque-batch-account"
+                value={accountId}
+                onValueChange={setAccountId}
+                emptyText="Nenhuma conta deste tipo cadastrada."
+                options={options.map((a) => ({ value: a.id, label: a.name }))}
+              />
             </FormField>
-          ) : null}
+            <FormField label="Data do evento" required>
+              <DateField
+                testID="cheque-batch-occurred"
+                today={parseCalendarDate(today) ?? undefined}
+                value={occurredOn ? (parseCalendarDate(occurredOn) as CalendarDate) : null}
+                onValueChange={setOccurredOn}
+              />
+            </FormField>
+            {kind === 'deposit' ? (
+              <FormField label="Descrição" optional>
+                <TextField value={description} maxLength={500} onChangeText={setDescription} />
+              </FormField>
+            ) : null}
+          </FieldsLocked>
           {loaded && excluded > 0 ? (
             <Notice
               kind="info"

@@ -1,21 +1,24 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { useEffect as mockEffect } from 'react';
+import { useEffect, useEffect as mockEffect, type ReactNode } from 'react';
 import { SessionProvider } from '../../src/session/provider';
-import { ShellProvider } from '../../src/shell/provider';
+import { ShellProvider, useShell } from '../../src/shell/provider';
 import { MobileScreen } from '../../src/shell/screen';
 import { ShellNavigationStore } from '../../src/shell/navigation';
 import { nativeDeviceStore, emailPartitionKey } from '../../src/storage/native';
 import { ScopedDeviceStore } from '../../src/storage/scoped';
 import { BranchPicker } from '../../src/shell/entry';
+import { NavigationIntentStore } from '../../src/data/navigation';
 import { managerServer } from './manager-server';
 import { rig, branch, branchId, otherBranch, profile, response, deferred, userId } from './support';
 import { renderThemed } from './ui/support';
 
 let mockPath = '/';
+let mockParams: Record<string, string> = {};
 const mockRouter = {
   replace: jest.fn(),
   push: jest.fn(),
   back: jest.fn(),
+  setParams: jest.fn(),
   dismissAll: jest.fn(),
   canDismiss: () => true,
   canGoBack: () => false,
@@ -23,7 +26,7 @@ const mockRouter = {
 jest.mock('expo-router', () => ({
   useIsFocused: () => true,
   usePathname: () => mockPath,
-  useGlobalSearchParams: () => ({}),
+  useGlobalSearchParams: () => mockParams,
   useLocalSearchParams: () => ({}),
   useRouter: () => mockRouter,
   useFocusEffect: (callback: () => void | (() => void)) => mockEffect(callback, [callback]),
@@ -32,6 +35,7 @@ jest.mock('../../src/probes/entry-tools', () => ({ DevelopmentTools: () => null 
 beforeEach(async () => {
   for (const key of await nativeDeviceStore.getAllKeys()) await nativeDeviceStore.removeItem(key);
   mockPath = '/';
+  mockParams = {};
   jest.clearAllMocks();
 });
 function mount(r: ReturnType<typeof rig>, ui = <MobileScreen />) {
@@ -108,7 +112,8 @@ it.each(['Member', 'Manager', 'Admin'])('guards real shell composition for %s', 
   expect(await screen.findByTestId('navigation-menu')).toBeTruthy();
   fireEvent.press(screen.getByTestId('navigation-menu'));
   if (role === 'Member') expect(screen.queryByText('Fila de trabalho')).toBeNull();
-  else expect(await screen.findByText('Dashboard')).toBeTruthy();
+  // The queue links to the Dashboard itself; the menu lists its own Dashboard entry beside it.
+  else await waitFor(() => expect(screen.getAllByText('Dashboard')).toHaveLength(2));
 });
 it('keeps a missing link separate from a failed read and offers authorized setup destinations', async () => {
   const r = rig();
@@ -201,6 +206,853 @@ it('restores an authorized shared destination in Meu turno without a competing d
   expect(mockRouter.replace.mock.calls.some(([href]) => href?.pathname === '/gestao/fila')).toBe(
     false,
   );
+});
+it('a link checked in one branch, whose acknowledgement ends after another branch was chosen, opens nothing there', async () => {
+  const r = rig();
+  await r.ready();
+  await new NavigationIntentStore(nativeDeviceStore, r.engine).hold('/transacoes', branchId);
+  // The device holds the removal that acknowledges the link resumed.
+  const removal = nativeDeviceStore.removeItem as jest.Mock;
+  const removing = removal.getMockImplementation()!;
+  const gate = deferred<void>();
+  let removals = 0;
+  removal.mockImplementation(async (key: string, ...rest: unknown[]) => {
+    if (key === 'loto.navigation.intent.v1') {
+      removals += 1;
+      await gate.promise;
+    }
+    return removing(key, ...rest);
+  });
+  try {
+    mount(r);
+    await waitFor(() => expect(removals).toBe(1));
+    await act(async () => {
+      await r.engine.selectBranch(otherBranch);
+    });
+    await act(async () => gate.resolve());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+  } finally {
+    removal.mockImplementation(removing);
+  }
+  expect(r.engine.getSnapshot().branch?.id).toBe(otherBranch);
+  const opened = [...mockRouter.replace.mock.calls, ...mockRouter.push.mock.calls].filter(
+    ([href]) => href?.pathname === '/transacoes',
+  );
+  expect(opened).toEqual([]);
+});
+it('a link whose acknowledgement ends after its screen rendered again is opened, and nothing replaces it', async () => {
+  const r = rig();
+  await r.ready();
+  await new NavigationIntentStore(nativeDeviceStore, r.engine).hold('/transacoes', branchId);
+  // The device holds the removal that acknowledges the link resumed.
+  const removal = nativeDeviceStore.removeItem as jest.Mock;
+  const removing = removal.getMockImplementation()!;
+  const gate = deferred<void>();
+  let removals = 0;
+  removal.mockImplementation(async (key: string, ...rest: unknown[]) => {
+    if (key === 'loto.navigation.intent.v1') {
+      removals += 1;
+      await gate.promise;
+    }
+    return removing(key, ...rest);
+  });
+  try {
+    const view = mount(r);
+    await waitFor(() => expect(removals).toBe(1));
+    // The screen renders again, in the same session, while that link is being acknowledged.
+    view.rerenderThemed(
+      <SessionProvider engine={r.engine} lifecycle={false}>
+        <ShellProvider>
+          <MobileScreen />
+        </ShellProvider>
+      </SessionProvider>,
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    await act(async () => gate.resolve());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+  } finally {
+    removal.mockImplementation(removing);
+  }
+  const calls = [
+    ...mockRouter.replace.mock.calls.map(([href], i) => ({
+      href,
+      at: mockRouter.replace.mock.invocationCallOrder[i]!,
+    })),
+    ...mockRouter.push.mock.calls.map(([href], i) => ({
+      href,
+      at: mockRouter.push.mock.invocationCallOrder[i]!,
+    })),
+  ].sort((a, b) => a.at - b.at);
+  const opened = calls.findIndex(({ href }) => href?.pathname === '/transacoes');
+  expect(calls[opened]?.href).toMatchObject({ params: { branchId } });
+  // Nothing replaces it afterwards: neither the remembered place nor the home.
+  expect(calls.slice(opened + 1)).toEqual([]);
+});
+it('a link whose acknowledgement ends after the person went elsewhere is not opened over where they went', async () => {
+  const r = rig();
+  await r.ready();
+  await new NavigationIntentStore(nativeDeviceStore, r.engine).hold('/transacoes', branchId);
+  // The device holds the removal that acknowledges the link resumed.
+  const removal = nativeDeviceStore.removeItem as jest.Mock;
+  const removing = removal.getMockImplementation()!;
+  const gate = deferred<void>();
+  let removals = 0;
+  removal.mockImplementation(async (key: string, ...rest: unknown[]) => {
+    if (key === 'loto.navigation.intent.v1') {
+      removals += 1;
+      await gate.promise;
+    }
+    return removing(key, ...rest);
+  });
+  try {
+    const view = mount(r);
+    await waitFor(() => expect(removals).toBe(1));
+    // The person opens their account while that link is being acknowledged.
+    mockPath = '/conta';
+    view.rerenderThemed(
+      <SessionProvider engine={r.engine} lifecycle={false}>
+        <ShellProvider>
+          <MobileScreen />
+        </ShellProvider>
+      </SessionProvider>,
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    await act(async () => gate.resolve());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+  } finally {
+    removal.mockImplementation(removing);
+  }
+  const opened = [...mockRouter.replace.mock.calls, ...mockRouter.push.mock.calls].filter(
+    ([href]) => href?.pathname === '/transacoes',
+  );
+  expect(opened).toEqual([]);
+});
+/** Marks the link resumed as acknowledged once the device has removed it. */
+function watchAcknowledgement() {
+  const removal = nativeDeviceStore.removeItem as jest.Mock;
+  const removing = removal.getMockImplementation()!;
+  const watch = { acknowledged: false, restore: () => removal.mockImplementation(removing) };
+  removal.mockImplementation(async (key: string, ...rest: unknown[]) => {
+    const done = await removing(key, ...rest);
+    if (key === 'loto.navigation.intent.v1') watch.acknowledged = true;
+    return done;
+  });
+  return watch;
+}
+it('a link whose opening is refused (its shift check fails) leaves the landing for the remembered place or the home', async () => {
+  const r = rig();
+  r.role('Member');
+  await r.ready();
+  await new NavigationIntentStore(nativeDeviceStore, r.engine).hold('/turno/ponto', branchId);
+  const watch = watchAcknowledgement();
+  // Once the link is acknowledged, the shift check its opening asks fails.
+  r.intercept(async (path) =>
+    watch.acknowledged && path === '/operator/self-context'
+      ? response({ errorMessages: ['Serviço indisponível.'] }, 503)
+      : undefined,
+  );
+  try {
+    mount(r);
+    await waitFor(() =>
+      expect(mockRouter.replace).toHaveBeenCalledWith(
+        expect.objectContaining({ pathname: '/turno/hoje' }),
+      ),
+    );
+  } finally {
+    watch.restore();
+  }
+  expect(watch.acknowledged).toBe(true);
+  expect(r.engine.getSnapshot().selfStatus).toBe('failed');
+  const opened = [...mockRouter.replace.mock.calls, ...mockRouter.push.mock.calls].filter(
+    ([href]) => href?.pathname === '/turno/ponto',
+  );
+  expect(opened).toEqual([]);
+});
+it('a link whose route cannot be dispatched leaves the landing for the remembered place or the home', async () => {
+  const r = rig();
+  r.role('Member');
+  await r.ready();
+  await new NavigationIntentStore(nativeDeviceStore, r.engine).hold('/turno/ponto', branchId);
+  // The router refuses that route (as before its root layout is mounted).
+  mockRouter.replace.mockImplementation((href?: { pathname?: string }) => {
+    if (href?.pathname === '/turno/ponto')
+      throw new Error('Attempted to navigate before mounting the Root Layout component.');
+  });
+  try {
+    mount(r);
+    await waitFor(() =>
+      expect(mockRouter.replace).toHaveBeenCalledWith(
+        expect.objectContaining({ pathname: '/turno/hoje' }),
+      ),
+    );
+    expect(mockRouter.replace).toHaveBeenCalledWith(
+      expect.objectContaining({ pathname: '/turno/ponto' }),
+    );
+  } finally {
+    mockRouter.replace.mockImplementation(() => undefined);
+  }
+});
+it('a link checked again while it is being opened (its screen rendered again) is opened, and nothing replaces it', async () => {
+  const r = rig();
+  r.role('Member');
+  await r.ready();
+  await new NavigationIntentStore(nativeDeviceStore, r.engine).hold('/turno/ponto', branchId);
+  const watch = watchAcknowledgement();
+  // The shift check the link's opening asks waits until released.
+  let asked = false;
+  const held = deferred<void>();
+  r.intercept(async (path) => {
+    if (!watch.acknowledged || path !== '/operator/self-context') return undefined;
+    asked = true;
+    await held.promise;
+    return undefined;
+  });
+  try {
+    const view = mount(r);
+    await waitFor(() => expect(asked).toBe(true));
+    // The screen renders again, where it was, while that link is being opened.
+    view.rerenderThemed(
+      <SessionProvider engine={r.engine} lifecycle={false}>
+        <ShellProvider>
+          <MobileScreen />
+        </ShellProvider>
+      </SessionProvider>,
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    await act(async () => held.resolve());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+  } finally {
+    watch.restore();
+  }
+  // The link only: neither the remembered place nor the home, before it or after it.
+  expect(
+    [...mockRouter.replace.mock.calls, ...mockRouter.push.mock.calls].map(
+      ([href]) => href?.pathname,
+    ),
+  ).toEqual(['/turno/ponto']);
+});
+it('a link whose shift check ends after the person went elsewhere is not opened over where they went', async () => {
+  const r = rig();
+  r.role('Member');
+  await r.ready();
+  await new NavigationIntentStore(nativeDeviceStore, r.engine).hold('/turno/ponto', branchId);
+  const watch = watchAcknowledgement();
+  // The shift check the link's opening asks waits until released.
+  let asked = false;
+  const held = deferred<void>();
+  r.intercept(async (path) => {
+    if (!watch.acknowledged || path !== '/operator/self-context') return undefined;
+    asked = true;
+    await held.promise;
+    return undefined;
+  });
+  try {
+    const view = mount(r);
+    await waitFor(() => expect(asked).toBe(true));
+    // The person opens their account while that check waits.
+    mockPath = '/conta';
+    view.rerenderThemed(
+      <SessionProvider engine={r.engine} lifecycle={false}>
+        <ShellProvider>
+          <MobileScreen />
+        </ShellProvider>
+      </SessionProvider>,
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    await act(async () => held.resolve());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+  } finally {
+    watch.restore();
+  }
+  expect(watch.acknowledged).toBe(true);
+  // Neither the link nor the home replaces the account screen.
+  const routed = [...mockRouter.replace.mock.calls, ...mockRouter.push.mock.calls].filter(
+    ([href]) => ['/turno/ponto', '/turno/hoje'].includes(href?.pathname),
+  );
+  expect(routed).toEqual([]);
+});
+it.each([
+  [
+    'a place it asked to open',
+    '/operator/self-context',
+    (shell: ReturnType<typeof useShell>) => shell.navigate('/turno/hoje'),
+  ],
+  [
+    'another work mode',
+    '/operator/self-context',
+    (shell: ReturnType<typeof useShell>) => shell.switchMode('shift'),
+  ],
+  ['going back', '/branch/current', (shell: ReturnType<typeof useShell>) => shell.back()],
+])(
+  'a screen the person left while %s waited for its check changes no route',
+  async (_, checked, ask) => {
+    const r = rig();
+    await r.ready();
+    mockPath = '/gestao/fila';
+    const shells: ReturnType<typeof useShell>[] = [];
+    function Shell() {
+      const shell = useShell();
+      useEffect(() => {
+        shells.push(shell);
+      }, [shell]);
+      return null;
+    }
+    const view = mount(r, <Shell />);
+    await waitFor(() => expect(shells.length).toBeGreaterThan(0));
+    const asked = deferred<void>();
+    const held = deferred<void>();
+    r.intercept(async (path) => {
+      if (path !== checked) return undefined;
+      asked.resolve();
+      await held.promise;
+      return undefined;
+    });
+    let going: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      going = ask(shells.at(-1)!);
+      await asked.promise;
+    });
+    // The person goes elsewhere while it waits.
+    mockPath = '/conta';
+    view.rerenderThemed(
+      <SessionProvider engine={r.engine} lifecycle={false}>
+        <ShellProvider>
+          <Shell />
+        </ShellProvider>
+      </SessionProvider>,
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    mockRouter.replace.mockClear();
+    mockRouter.push.mockClear();
+    mockRouter.dismissAll.mockClear();
+    await act(async () => {
+      held.resolve();
+      await going;
+    });
+    expect([
+      ...mockRouter.replace.mock.calls,
+      ...mockRouter.push.mock.calls,
+      ...mockRouter.dismissAll.mock.calls,
+    ]).toEqual([]);
+  },
+);
+it('a place asked from a screen whose row changed while it waited for its check opens: that is still the screen it was asked from', async () => {
+  const r = rig();
+  await r.ready();
+  mockPath = '/gestao/fila';
+  const first = '50000000-0000-4000-8000-000000000001';
+  const second = '50000000-0000-4000-8000-000000000002';
+  mockParams = { row: first, focus: first };
+  const shells: ReturnType<typeof useShell>[] = [];
+  function Shell() {
+    const shell = useShell();
+    useEffect(() => {
+      shells.push(shell);
+    }, [shell]);
+    return null;
+  }
+  const view = mount(r, <Shell />);
+  await waitFor(() => expect(shells.length).toBeGreaterThan(0));
+  let asked = false;
+  const held = deferred<void>();
+  r.intercept(async (path) => {
+    if (path !== '/operator/self-context') return undefined;
+    asked = true;
+    await held.promise;
+    return undefined;
+  });
+  let going: Promise<unknown> = Promise.resolve();
+  await act(async () => {
+    going = shells.at(-1)!.navigate('/turno/hoje');
+  });
+  await waitFor(() => expect(asked).toBe(true));
+  // Another row of that same screen is chosen while it waits.
+  mockParams = { row: second, focus: second };
+  view.rerenderThemed(
+    <SessionProvider engine={r.engine} lifecycle={false}>
+      <ShellProvider>
+        <Shell />
+      </ShellProvider>
+    </SessionProvider>,
+  );
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  mockRouter.replace.mockClear();
+  await act(async () => {
+    held.resolve();
+    await going;
+  });
+  expect(mockRouter.replace).toHaveBeenCalledWith(
+    expect.objectContaining({ pathname: '/turno/hoje' }),
+  );
+});
+it.each([
+  [
+    'a place it asked to open',
+    '/operator/self-context',
+    (shell: ReturnType<typeof useShell>) => shell.navigate('/turno/hoje'),
+  ],
+  [
+    'another work mode',
+    '/operator/self-context',
+    (shell: ReturnType<typeof useShell>) => shell.switchMode('shift'),
+  ],
+  ['going back', '/branch/current', (shell: ReturnType<typeof useShell>) => shell.back()],
+])(
+  'a screen the person left and came back to while %s waited for its check changes no route: that is another visit of it',
+  async (_, checked, ask) => {
+    const r = rig();
+    await r.ready();
+    mockPath = '/gestao/fila';
+    const shells: ReturnType<typeof useShell>[] = [];
+    function Shell() {
+      const shell = useShell();
+      useEffect(() => {
+        shells.push(shell);
+      }, [shell]);
+      return null;
+    }
+    const view = mount(r, <Shell />);
+    await waitFor(() => expect(shells.length).toBeGreaterThan(0));
+    let asked = false;
+    const held = deferred<void>();
+    r.intercept(async (path) => {
+      if (path !== checked) return undefined;
+      asked = true;
+      await held.promise;
+      return undefined;
+    });
+    let going: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      going = ask(shells.at(-1)!);
+    });
+    await waitFor(() => expect(asked).toBe(true));
+    // The person goes elsewhere and comes back to that screen while it waits.
+    for (const path of ['/conta', '/gestao/fila']) {
+      mockPath = path;
+      view.rerenderThemed(
+        <SessionProvider engine={r.engine} lifecycle={false}>
+          <ShellProvider>
+            <Shell />
+          </ShellProvider>
+        </SessionProvider>,
+      );
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    }
+    mockRouter.replace.mockClear();
+    mockRouter.push.mockClear();
+    mockRouter.dismissAll.mockClear();
+    await act(async () => {
+      held.resolve();
+      await going;
+    });
+    expect([
+      ...mockRouter.replace.mock.calls,
+      ...mockRouter.push.mock.calls,
+      ...mockRouter.dismissAll.mock.calls,
+    ]).toEqual([]);
+  },
+);
+describe('another record on the screen shown is another visit', () => {
+  const A = '60000000-0000-4000-8000-00000000000a';
+  const B = '60000000-0000-4000-8000-00000000000b';
+  /** The shell on a screen at `params`, and a way to show other params on that same screen. */
+  async function onScreen(r: ReturnType<typeof rig>, path: string, params: Record<string, string>) {
+    mockPath = path;
+    mockParams = params;
+    const shells: ReturnType<typeof useShell>[] = [];
+    function Shell() {
+      const shell = useShell();
+      useEffect(() => {
+        shells.push(shell);
+      }, [shell]);
+      return null;
+    }
+    const view = mount(r, <Shell />);
+    await waitFor(() => expect(shells.length).toBeGreaterThan(0));
+    return {
+      shell: () => shells.at(-1)!,
+      show: async (next: Record<string, string>) => {
+        mockParams = next;
+        view.rerenderThemed(
+          <SessionProvider engine={r.engine} lifecycle={false}>
+            <ShellProvider>
+              <Shell />
+            </ShellProvider>
+          </SessionProvider>,
+        );
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+      },
+    };
+  }
+  /** Holds the check at `path` until released; `asked` once it was asked. */
+  function holdCheck(r: ReturnType<typeof rig>, path: string) {
+    const state = { asked: false, held: deferred<void>() };
+    r.intercept(async (asked) => {
+      if (asked !== path) return undefined;
+      state.asked = true;
+      await state.held.promise;
+      return undefined;
+    });
+    return state;
+  }
+  const routes = () => [
+    ...mockRouter.replace.mock.calls,
+    ...mockRouter.push.mock.calls,
+    ...mockRouter.dismissAll.mock.calls,
+  ];
+
+  it.each([
+    [
+      'a place it asked to open',
+      '/operator/self-context',
+      (shell: ReturnType<typeof useShell>) => shell.navigate('/turno/hoje'),
+    ],
+    [
+      'another work mode',
+      '/operator/self-context',
+      (shell: ReturnType<typeof useShell>) => shell.switchMode('shift'),
+    ],
+    ['going back', '/branch/current', (shell: ReturnType<typeof useShell>) => shell.back()],
+  ])(
+    'an import the person opened while %s waited for its check, on the screen of another one, changes no route: that is another visit',
+    async (_, checked, ask) => {
+      const r = rig();
+      await r.ready();
+      const statement = await onScreen(r, '/relatorios/conciliacao', { importId: A });
+      const check = holdCheck(r, checked);
+      let going: Promise<unknown> = Promise.resolve();
+      await act(async () => {
+        going = ask(statement.shell());
+      });
+      await waitFor(() => expect(check.asked).toBe(true));
+      // Import B opens on that same screen while it waits.
+      await statement.show({ importId: B });
+      mockRouter.replace.mockClear();
+      mockRouter.push.mockClear();
+      mockRouter.dismissAll.mockClear();
+      await act(async () => {
+        check.held.resolve();
+        await going;
+      });
+      expect(routes()).toEqual([]);
+    },
+  );
+
+  it('the check of a visit says it still shows until another record shows there, and never again once it did', async () => {
+    const r = rig();
+    await r.ready();
+    const statement = await onScreen(r, '/relatorios/conciliacao', { importId: A });
+    const first = statement.shell().here();
+    expect(first()).toBe(true);
+    await statement.show({ importId: B });
+    expect(first()).toBe(false);
+    const second = statement.shell().here();
+    expect(second()).toBe(true);
+    // Import A again, after B: another visit for both checks.
+    await statement.show({ importId: A });
+    expect(first()).toBe(false);
+    expect(second()).toBe(false);
+    expect(statement.shell().here()()).toBe(true);
+  });
+  it('the check of a visit says no once the session moved on (another branch), on that same screen', async () => {
+    const r = rig();
+    await r.ready();
+    const statement = await onScreen(r, '/relatorios/conciliacao', { importId: A });
+    const shown = statement.shell().here();
+    expect(shown()).toBe(true);
+    await act(async () => {
+      await r.engine.selectBranch(otherBranch);
+    });
+    expect(mockPath).toBe('/relatorios/conciliacao');
+    expect(shown()).toBe(false);
+  });
+
+  it('a place asked while the page of the record shown changed opens: the same visit', async () => {
+    const r = rig();
+    await r.ready();
+    const report = await onScreen(r, '/relatorios/a-receber', { clientId: A, page: '1' });
+    const check = holdCheck(r, '/operator/self-context');
+    let going: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      going = report.shell().navigate('/turno/hoje');
+    });
+    await waitFor(() => expect(check.asked).toBe(true));
+    await report.show({ clientId: A, page: '2' });
+    mockRouter.replace.mockClear();
+    await act(async () => {
+      check.held.resolve();
+      await going;
+    });
+    expect(mockRouter.replace).toHaveBeenCalledWith(
+      expect.objectContaining({ pathname: '/turno/hoje' }),
+    );
+  });
+});
+describe('a screen the router could not open', () => {
+  afterEach(() => {
+    mockRouter.replace.mockReset();
+    mockRouter.push.mockReset();
+  });
+  /** The shell on the screen at `path`. */
+  async function shellAt(r: ReturnType<typeof rig>, path: string) {
+    mockPath = path;
+    mockParams = {};
+    const shells: ReturnType<typeof useShell>[] = [];
+    function Shell() {
+      const shell = useShell();
+      useEffect(() => {
+        shells.push(shell);
+      }, [shell]);
+      return null;
+    }
+    mount(r, <Shell />);
+    await waitFor(() => expect(shells.length).toBeGreaterThan(0));
+    return () => shells.at(-1)!;
+  }
+  const refuse = () => {
+    throw new Error('Navegação indisponível.');
+  };
+  it('a place asked that the router could not take opens nothing: it says so, and keeps the way back as it was', async () => {
+    const r = rig();
+    await r.ready();
+    const shell = await shellAt(r, '/gestao/fila');
+    mockRouter.push.mockImplementationOnce(refuse);
+    let opened: boolean | undefined;
+    await act(async () => {
+      opened = await shell().navigate('/clientes', true);
+    });
+    expect(opened).toBe(false);
+    await waitFor(() => expect(shell().notice).toBe('Não foi possível abrir a tela.'));
+    expect(shell().origins).toEqual([]);
+    // Asked again, it opens, with the way back to where it was asked from.
+    await act(async () => {
+      opened = await shell().navigate('/clientes', true);
+    });
+    expect(opened).toBe(true);
+    await waitFor(() => expect(shell().origins).toEqual(['/gestao/fila']));
+  });
+  it('a way back that the router could not take says so and changes nothing', async () => {
+    const r = rig();
+    await r.ready();
+    const shell = await shellAt(r, '/clientes');
+    mockRouter.replace.mockImplementationOnce(refuse);
+    await act(async () => {
+      await shell().back();
+    });
+    await waitFor(() => expect(shell().notice).toBe('Não foi possível abrir a tela.'));
+    expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+    expect(shell().origins).toEqual([]);
+  });
+});
+
+describe('a landing that could not open where it goes', () => {
+  const ROOT_NOT_MOUNTED = 'Attempted to navigate before mounting the Root Layout component.';
+  /** The landing's routes the router took (`/turno/hoje`, a Member's home), and how many it refused. */
+  function routerRefusingHome() {
+    const state = { refuse: true, refused: 0, opened: 0 };
+    mockRouter.replace.mockImplementation((href?: { pathname?: string }) => {
+      if (href?.pathname !== '/turno/hoje') return;
+      if (state.refuse) {
+        state.refused += 1;
+        throw new Error(ROOT_NOT_MOUNTED);
+      }
+      state.opened += 1;
+    });
+    return state;
+  }
+  afterEach(() => {
+    mockRouter.replace.mockImplementation(() => undefined);
+  });
+
+  it('opens once the screen renders again', async () => {
+    const r = rig();
+    r.role('Member');
+    await r.ready();
+    const router = routerRefusingHome();
+    const view = mount(r);
+    await waitFor(() => expect(router.refused).toBe(1));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    // The router takes routes now; the screen renders again (the shell has news, say).
+    router.refuse = false;
+    view.rerenderThemed(
+      <SessionProvider engine={r.engine} lifecycle={false}>
+        <ShellProvider>
+          <MobileScreen />
+        </ShellProvider>
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(router.opened).toBe(1));
+  });
+
+  it('says so, and opens once the person tries again', async () => {
+    const r = rig();
+    r.role('Member');
+    await r.ready();
+    const router = routerRefusingHome();
+    mount(r);
+    await screen.findByText('Não foi possível abrir a tela.');
+    expect(router.opened).toBe(0);
+    router.refuse = false;
+    fireEvent.press(screen.getByTestId('landing-retry'));
+    await waitFor(() => expect(router.opened).toBe(1));
+  });
+
+  it('at Entrar too: says so, and opens once the person tries again', async () => {
+    const r = rig();
+    r.role('Member');
+    await r.ready();
+    mockPath = '/entrar';
+    const router = routerRefusingHome();
+    mount(r);
+    await screen.findByText('Não foi possível abrir a tela.');
+    expect(screen.queryByText('Página não encontrada')).toBeNull();
+    expect(router.opened).toBe(0);
+    router.refuse = false;
+    fireEvent.press(screen.getByTestId('landing-retry'));
+    await waitFor(() => expect(router.opened).toBe(1));
+  });
+
+  it.each([
+    ['read', 'getItem'],
+    ['removed once taken', 'removeItem'],
+  ] as const)(
+    'a link that cannot be %s on the device leaves the landing for the remembered place or the home, saying it could not be restored',
+    async (_, kind) => {
+      const r = rig();
+      r.role('Member');
+      await r.ready();
+      await new NavigationIntentStore(nativeDeviceStore, r.engine).hold('/turno/ponto', branchId);
+      const device = nativeDeviceStore[kind] as jest.Mock;
+      const original = device.getMockImplementation()!;
+      device.mockImplementation(async (key: string, ...rest: unknown[]) => {
+        if (key === 'loto.navigation.intent.v1') throw new Error('Armazenamento indisponível.');
+        return original(key, ...rest);
+      });
+      const shells: ReturnType<typeof useShell>[] = [];
+      function Shell() {
+        const shell = useShell();
+        useEffect(() => {
+          shells.push(shell);
+        }, [shell]);
+        return null;
+      }
+      try {
+        mount(
+          r,
+          <>
+            <MobileScreen />
+            <Shell />
+          </>,
+        );
+        await waitFor(() =>
+          expect(mockRouter.replace).toHaveBeenCalledWith(
+            expect.objectContaining({ pathname: '/turno/hoje' }),
+          ),
+        );
+        // The screen renders again meanwhile (for the notice, say), the device still failing: no
+        // check of that scope dispatches anything more.
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 200)));
+      } finally {
+        device.mockImplementation(original);
+      }
+      await waitFor(() =>
+        expect(shells.at(-1)!.notice).toBe(
+          'Não foi possível guardar ou restaurar o destino solicitado.',
+        ),
+      );
+      expect(
+        [...mockRouter.replace.mock.calls, ...mockRouter.push.mock.calls].map(
+          ([href]) => href?.pathname,
+        ),
+      ).toEqual(['/turno/hoje']);
+    },
+  );
+
+  it('a check of the link that fails while the link taken is being opened changes nothing: that link opens', async () => {
+    const r = rig();
+    r.role('Member');
+    await r.ready();
+    await new NavigationIntentStore(nativeDeviceStore, r.engine).hold('/turno/ponto', branchId);
+    const watch = watchAcknowledgement();
+    // The shift check the link's opening asks waits until released.
+    let asked = false;
+    const held = deferred<void>();
+    r.intercept(async (path) => {
+      if (!watch.acknowledged || path !== '/operator/self-context') return undefined;
+      asked = true;
+      await held.promise;
+      return undefined;
+    });
+    // From then on, reading the link on the device fails.
+    const device = nativeDeviceStore.getItem as jest.Mock;
+    const original = device.getMockImplementation()!;
+    device.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      if (asked && key === 'loto.navigation.intent.v1')
+        throw new Error('Armazenamento indisponível.');
+      return original(key, ...rest);
+    });
+    try {
+      const view = mount(r);
+      await waitFor(() => expect(asked).toBe(true));
+      // The screen renders again while the link is being opened: its check fails to read the link.
+      view.rerenderThemed(
+        <SessionProvider engine={r.engine} lifecycle={false}>
+          <ShellProvider>
+            <MobileScreen />
+          </ShellProvider>
+        </SessionProvider>,
+      );
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+      await act(async () => held.resolve());
+      await waitFor(() =>
+        expect(mockRouter.replace).toHaveBeenCalledWith(
+          expect.objectContaining({ pathname: '/turno/ponto' }),
+        ),
+      );
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+    } finally {
+      device.mockImplementation(original);
+      watch.restore();
+    }
+    expect(
+      [...mockRouter.replace.mock.calls, ...mockRouter.push.mock.calls].map(
+        ([href]) => href?.pathname,
+      ),
+    ).toEqual(['/turno/ponto']);
+  });
+});
+it('the shell of a session scope that moved on changes no route', async () => {
+  const r = rig();
+  await r.ready();
+  const shells: ReturnType<typeof useShell>[] = [];
+  function Shell() {
+    const shell = useShell();
+    useEffect(() => {
+      shells.push(shell);
+    }, [shell]);
+    return null;
+  }
+  mount(r, <Shell />);
+  await waitFor(() => expect(shells.length).toBeGreaterThan(0));
+  const before = shells.at(-1)!;
+  await act(async () => {
+    await r.engine.selectBranch(otherBranch);
+  });
+  mockRouter.replace.mockClear();
+  mockRouter.push.mockClear();
+  mockRouter.dismissAll.mockClear();
+  // A screen of the scope before, still finishing, asks it for a route: a place, back, another branch.
+  await act(async () => {
+    await before.navigate('/transacoes');
+    await before.back();
+    await before.switchBranch();
+  });
+  expect([
+    ...mockRouter.replace.mock.calls,
+    ...mockRouter.push.mock.calls,
+    ...mockRouter.dismissAll.mock.calls,
+  ]).toEqual([]);
+  expect(r.engine.getSnapshot().branch?.id).toBe(otherBranch);
 });
 it('keeps a protected destination behind a fresh entry read before mounting its content', async () => {
   const r = rig();
@@ -359,4 +1211,111 @@ it('enables Meu turno after a Manager is linked mid-session and opens the menu a
   expect(
     (await screen.findByRole('radio', { name: 'Meu turno' })).props.accessibilityState.disabled,
   ).toBe(false);
+});
+
+describe('a route change the router shows later', () => {
+  const A = '60000000-0000-4000-8000-00000000000a';
+  afterEach(() => {
+    mockRouter.replace.mockReset();
+    mockRouter.push.mockReset();
+    mockRouter.setParams.mockReset();
+  });
+  /** The shell on the screen at `path` (the router takes route changes and shows none of them). */
+  async function shellOn(
+    r: ReturnType<typeof rig>,
+    path: string,
+    params: Record<string, string> = {},
+    ui: ReactNode = null,
+  ) {
+    mockPath = path;
+    mockParams = params;
+    const shells: ReturnType<typeof useShell>[] = [];
+    function Shell() {
+      const shell = useShell();
+      useEffect(() => {
+        shells.push(shell);
+      }, [shell]);
+      return null;
+    }
+    mount(
+      r,
+      <>
+        <Shell />
+        {ui}
+      </>,
+    );
+    await waitFor(() => expect(shells.length).toBeGreaterThan(0));
+    return () => shells.at(-1)!;
+  }
+  it('the check of a visit says no once the router took another screen, before that screen shows', async () => {
+    const r = rig();
+    await r.ready();
+    const shell = await shellOn(r, '/gestao/fila');
+    const shown = shell().here();
+    await act(async () => {
+      expect(await shell().navigate('/clientes', true)).toBe(true);
+    });
+    expect(mockPath).toBe('/gestao/fila');
+    expect(shown()).toBe(false);
+  });
+  it('the check of a visit says no once the router took the way back, before the screen it goes to shows', async () => {
+    const r = rig();
+    await r.ready();
+    const shell = await shellOn(r, '/clientes');
+    const shown = shell().here();
+    await act(async () => {
+      await shell().back();
+    });
+    expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+    expect(mockPath).toBe('/clientes');
+    expect(shown()).toBe(false);
+  });
+  it('another page of the records shown is the same visit: its check still says yes', async () => {
+    const r = rig();
+    await r.ready();
+    const shell = await shellOn(r, '/relatorios/conciliacao', { importId: A });
+    const shown = shell().here();
+    // Another page of the records shown, then the place of a row: the same visit.
+    await act(async () => {
+      expect(
+        await shell().navigate(`/relatorios/conciliacao?importId=${A}&page=2`, true, true),
+      ).toBe(true);
+    });
+    expect(shown()).toBe(true);
+  });
+  it('the check of a visit says no once the router took a screen of the account menu', async () => {
+    const r = rig();
+    r.role('Member');
+    r.intercept(async (path) =>
+      path === '/branch/my-branches' ? response({ branches: [branch] }) : undefined,
+    );
+    await r.ready();
+    const shell = await shellOn(r, '/turno/hoje', {}, <MobileScreen />);
+    await screen.findByTestId('session-menu');
+    await waitFor(() => expect(r.engine.getSnapshot().selfStatus).toBe('ready'));
+    const shown = shell().here();
+    fireEvent.press(screen.getByTestId('session-menu'));
+    const account = await screen.findByText('Minha conta');
+    await act(async () => fireEvent.press(account));
+    expect(mockRouter.push).toHaveBeenCalledTimes(1);
+    expect(mockPath).toBe('/turno/hoje');
+    expect(shown()).toBe(false);
+  });
+  it('a drill-down the router could not open leaves the row and focus of the screen as they were', async () => {
+    const r = rig();
+    await r.ready();
+    const shell = await shellOn(r, '/clientes', { row: A, focus: A });
+    const B = '60000000-0000-4000-8000-00000000000b';
+    mockRouter.push.mockImplementationOnce(() => {
+      throw new Error('Navegação indisponível.');
+    });
+    await act(async () => {
+      expect(await shell().navigate(`/clientes/${B}/extrato`, true, false, B)).toBe(false);
+    });
+    expect(mockRouter.setParams.mock.calls).toEqual([
+      [{ row: B, focus: B }],
+      [{ row: A, focus: A }],
+    ]);
+    await waitFor(() => expect(shell().notice).toBe('Não foi possível abrir a tela.'));
+  });
 });

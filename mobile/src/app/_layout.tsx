@@ -1,9 +1,9 @@
-import { Stack } from 'expo-router';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import '../global.css';
 import { AppSessionProvider } from '@/session/provider';
-import { useTheme, ThemeProvider } from '@/theme/provider';
+import { ThemeProvider } from '@/theme/provider';
 import { ShellProvider } from '@/shell/provider';
+import { NavigationStack } from '@/shell/stack';
 import { ToastProvider } from '@/ui/feedback';
 
 export default function RootLayout() {
@@ -20,19 +20,5 @@ export default function RootLayout() {
         </ToastProvider>
       </ThemeProvider>
     </SafeAreaProvider>
-  );
-}
-
-function NavigationStack() {
-  const { reducedMotion } = useTheme();
-  return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        gestureEnabled: true,
-        fullScreenGestureEnabled: true,
-        animation: reducedMotion ? 'none' : 'default',
-      }}
-    />
   );
 }

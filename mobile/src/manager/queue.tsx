@@ -313,6 +313,13 @@ export function QueueScreen() {
           {date === today ? `Hoje · ${day(date)}` : `${day(date)} (hoje é ${day(today)})`}
         </AppText>
         <Button label="Atualizar fila" variant="link" testID="queue-refresh" onPress={refreshAll} />
+        <Button
+          label="Dashboard"
+          role="link"
+          variant="link"
+          testID="queue-open-dashboard"
+          onPress={() => open('/relatorios/dashboard')}
+        />
         {batchReceipt ? (
           <Notice
             kind="success"
@@ -591,6 +598,19 @@ const blockerLabel = (type: string) =>
       : type === 'MissingExpectedClose'
         ? 'fechamento esperado ausente'
         : type;
+/** The full person differences report for the current month (M8). */
+function PersonalLink() {
+  const shell = useShell();
+  return (
+    <Button
+      label="Ver diferenças da pessoa"
+      role="link"
+      variant="secondary"
+      testID="queue-personal-open"
+      onPress={() => void shell.navigate('/relatorios/diferencas-por-pessoa', true)}
+    />
+  );
+}
 function PersonalAlert({ data }: { data: ResponseManagerQueueJson }) {
   const p = data.personalDifferences;
   const threshold = p.currentShortageThreshold;
@@ -622,9 +642,7 @@ function PersonalAlert({ data }: { data: ResponseManagerQueueJson }) {
               <AppText variant="helper">{`Faltas: ${money(person.shortage)} · Sobras: ${money(person.overage)} · Faltas consideradas no limite: ${money(person.thresholdShortageBasis)} · ${plural(person.sourceCount, 'origem', 'origens')}`}</AppText>
             </View>
           ))}
-          <AppText variant="helper" testID="queue-personal-boundary">
-            A tela de diferenças por pessoa chega no M8.
-          </AppText>
+          <PersonalLink />
         </View>
       ) : null}
       {p.unassignedSourceCount > 0 ? (

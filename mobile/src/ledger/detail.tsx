@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -29,6 +29,8 @@ import {
 } from '@loto/core';
 import { useSession, useScopedApiClient } from '@/session/provider';
 import { useShell } from '@/shell/provider';
+import { permittedPath } from '@/shell/navigation';
+import { outcomeUnknown } from '@/data/failures';
 import {
   AppText,
   Badge,
@@ -37,6 +39,7 @@ import {
   ConfirmDialog,
   DateField,
   DetailList,
+  FieldsLocked,
   FormField,
   Notice,
   Skeleton,
@@ -186,6 +189,28 @@ function Detail({
   const [receipt, setReceipt] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<'cancel' | 'recreate' | null>(null);
   const [reason, setReason] = useState('');
+  /**
+   * Cancelled for a correction: the new transaction that continues it is not open yet. Kept for the
+   * session scope until it opens, so it shows again when this screen shows again (`shell.handoff`).
+   */
+  const handoffKey = `ledger/replacement/${row.id}`;
+  const continuation = shell.handoff(handoffKey) !== null;
+  const setContinuation = (open: boolean) => shell.setHandoff(handoffKey, open ? row.id : null);
+  /**
+   * The cancellation sent from this transaction's screen and not answered yet (`pending`), or answered
+   * with an unknown outcome (`unknown`), until a reread decides it: kept for the session scope, so
+   * the screen shown again after another one covered it still knows it was sent, and for what.
+   * A definite refusal ends it: nothing of it was applied.
+   */
+  const cancelKey = `ledger/cancel/${row.id}`;
+  const cancelState = shell.handoff(cancelKey);
+  const cancelSent = cancelState
+    ? (cancelState.split(':') as ['cancel' | 'recreate', 'pending' | 'unknown'])
+    : null;
+  const setCancelSent = (value: `${'cancel' | 'recreate'}:${'pending' | 'unknown'}` | null) =>
+    shell.setHandoff(cancelKey, value);
+  /** Sent from an earlier visit of this screen: this one has no command of it (`lifecycle`). */
+  const cancelElsewhere = !!cancelSent && !lifecycle.pending && !lifecycle.uncertain;
   const [rereadError, setRereadError] = useState<unknown>(null);
   const baseline = editInput(base.row);
   const dirty = !sameEdit(input, baseline);
@@ -217,6 +242,7 @@ function Detail({
   );
   // A conflict refusal keeps the buffer; nothing else is sent until an explicit reread compares versions.
   const writesBlocked =
+    cancelElsewhere ||
     !!readFailure ||
     save.blocked ||
     lifecycle.blocked ||
@@ -244,7 +270,8 @@ function Detail({
     const fresh = await reread();
     setBase(fresh);
     setInputState(editInput(fresh.row));
-    await draft.discard();
+    // The screen stays an editor: what is typed from now on is kept again.
+    await draft.clearKept();
   };
   /**
    * Explicit reconciliation after a conflict or an unknown outcome: the server version decides.
@@ -255,9 +282,29 @@ function Detail({
     setRereadError(null);
     try {
       const fresh = await reread();
+      const sent = cancelSent?.[0];
+      if (sent && fresh.row.status === 'Cancelled') {
+        // The cancellation is on the server: it is reported as it is there. A correction it was sent
+        // for continues in its new transaction, opened by the person from the notice, never here.
+        setCancelSent(null);
+        lifecycle.clear();
+        save.clear();
+        setCancelling(null);
+        setReason('');
+        setBase(fresh);
+        setInputState(editInput(fresh.row));
+        if (sent === 'recreate') setContinuation(true);
+        setReceipt('Transação cancelada no servidor.');
+        await draft.clearKept();
+        return;
+      }
+      // Not cancelled: the cancellation sent was not applied (a transaction is never cancelled back).
+      if (sent) setCancelSent(null);
       if (fresh.etag === base.etag) {
         save.clear();
         lifecycle.clear();
+        // The version did not move: what was sent was not applied, and it is unsent again.
+        draft.unsealSent();
         return;
       }
       if (fresh.row.status === base.row.status && sameEdit(editInput(fresh.row), input)) {
@@ -265,7 +312,7 @@ function Detail({
         save.clear();
         lifecycle.clear();
         setReceipt('A correção consta no servidor.');
-        await draft.discard();
+        await draft.clearKept();
         return;
       }
       setStale(fresh);
@@ -274,6 +321,19 @@ function Detail({
     }
   };
   const plan = row.originTransactionId;
+  /** Where a correction of value, account, type or date continues: a new transaction copied from this one. */
+  const replacement = `/transacoes/nova?copyOf=${encodeURIComponent(row.id)}`;
+  /** That new transaction opens from here: checked before this one is cancelled for it. */
+  const continues = permittedPath(replacement, role);
+  /** It opens once: a press while it is being opened, or once it opened, does nothing. */
+  const replacing = useRef<'idle' | 'opening' | 'opened'>('idle');
+  const openReplacement = async () => {
+    if (replacing.current !== 'idle') return;
+    replacing.current = 'opening';
+    const opened = await shell.navigate(replacement, true);
+    replacing.current = opened ? 'opened' : 'idle';
+    if (opened) setContinuation(false);
+  };
   return (
     <>
       {readFailure ? (
@@ -288,12 +348,15 @@ function Detail({
       ) : null}
       <RetainedNotice
         visible={!!draft.retained && gate.editable}
+        draft={draft}
+        locked={save.locked || lifecycle.locked}
         onRestore={() => {
           const value = draft.retained!.input;
           draft.dismissRetained();
           setInputState(value);
         }}
       />
+      {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
       {receipt ? (
         <Notice
           kind="success"
@@ -301,6 +364,46 @@ function Detail({
           title={receipt}
           onDismiss={() => setReceipt(null)}
         />
+      ) : null}
+      {continuation ? (
+        <Notice
+          kind="warning"
+          testID="detail-replacement"
+          title="Esta transação foi cancelada, e a nova ainda não foi aberta."
+          body="Abra a nova transação para conferir e salvar a correção."
+          actions={
+            <Button
+              label="Abrir a nova transação"
+              testID="detail-replacement-open"
+              onPress={() => void openReplacement()}
+            />
+          }
+        />
+      ) : null}
+      {cancelElsewhere ? (
+        cancelSent![1] === 'pending' ? (
+          <Notice
+            kind="warning"
+            testID="detail-cancel-pending"
+            title="O cancelamento enviado desta transação ainda não foi respondido."
+            body="Nada será enviado desta transação até a resposta chegar."
+          />
+        ) : (
+          <Notice
+            kind="warning"
+            testID="detail-cancel-unknown"
+            title="O cancelamento enviado desta transação ficou sem resposta."
+            body="Releia a transação para saber se ele foi aplicado. Nada será enviado até lá."
+            messages={errorMessages(rereadError)}
+            actions={
+              <Button
+                label="Reler a transação"
+                testID="detail-cancel-reconcile"
+                onPress={() => void reconcile()}
+              />
+            }
+          />
+        )
       ) : null}
       <Card title={type?.name ?? row.transactionTypeId} testID="detail-summary">
         <AppText variant="section-title" testID="detail-value">
@@ -460,7 +563,7 @@ function Detail({
                   setStale(null);
                   save.clear();
                   lifecycle.clear();
-                  void draft.discard();
+                  void draft.clearKept();
                 }}
               />
             </>
@@ -481,41 +584,45 @@ function Detail({
             Valor, conta, tipo e data não mudam aqui. Para corrigi-los, cancele e registre outra
             transação.
           </AppText>
-          <FormField label="Vencimento" required>
-            <DateField
-              testID="detail-due"
-              today={parseCalendarDate(today) ?? undefined}
-              value={input.dueDate ? (parseCalendarDate(input.dueDate) as CalendarDate) : null}
-              onValueChange={(dueDate) => setInput((p) => ({ ...p, dueDate }))}
+          {/* Closed while a command of this transaction is on the way or unknown: what would be typed
+              there is replaced by the server's answer. */}
+          <FieldsLocked locked={save.locked || lifecycle.locked}>
+            <FormField label="Vencimento" required>
+              <DateField
+                testID="detail-due"
+                today={parseCalendarDate(today) ?? undefined}
+                value={input.dueDate ? (parseCalendarDate(input.dueDate) as CalendarDate) : null}
+                onValueChange={(dueDate) => setInput((p) => ({ ...p, dueDate }))}
+              />
+            </FormField>
+            <FormField label="Hora" optional>
+              <TimeField
+                testID="detail-time"
+                value={input.time}
+                onValueChange={(time) => setInput((p) => ({ ...p, time }))}
+              />
+            </FormField>
+            <ClientField
+              testID="detail-client"
+              clients={clients.data}
+              status={clients.status}
+              retry={() => void clients.refetch()}
+              required={!!type?.requiresTabAccountAndClient}
+              value={input.clientId}
+              onChange={(clientId) => setInput((p) => ({ ...p, clientId }))}
+              locked={clientLocked}
+              lockedReason="O cliente fica fixo depois de custódia, depósito, devolução ou conversão do recebível."
             />
-          </FormField>
-          <FormField label="Hora" optional>
-            <TimeField
-              testID="detail-time"
-              value={input.time}
-              onValueChange={(time) => setInput((p) => ({ ...p, time }))}
-            />
-          </FormField>
-          <ClientField
-            testID="detail-client"
-            clients={clients.data}
-            status={clients.status}
-            retry={() => void clients.refetch()}
-            required={!!type?.requiresTabAccountAndClient}
-            value={input.clientId}
-            onChange={(clientId) => setInput((p) => ({ ...p, clientId }))}
-            locked={clientLocked}
-            lockedReason="O cliente fica fixo depois de custódia, depósito, devolução ou conversão do recebível."
-          />
-          <FormField label="Descrição" optional>
-            <TextField
-              kind="textarea"
-              testID="detail-description"
-              value={input.description}
-              maxLength={500}
-              onChangeText={(description) => setInput((p) => ({ ...p, description }))}
-            />
-          </FormField>
+            <FormField label="Descrição" optional>
+              <TextField
+                kind="textarea"
+                testID="detail-description"
+                value={input.description}
+                maxLength={500}
+                onChangeText={(description) => setInput((p) => ({ ...p, description }))}
+              />
+            </FormField>
+          </FieldsLocked>
           {manage && dirty ? <EditPreview preview={preview} /> : null}
           <ErrorState command={save} label="A correção" reconcile={() => void reconcile()} />
           <Button
@@ -534,6 +641,7 @@ function Detail({
                     { client: engine.client() },
                   ),
                 () => afterWrite('Correção salva no servidor.'),
+                draft.sending(input, null),
               )
             }
           />
@@ -579,7 +687,7 @@ function Detail({
             disabled={writesBlocked}
             onPress={() => setCancelling('cancel')}
           />
-          {!plan ? (
+          {!plan && continues ? (
             <Button
               label="Corrigir valor, conta, tipo ou data"
               variant="link"
@@ -596,7 +704,9 @@ function Detail({
       (row.classification?.settlementInstrument === 'Cheque' || plan) ? (
         <ChequeCard
           transactionId={row.id}
-          blocked={!!readFailure}
+          // Nothing is sent from a transaction whose cancellation is on its way or unknown, from any
+          // visit (`cancelSent`), its cheque included.
+          blocked={!!readFailure || !!cancelSent}
           onChanged={() => void refresh()}
         />
       ) : null}
@@ -628,20 +738,41 @@ function Detail({
           // Checked at confirmation time too: a dialog opened before a read failure never sends.
           if (!reason.trim() || writesBlocked) return;
           const next = cancelling;
+          // Never cancelled for a correction whose new transaction cannot open.
+          if (next === 'recreate' && !continues) return;
+          // The visit this cancellation is confirmed in: its new transaction opens only from there.
+          const shown = shell.here();
           void lifecycle.run(
-            () =>
-              postTransactionTransactionIdCancel(
-                row.id,
-                { cancellationReason: reason.trim() },
-                { 'If-Match': toIfMatch(base.etag) },
-                { client: engine.client() },
-              ),
             async () => {
+              setCancelSent(`${next!}:pending`);
+              try {
+                return await postTransactionTransactionIdCancel(
+                  row.id,
+                  { cancellationReason: reason.trim() },
+                  { 'If-Match': toIfMatch(base.etag) },
+                  { client: engine.client() },
+                );
+              } catch (failure) {
+                // Refused (a conflict, say): nothing of it was applied, and nothing continues from it.
+                // Unknown: a reread decides it, here or on this screen shown again.
+                setCancelSent(outcomeUnknown(failure) ? `${next!}:unknown` : null);
+                throw failure;
+              }
+            },
+            async () => {
+              setCancelSent(null);
               setCancelling(null);
               setReason('');
+              if (next !== 'recreate') return afterWrite('Transação cancelada no servidor.');
+              // Cancelled: the correction continues in the new transaction, opened at once, before
+              // this screen reads the cancelled one again, and only while the visit it was confirmed in
+              // shows: once the person went elsewhere, it takes no other screen's place. Until it
+              // opens (the person stays here to keep what is typed, say, or went elsewhere) the screen
+              // says so, and opens it from there.
+              setContinuation(true);
+              // Not awaited: the cancellation ends here; leaving may wait for the person.
+              if (shown()) void openReplacement();
               await afterWrite('Transação cancelada no servidor.');
-              if (next === 'recreate')
-                void shell.navigate(`/transacoes/nova?copyOf=${row.id}`, true);
             },
           );
         }}
@@ -652,6 +783,8 @@ function Detail({
             testID="detail-cancel-reason"
             value={reason}
             maxLength={500}
+            // What the cancellation sends: closed while it is on the way or its outcome is unknown.
+            disabled={lifecycle.locked}
             onChangeText={setReason}
           />
         </FormField>

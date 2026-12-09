@@ -4,3 +4,13 @@ export function imeWindowVisible(diagnostics) {
   if (!state) throw new Error('Unsupported native IME diagnostics: window visibility is missing.');
   return state[1] === 'true';
 }
+
+/**
+ * The keypad is up over a focused text field: only then can Back close it rather than reach the app
+ * (a re-render that drops the focus can leave the window visible for a moment with no served field).
+ */
+export function keypadOverEditor(diagnostics) {
+  if (!imeWindowVisible(diagnostics)) return false;
+  const served = /^ {2}mServedView=([^\s}]+)/m.exec(diagnostics);
+  return !!served && served[1] !== 'null';
+}

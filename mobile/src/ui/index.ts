@@ -35,9 +35,10 @@ export {
   type SummaryMessage,
   type ToastClock,
 } from './feedback';
+export { RESTORE_LOCKED, SentTextNotice } from './sent-text';
 export { FilterBar, Pagination, boundedPage, pageRangeText, type PageEnvelope } from './filters';
 export { FocusRing, useFocusState } from './focus';
-export { Fieldset, FormField, FormGrid, useFieldControl } from './form-field';
+export { Fieldset, FieldsLocked, FormField, FormGrid, useFieldControl } from './form-field';
 export {
   IdentifierInput,
   ReadOnlyValue,
@@ -67,7 +68,14 @@ export {
   type MenuItem,
   type TabItem,
 } from './navigation';
-export { ConfirmDialog, Overlay, useInsideOverlay, type OverlayVariant } from './overlay';
+export {
+  ConfirmDialog,
+  Overlay,
+  SurfacePauseProvider,
+  useInsideOverlay,
+  type OverlayVariant,
+  type SurfacePause,
+} from './overlay';
 export { NO_DEFAULT_PLACEHOLDER, OUT_OF_OPTIONS, Select, type SelectOption } from './select';
 export {
   DataTable,

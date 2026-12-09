@@ -6,7 +6,7 @@ import { ShellProvider } from '../../src/shell/provider';
 import { ToastProvider } from '../../src/ui';
 import { ManagerSurface, type ManagerSurfaceKey } from '../../src/manager/surface';
 import { nativeDeviceStore } from '../../src/storage/native';
-import { rig } from './support';
+import { deferred, rig } from './support';
 import { renderThemed } from './ui/support';
 import { ids, managerServer } from './manager-server';
 
@@ -216,6 +216,44 @@ describe('Conferência', () => {
     });
   });
 
+  it('a renewal holds the decision, never the reason being typed', async () => {
+    const { r, server } = await setup();
+    server.add({ id: ids.s1, canApprove: false, canSingle: true });
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    r.intercept(async (path, init) => {
+      if (path !== '/user/renew-token') return server.handle(path, init, r.calls);
+      entered.resolve();
+      await release.promise;
+      return undefined;
+    });
+    mount(r, 'approval', true);
+    const reason = await screen.findByTestId('approve-reason');
+    await act(async () => fireEvent.changeText(reason, 'Único gestor'));
+    const approve = () => screen.getByTestId('review-approve').props.accessibilityState?.disabled;
+    await waitFor(() => expect(approve()).not.toBe(true));
+    let refreshing: Promise<void> | undefined;
+    await act(async () => {
+      r.expire();
+      refreshing = r.engine.refresh();
+      await entered.promise;
+    });
+    try {
+      expect(approve()).toBe(true);
+      // A field that stopped being editable would lose the keyboard, and what is typed meanwhile.
+      const typed = screen.getByTestId('approve-reason');
+      expect(typed.props.editable).not.toBe(false);
+      await act(async () => fireEvent.changeText(typed, 'Único gestor ativo'));
+    } finally {
+      await act(async () => {
+        release.resolve();
+        await refreshing;
+      });
+    }
+    await waitFor(() => expect(approve()).not.toBe(true));
+    expect(screen.getByTestId('approve-reason').props.value).toBe('Único gestor ativo');
+  });
+
   it('a stale version is refused verbatim and nothing is approved', async () => {
     const { r, server } = await setup();
     server.add({ id: ids.s1 });
@@ -330,6 +368,26 @@ describe('Aprovação do dia', () => {
     );
     expect(posts(r, '/approve-day')).toHaveLength(0);
   });
+
+  it('the single-manager reason is closed while the batch is on the way or its outcome is unknown, until it is checked', async () => {
+    const { r, server } = await setup();
+    server.add({ id: ids.s1, sequence: 1, canApprove: false, canSingle: true });
+    server.add({ id: ids.s2, sequence: 2, canApprove: false, canSingle: true });
+    server.state.fail.set('POST /session/approve-day', { status: 503 });
+    mount(r, 'queue');
+    await press(`batch-open-${ids.box}`);
+    await act(async () =>
+      fireEvent.changeText(await screen.findByTestId('batch-reason'), 'Sem segundo gestor'),
+    );
+    await press('batch-dialog-confirm');
+    await screen.findByTestId('batch-uncertain');
+    expect(screen.getByTestId('batch-reason').props.editable).toBe(false);
+    server.state.fail.delete('POST /session/approve-day');
+    await press('batch-reread');
+    await waitFor(() => expect(screen.getByTestId('batch-reason').props.editable).not.toBe(false));
+    expect(screen.getByTestId('batch-reason').props.value).toBe('Sem segundo gestor');
+    expect(posts(r, '/approve-day')).toHaveLength(1);
+  });
 });
 
 describe('Divergência de abertura', () => {
@@ -366,6 +424,71 @@ describe('Divergência de abertura', () => {
       target: 'Incoming',
       reason: 'Contado na entrada',
     });
+  });
+  it('its fields are closed while the attribution is on the way or its outcome is unknown, until it is checked', async () => {
+    const { r, server } = await setup();
+    server.add({ id: ids.discSession });
+    server.state.discrepancy = {
+      version: 4,
+      revision: 2,
+      locked: false,
+      targets: ['Incoming', 'Neither'],
+    };
+    mount(r, 'approval');
+    await screen.findByTestId('discrepancy-panel');
+    await act(async () =>
+      fireEvent.press(await screen.findByTestId('discrepancy-target-Incoming')),
+    );
+    await act(async () =>
+      fireEvent.changeText(screen.getByTestId('discrepancy-reason'), 'Contado na entrada'),
+    );
+    const route = `POST /session/opening-discrepancy/${ids.disc}/attribution`;
+    server.state.fail.set(route, { status: 503 });
+    await press('discrepancy-submit');
+    await screen.findByTestId('attribute-uncertain');
+    // A retry sends what was sent: nothing is changed meanwhile.
+    const target = () => screen.getByTestId('discrepancy-target-Incoming').props.accessibilityState;
+    expect(target()?.disabled).toBe(true);
+    expect(screen.getByTestId('discrepancy-reason').props.editable).toBe(false);
+    server.state.fail.delete(route);
+    await press('attribute-reread');
+    await waitFor(() => expect(target()?.disabled).toBe(false));
+    expect(screen.getByTestId('discrepancy-reason').props.editable).toBe(true);
+    expect(screen.getByTestId('discrepancy-reason').props.value).toBe('Contado na entrada');
+    expect(posts(r, `/${ids.disc}/attribution`)).toHaveLength(1);
+  });
+  it('its adjustment fields are closed while the adjustment is on the way or its outcome is unknown, until it is checked', async () => {
+    const { r, server } = await setup();
+    server.add({ id: ids.discSession });
+    server.state.discrepancy = {
+      version: 4,
+      revision: 2,
+      locked: true,
+      targets: ['Incoming', 'Outgoing'],
+    };
+    mount(r, 'approval');
+    await screen.findByTestId('adjust-posted-on');
+    await act(async () =>
+      fireEvent.press(await screen.findByTestId('discrepancy-target-Outgoing')),
+    );
+    await act(async () =>
+      fireEvent.changeText(screen.getByTestId('discrepancy-reason'), 'Correção tardia'),
+    );
+    const route = 'POST /session/opening-discrepancy-adjustment';
+    server.state.fail.set(route, { status: 503 });
+    await press('discrepancy-submit');
+    await screen.findByTestId('adjust-uncertain');
+    const closed = () => [
+      screen.getByTestId('discrepancy-target-Outgoing').props.accessibilityState?.disabled === true,
+      screen.getByTestId('adjust-posted-on').props.editable === false,
+      screen.getByTestId('discrepancy-reason').props.editable === false,
+    ];
+    expect(closed()).toEqual([true, true, true]);
+    server.state.fail.delete(route);
+    await press('adjust-reread');
+    await waitFor(() => expect(closed()).toEqual([false, false, false]));
+    expect(screen.getByTestId('discrepancy-reason').props.value).toBe('Correção tardia');
+    expect(posts(r, '/opening-discrepancy-adjustment')).toHaveLength(1);
   });
   it('a locked source uses the M9.7 adjustment with an open PostedOn, not the old attribution', async () => {
     const { r, server } = await setup();
@@ -442,6 +565,25 @@ describe('Resultado desconhecido e escopo', () => {
     await waitFor(() => expect(screen.queryByTestId('review-reject')).toBeNull());
     expect(posts(r, '/reject')).toHaveLength(1);
     expect(server.state.reviews.get(ids.s1)!.status).toBe('Rejected');
+  });
+
+  it('the rejection reason is closed while the rejection is on the way or its outcome is unknown, until it is checked', async () => {
+    const { r, server } = await setup();
+    server.add({ id: ids.s1 });
+    server.state.fail.set(`POST /session/${ids.s1}/reject`, { status: 503 });
+    mount(r, 'approval');
+    await press('review-reject');
+    await act(async () =>
+      fireEvent.changeText(await screen.findByTestId('reject-reason'), 'Motivo enviado'),
+    );
+    await press('reject-dialog-confirm');
+    await screen.findByTestId('reject-uncertain');
+    expect(screen.getByTestId('reject-reason').props.editable).toBe(false);
+    server.state.fail.delete(`POST /session/${ids.s1}/reject`);
+    await press('reject-reread');
+    await waitFor(() => expect(screen.getByTestId('reject-reason').props.editable).not.toBe(false));
+    expect(screen.getByTestId('reject-reason').props.value).toBe('Motivo enviado');
+    expect(posts(r, '/reject')).toHaveLength(1);
   });
 
   it('a confirmed decision survives a failed reread and is never sent again', async () => {

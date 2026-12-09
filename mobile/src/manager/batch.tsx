@@ -225,6 +225,8 @@ function BatchDialog({
             testID="batch-reason"
             value={reason}
             maxLength={500}
+            // What the batch sends: closed while it is on the way or its outcome is unknown.
+            disabled={command.locked}
             onChangeText={setReason}
           />
         </FormField>

@@ -12,6 +12,7 @@ import {
 import { useSession } from '@/session/provider';
 import { SessionGateError } from '@/session/types';
 import { actionFailure, type ActionFailure } from '@/data/failures';
+import { UNSEALED } from '@/data/sent-text';
 import { useAdminDraft } from '@/admin/common';
 import type { SaveState } from '@/ui';
 import {
@@ -80,6 +81,8 @@ export function useCountForm(
   const [unsupported, setUnsupported] = useState<string | null>(null);
   /** The exact body of a definite refusal: autosave does not retry it; an edit makes a new body. */
   const [refused, setRefused] = useState<string | null>(null);
+  /** A body this device could not mark as sent: autosave waits for the next edit to try again. */
+  const [unmarked, setUnmarked] = useState<string | null>(null);
   const [edited, setEdited] = useState(false);
   const [queuedTick, setQueuedTick] = useState(0);
   // Mirrors for async work only (never read during render).
@@ -165,20 +168,45 @@ export function useCountForm(
       const sent = state.input;
       const request = countRequest(state.current, sent, state.acknowledged);
       const body = JSON.stringify(request);
-      if (!explicit && body === refused) return;
+      if (!explicit && (body === refused || body === unmarked)) return;
       flight.current = true;
       queued.current = false;
       setPhase('saving');
       setFailure(null);
       lastSent.current = sent;
-      const kept = await draft.keep(sent, state.acknowledged);
+      // Bound before anything asynchronous: the request goes out for this session or not at all.
+      const at = engine.getSnapshot().scope;
+      const client = engine.client();
+      const text = draft.sending(sent, state.acknowledged);
+      // On the way from now until it is answered: another visit takes nothing of this form back.
+      text.depart();
+      // Nothing leaves while an unsent copy of what is sent could stay on the device.
+      if (!(await text.seal())) {
+        text.land();
+        flight.current = false;
+        if (!alive.current) return;
+        setUnmarked(body);
+        setFailure({ kind: 'not-sent', messages: [UNSEALED], recovery: '', retryAfter: null });
+        setPhase('failed');
+        return;
+      }
+      if (engine.getSnapshot().scope !== at || engine.getSnapshot().writesPaused) {
+        text.unseal();
+        text.land();
+        flight.current = false;
+        if (alive.current) setPhase('idle');
+        return;
+      }
+      /** The server answered 2xx: whatever fails after it, the values were not refused. */
+      let answered = false;
       try {
         const response = await putSessionSessionIdItems(
           sessionId,
           request,
           { 'If-Match': toIfMatch(state.version) },
-          { client: engine.client() },
+          { client },
         );
+        answered = true;
         if (!alive.current) return;
         const session = response.data.dailyClose;
         if (parseETag(response.headers.get('etag')) !== session.version)
@@ -193,12 +221,15 @@ export function useCountForm(
         setSavedAt(session.updatedAt ?? null);
         setSuccessor(response.data.affectedSuccessor ?? null);
         setRefused(null);
+        setUnmarked(null);
         setPhase('idle');
         // Removes the device copy only if no newer edit replaced it meanwhile.
-        await draft.acknowledge(kept);
+        text.forget();
       } catch (error) {
-        if (!alive.current) return;
         const known = actionFailure(error);
+        // Refused, the values are unsent again; an unknown outcome keeps them marked as sent.
+        if (!answered && known.kind !== 'uncertain') text.unseal();
+        if (!alive.current) return;
         setFailure(known);
         if (known.kind === 'uncertain') setPhase('uncertain');
         else if (known.kind === 'conflict') setPhase('stale');
@@ -210,11 +241,12 @@ export function useCountForm(
           setPhase('failed');
         }
       } finally {
+        text.land();
         flight.current = false;
         if (alive.current && queued.current) setQueuedTick((n) => n + 1);
       }
     },
-    [engine, sessionId, refused, draft],
+    [engine, sessionId, refused, unmarked, draft],
   );
 
   // Autosave: today's plain Draft, after a real edit, debounced, coalesced, never after a refusal.
@@ -230,7 +262,8 @@ export function useCountForm(
       reconciliation ||
       snapshot.writesPaused ||
       openCalculations ||
-      fingerprint === refused
+      fingerprint === refused ||
+      fingerprint === unmarked
     )
       return;
     const timer = setTimeout(() => void save(), autosaveTiming.delayMs);
@@ -246,6 +279,7 @@ export function useCountForm(
     snapshot.writesPaused,
     openCalculations,
     refused,
+    unmarked,
     queuedTick,
     save,
   ]);

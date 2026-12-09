@@ -9,7 +9,7 @@ async function operationRig() {
   await r.ready();
   const device = new MemoryDevice();
   const store = new ScopedDeviceStore(device, r.engine, async () => 'email-hash');
-  const scope = await store.scope();
+  const scope = await store.scope(r.engine.getSnapshot().scope);
   let keys = 0;
   const make = (resource = 'ledger/cheque/fixture') =>
     new FinancialOperation(

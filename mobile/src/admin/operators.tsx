@@ -19,12 +19,13 @@ import {
   Card,
   ConfirmDialog,
   EmptyState,
+  FieldsLocked,
   FormField,
+  moveFocusTo,
   Notice,
   Overlay,
   Select,
   TextField,
-  moveFocusTo,
   useToast,
 } from '@/ui';
 import {
@@ -193,6 +194,19 @@ export function OperatorsScreen() {
                   }
                 />
                 <Button
+                  label={`Demonstrativo de ${operator.name}`}
+                  testID={`operator-statement-${operator.id}`}
+                  variant="secondary"
+                  onPress={() =>
+                    void shell.navigate(
+                      `/gestao/funcionarios/${operator.id}/demonstrativo`,
+                      true,
+                      false,
+                      operator.id,
+                    )
+                  }
+                />
+                <Button
                   label={`Contas de ${operator.name}`}
                   variant="secondary"
                   onPress={() =>
@@ -233,7 +247,7 @@ export function OperatorsScreen() {
         <OperatorEditor
           key={editing.kind === 'new' ? 'new' : editing.operator.id}
           editing={editing}
-          visible={reads}
+          visible
           returnFocus={trigger}
           operators={list}
           members={memberList}
@@ -245,7 +259,7 @@ export function OperatorsScreen() {
       {deactivating ? (
         <OperatorDeactivation
           operator={deactivating}
-          visible={reads}
+          visible
           onClose={() => setDeactivating(null)}
           refetch={refetch}
           afterWrite={afterWrite}
@@ -316,23 +330,22 @@ function OperatorEditor({
     const candidate = inputRef.current;
     void command.run(
       async () => {
-        const kept = await draft.keep(candidate, base);
         const data = operatorPayload(candidate);
         const result = id
           ? await update.mutateAsync({ operatorId: id, data })
           : await create.mutateAsync({ data });
         await afterWrite([original, result.data.userId], result.data.id, 'receipt');
-        return { result, kept };
+        return { result };
       },
-      async ({ result, kept }) => {
+      async ({ result }) => {
         setSaved(true);
-        await draft.acknowledge(kept);
         toast.show('Operador salvo no servidor.');
         await afterWrite([original, result.data.userId], result.data.id);
         await refetch();
         // A new record closes only after the reread; a failure keeps the receipt here.
         if (!id) onClose();
       },
+      draft.sending(candidate, base),
     );
   };
   const blocked = command.blocked || (!id && saved);
@@ -344,7 +357,8 @@ function OperatorEditor({
       }
       busy={command.pending}
       returnFocus={returnFocus}
-      onDismiss={cancel}
+      // Closed without Cancelar: leaving it, its text is kept, or the person is asked.
+      onDismiss={() => draft.leave(onClose)}
       testID="operator-editor"
       footer={
         <>
@@ -369,74 +383,79 @@ function OperatorEditor({
         </>
       }
     >
-      <RetainedNotice
-        visible={!!draft.retained}
-        onRestore={() => {
-          const value = draft.retained!.input;
-          inputRef.current = value;
-          setInput(value);
-          draft.dismissRetained();
-        }}
-      />
-      {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
-      {saved && !command.postWriteError ? (
-        <Notice kind="success" title="Operador salvo no servidor." />
-      ) : null}
-      <CommandNotices
-        command={command}
-        receipt="Operador salvo no servidor."
-        reconcile={() =>
-          void refetch()
-            .then(() => command.clear())
-            .catch(() => undefined)
-        }
-      />
-      <FormField label="Nome" required>
-        <TextField
-          testID="operator-name"
-          value={input.name}
-          maxLength={255}
-          onChangeText={(name) => change({ ...input, name })}
+      {draft.leaveQuestion}
+      <FieldsLocked locked={command.locked}>
+        <RetainedNotice
+          visible={!!draft.retained}
+          draft={draft}
+          locked={command.locked}
+          onRestore={() => {
+            const value = draft.retained!.input;
+            inputRef.current = value;
+            setInput(value);
+            draft.dismissRetained();
+          }}
         />
-      </FormField>
-      <FormField label="Login" helper={LINK_GRANTS_NOTHING}>
-        <Select
-          testID="operator-login"
-          value={input.userId ?? ''}
-          onValueChange={(value) => change({ ...input, userId: value === '' ? null : value })}
-          options={[
-            { value: '', label: 'Sem login' },
-            ...options.map((m) => ({
-              value: m.userId,
-              label: `${m.name} · ${m.email} · ${roleLabels[m.role]}`,
-            })),
-          ]}
+        {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
+        {saved && !command.postWriteError ? (
+          <Notice kind="success" title="Operador salvo no servidor." />
+        ) : null}
+        <CommandNotices
+          command={command}
+          receipt="Operador salvo no servidor."
+          reconcile={() =>
+            void refetch()
+              .then(() => command.clear())
+              .catch(() => undefined)
+          }
         />
-      </FormField>
-      {id && input.userId ? (
-        <Button
-          label="Remover login"
-          testID="operator-unlink"
-          variant="secondary"
-          disabled={command.blocked}
-          onPress={() => change({ ...input, userId: null })}
+        <FormField label="Nome" required>
+          <TextField
+            testID="operator-name"
+            value={input.name}
+            maxLength={255}
+            onChangeText={(name) => change({ ...input, name })}
+          />
+        </FormField>
+        <FormField label="Login" helper={LINK_GRANTS_NOTHING}>
+          <Select
+            testID="operator-login"
+            value={input.userId ?? ''}
+            onValueChange={(value) => change({ ...input, userId: value === '' ? null : value })}
+            options={[
+              { value: '', label: 'Sem login' },
+              ...options.map((m) => ({
+                value: m.userId,
+                label: `${m.name} · ${m.email} · ${roleLabels[m.role]}`,
+              })),
+            ]}
+          />
+        </FormField>
+        {id && input.userId ? (
+          <Button
+            label="Remover login"
+            testID="operator-unlink"
+            variant="secondary"
+            disabled={command.blocked}
+            onPress={() => change({ ...input, userId: null })}
+          />
+        ) : null}
+        {id && original && input.userId === null ? (
+          <AppText variant="helper">{UNLINK_CONSEQUENCE}</AppText>
+        ) : null}
+        <ConfirmDialog
+          visible={visible && unlinking}
+          title="Remover o login deste operador?"
+          consequence={UNLINK_CONSEQUENCE}
+          confirmLabel="Remover login e salvar"
+          busy={command.pending}
+          onDismiss={() => setUnlinking(false)}
+          onConfirm={() => {
+            setUnlinking(false);
+            submit();
+          }}
         />
-      ) : null}
-      {id && original && input.userId === null ? (
-        <AppText variant="helper">{UNLINK_CONSEQUENCE}</AppText>
-      ) : null}
-      <ConfirmDialog
-        visible={visible && unlinking}
-        title="Remover o login deste operador?"
-        consequence={UNLINK_CONSEQUENCE}
-        confirmLabel="Remover login e salvar"
-        busy={command.pending}
-        onDismiss={() => setUnlinking(false)}
-        onConfirm={() => {
-          setUnlinking(false);
-          submit();
-        }}
-      />
+      </FieldsLocked>
     </Overlay>
   );
 }

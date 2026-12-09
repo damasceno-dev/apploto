@@ -28,7 +28,9 @@ import {
   Card,
   ConfirmDialog,
   EmptyState,
+  FieldsLocked,
   FormField,
+  moveFocusTo,
   Notice,
   Overlay,
   Pagination,
@@ -37,7 +39,6 @@ import {
   Select,
   Tabs,
   TextField,
-  moveFocusTo,
   useToast,
 } from '@/ui';
 import {
@@ -336,14 +337,14 @@ export function MembersScreen() {
         <RoleDialog
           member={roleTarget}
           members={memberList}
-          visible={reads}
+          visible
           onClose={() => setRoleTarget(null)}
           refetch={refetchMembers}
         />
       ) : null}
       {inviting && operators.data ? (
         <InvitationEditor
-          visible={reads}
+          visible
           operators={operatorList}
           returnFocus={trigger}
           onClose={() => setInviting(false)}
@@ -357,7 +358,7 @@ export function MembersScreen() {
         <ReissueDialog
           invitation={reissuing}
           operators={operatorList}
-          visible={reads}
+          visible
           onClose={() => setReissuing(null)}
           onReceipt={(invitation) => report({ action: 'reissue', invitation })}
           refetch={refetchInvitations}
@@ -537,6 +538,7 @@ function RoleDialog({
         <RadioGroup
           testID="member-role-choice"
           value={role}
+          disabled={command.locked}
           onValueChange={(v) => setRole(v as Role)}
         >
           {roles.map((value) => (
@@ -599,18 +601,17 @@ function InvitationEditor({
     const candidate = inputRef.current;
     void command.run(
       async () => {
-        const kept = await draft.keep(candidate, base);
         const result = await issue.mutateAsync({ data: invitationPayload(candidate) });
         // The HTTP result is confirmed before any reread; it is reported even if the reread fails.
         onReceipt(result.data);
-        return { kept };
+        return null;
       },
-      async ({ kept }) => {
+      async () => {
         written.confirm();
-        await draft.acknowledge(kept);
         await refetch();
         written.settle();
       },
+      draft.sending(candidate, base),
     );
   };
   /**
@@ -639,7 +640,8 @@ function InvitationEditor({
       title="Convidar"
       busy={command.pending}
       returnFocus={returnFocus}
-      onDismiss={cancel}
+      // Closed without Cancelar: leaving it, its text is kept, or the person is asked.
+      onDismiss={() => draft.leave(onClose)}
       testID="invitation-editor"
       footer={
         <>
@@ -664,90 +666,95 @@ function InvitationEditor({
         </>
       }
     >
-      <RetainedNotice
-        visible={!!draft.retained}
-        onRestore={() => {
-          const value = draft.retained!.input;
-          inputRef.current = value;
-          setInput(value);
-          draft.dismissRetained();
-        }}
-      />
-      {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
-      {found ? (
-        <Notice
-          kind="info"
-          testID="invitation-reconciled"
-          title={
-            found.length
-              ? `Já existe convite pendente para este e-mail, válido até ${formatInstant(found[0]!.expiresAt, Intl.DateTimeFormat().resolvedOptions().timeZone)}.`
-              : 'Nenhum convite pendente para este e-mail na releitura.'
-          }
-          body={
-            found.length
-              ? 'O primeiro envio chegou ao servidor. Use Reenviar na lista se precisar de um link novo.'
-              : 'Confira antes de enviar de novo; nada é reenviado automaticamente.'
-          }
+      {draft.leaveQuestion}
+      <FieldsLocked locked={command.locked}>
+        <RetainedNotice
+          visible={!!draft.retained}
+          draft={draft}
+          locked={command.locked}
+          onRestore={() => {
+            const value = draft.retained!.input;
+            inputRef.current = value;
+            setInput(value);
+            draft.dismissRetained();
+          }}
         />
-      ) : null}
-      <CommandNotices
-        command={command}
-        receipt="Convite registrado no servidor."
-        reconcile={reconcile}
-        reconcileLabel="Reler convites para conferir"
-      />
-      <FormField label="E-mail" required>
-        <TextField
-          testID="invitation-email"
-          kind="email"
-          value={input.email}
-          onChangeText={(email) => change({ ...input, email })}
+        {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
+        {found ? (
+          <Notice
+            kind="info"
+            testID="invitation-reconciled"
+            title={
+              found.length
+                ? `Já existe convite pendente para este e-mail, válido até ${formatInstant(found[0]!.expiresAt, Intl.DateTimeFormat().resolvedOptions().timeZone)}.`
+                : 'Nenhum convite pendente para este e-mail na releitura.'
+            }
+            body={
+              found.length
+                ? 'O primeiro envio chegou ao servidor. Use Reenviar na lista se precisar de um link novo.'
+                : 'Confira antes de enviar de novo; nada é reenviado automaticamente.'
+            }
+          />
+        ) : null}
+        <CommandNotices
+          command={command}
+          receipt="Convite registrado no servidor."
+          reconcile={reconcile}
+          reconcileLabel="Reler convites para conferir"
         />
-      </FormField>
-      <FormField
-        label="Função"
-        required
-        helper={
-          roles.includes('Admin') ? undefined : 'Gerentes convidam somente Gerente ou Membro.'
-        }
-      >
-        <RadioGroup
-          testID="invitation-role"
-          value={input.role || null}
-          onValueChange={(role) =>
-            change({
-              ...input,
-              role: role as Role,
-              operatorId: role === 'Member' ? input.operatorId : '',
-            })
-          }
-        >
-          {roles.map((role) => (
-            <Radio
-              key={role}
-              value={role}
-              label={roleLabels[role]}
-              testID={`invitation-role-${role}`}
-            />
-          ))}
-        </RadioGroup>
-      </FormField>
-      {input.role === 'Member' ? (
-        <FormField
-          label="Operador"
-          helper="Opcional. Só operadores ativos sem login. A pessoa fica vinculada a ele ao aceitar."
-        >
-          <Select
-            testID="invitation-operator"
-            value={input.operatorId}
-            onValueChange={(operatorId) => change({ ...input, operatorId })}
-            options={[
-              { value: '', label: 'Nenhum operador' },
-              ...available.map((o) => ({ value: o.id, label: o.name })),
-            ]}
+        <FormField label="E-mail" required>
+          <TextField
+            testID="invitation-email"
+            kind="email"
+            value={input.email}
+            onChangeText={(email) => change({ ...input, email })}
           />
         </FormField>
-      ) : null}
+        <FormField
+          label="Função"
+          required
+          helper={
+            roles.includes('Admin') ? undefined : 'Gerentes convidam somente Gerente ou Membro.'
+          }
+        >
+          <RadioGroup
+            testID="invitation-role"
+            value={input.role || null}
+            onValueChange={(role) =>
+              change({
+                ...input,
+                role: role as Role,
+                operatorId: role === 'Member' ? input.operatorId : '',
+              })
+            }
+          >
+            {roles.map((role) => (
+              <Radio
+                key={role}
+                value={role}
+                label={roleLabels[role]}
+                testID={`invitation-role-${role}`}
+              />
+            ))}
+          </RadioGroup>
+        </FormField>
+        {input.role === 'Member' ? (
+          <FormField
+            label="Operador"
+            helper="Opcional. Só operadores ativos sem login. A pessoa fica vinculada a ele ao aceitar."
+          >
+            <Select
+              testID="invitation-operator"
+              value={input.operatorId}
+              onValueChange={(operatorId) => change({ ...input, operatorId })}
+              options={[
+                { value: '', label: 'Nenhum operador' },
+                ...available.map((o) => ({ value: o.id, label: o.name })),
+              ]}
+            />
+          </FormField>
+        ) : null}
+      </FieldsLocked>
     </Overlay>
   );
 }
@@ -825,6 +832,7 @@ function ReissueDialog({
           <Select
             testID="invitation-reissue-operator"
             value={choice}
+            disabled={command.locked}
             onValueChange={setChoice}
             options={[
               {

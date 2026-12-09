@@ -68,6 +68,30 @@ test('nothing paints before the stored preference is read, so the first frame ha
   expect(appearance.sets).toEqual(['dark']);
 });
 
+test('choices are kept in the order made: an earlier one never lands after a later one', async () => {
+  const store = new MemoryPreferenceStore();
+  const write = store.setItem.bind(store);
+  let release = () => undefined as void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let writes = 0;
+  // The device write of the first choice is held.
+  store.setItem = async (key: string, value: string) => {
+    if (++writes === 1) await held;
+    return write(key, value);
+  };
+  mount(store);
+  await screen.findByTestId('state');
+  fireEvent.press(screen.getByText('Escuro'));
+  fireEvent.press(screen.getByText('Claro'));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  await act(async () => release());
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(store.values.get(themePreferenceKey)).toBe('light');
+  expect(screen.getByTestId('state').props.children).toMatch(/^light\/light\/.*\/saved\//);
+});
+
 test('Sistema follows OS changes live and after resume; an override ignores them', async () => {
   const appearance = new FakeAppearance();
   const { platform } = mount(new MemoryPreferenceStore(), appearance);

@@ -71,7 +71,7 @@ export function useSessionBinding({
   date: string | null;
   testID: string;
 }): BindingState {
-  const { snapshot } = useSession();
+  const { snapshot, engine } = useSession();
   const shell = useShell();
   const client = useScopedApiClient();
   const reads = useLedgerReads();
@@ -128,6 +128,22 @@ export function useSessionBinding({
     view: null,
     prepare: async () => ({ kind: 'none' }),
   };
+  /**
+   * The pre-dispatch read runs on a verified credential (an access token that expired while the
+   * form was open is renewed first), and a failed read is said: nothing was sent.
+   */
+  const unreadable = `Não foi possível conferir o turno de ${cashboxName} agora. Nada foi enviado; tente de novo.`;
+  const reread = async <T,>(
+    refetch: () => Promise<{ data?: T; isError: boolean }>,
+  ): Promise<T | null> => {
+    await engine.refresh();
+    const result = await refetch();
+    if (result.isError || result.data === undefined) {
+      setProblem(unreadable);
+      return null;
+    }
+    return result.data;
+  };
   if (!cashboxId || !date) return none;
   if (!isToday) {
     if (!manage)
@@ -160,8 +176,9 @@ export function useSessionBinding({
               : 'incomplete',
       binding,
       prepare: async () => {
-        const fresh = await historical.refetch();
-        if (!fresh.data?.some((s) => s.id === historicalId)) {
+        const list = await reread(() => historical.refetch());
+        if (!list) return null;
+        if (!list.some((s) => s.id === historicalId)) {
           setProblem('O turno escolhido não está mais em rascunho. Escolha de novo.');
           setHistoricalId(null);
           return null;
@@ -244,9 +261,9 @@ export function useSessionBinding({
     };
   const data = proposal.data;
   const prepareActive = async (): Promise<SessionBinding | null> => {
-    const fresh = await proposal.refetch();
-    if (!fresh.data) return null;
-    if (!fresh.data.activeSessionId) {
+    const fresh = await reread(() => proposal.refetch());
+    if (!fresh) return null;
+    if (!fresh.activeSessionId) {
       setProblem(`O turno de ${cashboxName} foi encerrado. Confira a abertura antes de continuar.`);
       return null;
     }
@@ -322,7 +339,11 @@ export function useSessionBinding({
     setConfirmedFor,
     problem,
     setProblem,
-    refetch: () => proposal.refetch(),
+    refetch: async () => {
+      await engine.refresh();
+      return proposal.refetch();
+    },
+    unreadable,
   });
 }
 
@@ -343,7 +364,8 @@ function openingState(props: {
   setConfirmedFor: (v: string | null) => void;
   problem: string | null;
   setProblem: (v: string | null) => void;
-  refetch: () => Promise<{ data?: ResponseSessionOpeningProposalJson }>;
+  refetch: () => Promise<{ data?: ResponseSessionOpeningProposalJson; isError: boolean }>;
+  unreadable: string;
 }): BindingState {
   const { data, input, manage, own, custodian, testID } = props;
   const zero = zeroAcknowledgmentRequired(data, input);
@@ -361,7 +383,10 @@ function openingState(props: {
   const prepare = async (): Promise<SessionBinding | null> => {
     const fresh = await props.refetch();
     const next = fresh.data;
-    if (!next) return null;
+    if (fresh.isError || !next) {
+      props.setProblem(props.unreadable);
+      return null;
+    }
     if (next.activeSessionId) {
       props.setConfirmedFor(null);
       props.setProblem(

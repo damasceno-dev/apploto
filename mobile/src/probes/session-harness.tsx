@@ -78,7 +78,7 @@ function ReadyHarness() {
   }
   async function operation(retry: boolean) {
     if (!localApi()) throw new Error('Este teste financeiro exige a API local descartável.');
-    const scope = await store.scope();
+    const scope = await store.scope(engine.getSnapshot().scope);
     const controller = new FinancialOperation(
       engine,
       store,
@@ -263,7 +263,12 @@ function ReadyHarness() {
             disabled={busy}
             onPress={() =>
               void action(async () => {
-                await drafts.save(await store.scope(), 'native-note', { notes }, {});
+                await drafts.save(
+                  await store.scope(engine.getSnapshot().scope),
+                  'native-note',
+                  { notes },
+                  {},
+                );
                 setFeedback('Nota guardada neste dispositivo');
               })
             }
@@ -274,7 +279,7 @@ function ReadyHarness() {
             disabled={busy}
             onPress={() =>
               void action(async () => {
-                const scope = await store.scope();
+                const scope = await store.scope(engine.getSnapshot().scope);
                 const found = await drafts.restore(
                   scope,
                   'native-note',

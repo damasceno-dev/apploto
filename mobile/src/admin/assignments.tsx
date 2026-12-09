@@ -255,7 +255,7 @@ export function AssignmentsScreen() {
           dialog={dialog}
           operatorId={operator.id}
           operatorName={operator.name}
-          visible={reads}
+          visible
           links={links}
           accounts={accountList}
           returnFocus={trigger}
@@ -396,6 +396,7 @@ function AssignmentDialog({
           <Select
             testID="assignment-account-choice"
             value={choice}
+            disabled={command.locked}
             onValueChange={setChoice}
             options={options.map((a) => ({
               value: a.id,

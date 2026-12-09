@@ -61,6 +61,7 @@ import {
   AccountField,
   AmountField,
   ClientField,
+  useClientReturn,
   DateTimeFields,
   DescriptionField,
   OperatorField,
@@ -76,19 +77,38 @@ export const nowTime = (clock: { branchLocalDateTime: string } | null | undefine
  * inline opening when the cashbox has no turno, a durable idempotent create and a separate
  * explicit **Finalizar** for a Draft. Returning to this form never sends anything.
  */
+/** Numbers each visit of a copied transaction's form: its source is read for that visit. */
+let copyVisits = 0;
+/**
+ * The source a link names (`copyOf`), as the form's identity: one id, none, or `AMBIGUOUS` when the
+ * link repeats it (the router gives a new array on each render, never the same value twice).
+ */
+const AMBIGUOUS = '#ambiguous';
+const copySource = (value: string | string[] | undefined): string | null =>
+  value === undefined ? null : typeof value === 'string' ? value : AMBIGUOUS;
+type FormGeneration = {
+  readonly source: string | null;
+  readonly generation: number;
+  readonly accountId: string | null;
+};
 export function CreateScreen() {
+  const source = copySource(useLocalSearchParams<{ copyOf?: string | string[] }>().copyOf);
   // Each confirmed create ends its form: **Nova transação** mounts a fresh one, with its own device
   // retention and intent (the previous draft was acknowledged and closed with the receipt).
-  const [form, setForm] = useState<{ generation: number; accountId: string | null }>({
-    generation: 0,
-    accountId: null,
-  });
+  const [form, setForm] = useState<FormGeneration>({ source, generation: 0, accountId: null });
+  // A link to another source, on the form already shown, starts that source's own first form: nothing
+  // of the previous source (its values, its decision, its receipt, a later form) stays.
+  const shown: FormGeneration =
+    form.source === source ? form : { source, generation: 0, accountId: null };
+  if (shown !== form) setForm(shown);
   return (
     <CreateForm
-      key={form.generation}
-      nextAccount={form.accountId}
-      routeInput={form.generation === 0}
-      onNew={(accountId) => setForm((f) => ({ generation: f.generation + 1, accountId }))}
+      key={`${shown.source ?? ''}#${shown.generation}`}
+      nextAccount={shown.accountId}
+      routeInput={shown.generation === 0}
+      onNew={(accountId) =>
+        setForm((f) => ({ source: f.source, generation: f.generation + 1, accountId }))
+      }
     />
   );
 }
@@ -102,7 +122,11 @@ function CreateForm({
   routeInput: boolean;
   onNew: (accountId: string) => void;
 }) {
-  const params = useLocalSearchParams<{ accountId?: string; clientId?: string; copyOf?: string }>();
+  const params = useLocalSearchParams<{
+    accountId?: string;
+    clientId?: string;
+    copyOf?: string | string[];
+  }>();
   const { snapshot, engine } = useSession();
   const shell = useShell();
   const client = useScopedApiClient();
@@ -142,7 +166,7 @@ function CreateForm({
     const created = data as ResponseCreateTransactionJson;
     setReceipt(created);
     toast.show(created.status === 'Draft' ? 'Rascunho registrado.' : 'Transação registrada.');
-    await draft.discard();
+    // What was sent is gone from the device already; a change made after it stays there.
     // The confirmed receipt stays even when the follow-up reads fail.
     void queries.invalidateQueries({ queryKey: ['ledger', engine.getSnapshot().scope] });
     void queries.invalidateQueries({ queryKey: ['day', engine.getSnapshot().scope] });
@@ -159,7 +183,20 @@ function CreateForm({
   // are this person's validated device copy, restored for review (nothing is sent) with the new
   // client on top. Any other retained copy keeps the explicit Restaurar offer.
   const [restoredForReturn, setRestoredForReturn] = useState(false);
-  if (returnedClient && draft.retained && !restoredForReturn) {
+  const clientReturn = useClientReturn('create', draft.mine);
+  // A text that was sent is never restored on its own: it waits for the person's check. Nor is one
+  // while a send of this form is on the way or its outcome is not read here yet (`held`): what is
+  // offered then may be what that send registers. What was typed here meanwhile is never replaced:
+  // the copy stays offered.
+  if (
+    returnedClient &&
+    draft.retained &&
+    clientReturn.owns(draft.retained.revision, returnedClient) &&
+    !draft.retained.sent &&
+    !draft.held &&
+    !touched &&
+    !restoredForReturn
+  ) {
     const retained = draft.retained.input;
     setRestoredForReturn(true);
     draft.dismissRetained();
@@ -180,28 +217,57 @@ function CreateForm({
     };
   }, [adoptedClient, refetchClients]);
   const clientsCurrent = !adoptedClient || clientsReadFor === adoptedClient;
-  // "Corrigir valor/conta/tipo/data": a new transaction from a fresh read of the cancelled one.
-  const copyOf = routeInput && typeof params.copyOf === 'string' ? params.copyOf : null;
+  // "Corrigir valor/conta/tipo/data": a new transaction from a fresh read of the cancelled one. Only
+  // the first form takes it, and not on the way back from Clientes: what was typed from the copy
+  // comes back from the device then (see `returnedClient`).
+  const copyOf =
+    routeInput && !returnedClient && typeof params.copyOf === 'string' ? params.copyOf : null;
+  /**
+   * The copy: applied once, to the form as it opened, and only from a cancelled transaction (what a
+   * correction cancels); another one is not copied. Nothing is typed before it is in: until its read
+   * ends, or the person goes on without it, the form waits.
+   */
+  const [copyVisit] = useState(() => ++copyVisits);
+  /**
+   * What was decided for the source it was decided for: a link that opens this form for another
+   * source (the router may keep the form mounted) reads that one and copies it, or not, again.
+   */
+  const [copyDecision, setCopyDecision] = useState<{
+    readonly of: string;
+    readonly kind: 'copied' | 'refused' | 'dropped';
+  } | null>(null);
+  const copy = copyDecision && copyDecision.of === copyOf ? copyDecision.kind : null;
+  const setCopy = (kind: 'copied' | 'refused' | 'dropped') =>
+    setCopyDecision({ of: copyOf!, kind });
   const source = useQuery({
-    queryKey: ['ledger', snapshot.scope, 'copy-of', copyOf],
+    // This visit's own read: never one another visit started (it could carry the status before a
+    // cancellation), nor one it left cached.
+    queryKey: ['ledger', snapshot.scope, 'copy-of', copyOf, copyVisit],
+    gcTime: 0,
     queryFn: async () => (await getTransactionTransactionId(copyOf!, { client })).data,
-    enabled: !!copyOf,
+    // Read for this form, until the copy is decided: a read kept from before (an earlier form, the
+    // transaction before it was cancelled) is not what it copies.
+    enabled: !!copyOf && copy === null,
+    staleTime: 0,
     retry: false,
   });
-  const [copied, setCopied] = useState<string | null>(null);
-  if (source.data && copied !== source.data.id) {
+  if (copyOf && copy === null && source.isSuccess && source.isFetchedAfterMount) {
     const row = source.data;
-    setCopied(row.id);
-    setInput((prev) => ({
-      ...prev,
-      typeId: row.transactionTypeId,
-      accountId: row.accountId,
-      value: digitsFromWire(row.value),
-      clientId: row.clientId ?? null,
-      description: row.description ?? '',
-      dueDate: null,
-    }));
+    if (row.status !== 'Cancelled') setCopy('refused');
+    else {
+      setCopy('copied');
+      setInput((prev) => ({
+        ...prev,
+        typeId: row.transactionTypeId,
+        accountId: row.accountId,
+        value: digitsFromWire(row.value),
+        clientId: row.clientId ?? null,
+        description: row.description ?? '',
+        dueDate: null,
+      }));
+    }
   }
+  const copyWaiting = !!copyOf && copy === null;
   const creatable = useMemo(() => creatableTypes(types.data ?? []), [types.data]);
   const type = creatable.find((t) => t.id === input.typeId) ?? null;
   const offered = accountsForType(type, accounts.data ?? []);
@@ -253,43 +319,81 @@ function CreateForm({
     if (missing.length || bindingBlocks || cashbox.kind === 'unpaired' || intent.blocked) return;
     // What was on screen at the tap is what is sent, never input typed during the turno check.
     const tapped = input;
+    // Taken at the tap: what is typed during the turno check is newer, and stays on the device.
+    const text = draft.sending(tapped, null);
     const fresh = await binding.prepare();
     if (!fresh) return;
-    await intent.submit({
-      operation: 'transaction',
-      payload: createRequest(tapped, fresh, saveAsDraft),
-    });
+    await intent.submit(
+      { operation: 'transaction', payload: createRequest(tapped, fresh, saveAsDraft) },
+      text,
+    );
   };
-  if (receipt)
-    return (
-      <TransactionReceipt
-        receipt={receipt}
-        finalize={finalize}
-        finalized={finalized === receipt.id}
-        onFinalize={() =>
-          void finalize.run(
-            () =>
-              postTransactionTransactionIdFinalize(
-                receipt.id,
-                { 'If-Match': toIfMatch(receipt.version) },
-                { client: engine.client() },
-              ),
-            () => {
-              setFinalized(receipt.id);
-              void queries.invalidateQueries({ queryKey: ['ledger', snapshot.scope] });
-              void queries.invalidateQueries({ queryKey: ['day', snapshot.scope] });
-            },
-          )
+  const receiptView = receipt ? (
+    <TransactionReceipt
+      receipt={receipt}
+      finalize={finalize}
+      finalized={finalized === receipt.id}
+      onFinalize={() =>
+        void finalize.run(
+          () =>
+            postTransactionTransactionIdFinalize(
+              receipt.id,
+              { 'If-Match': toIfMatch(receipt.version) },
+              { client: engine.client() },
+            ),
+          () => {
+            setFinalized(receipt.id);
+            void queries.invalidateQueries({ queryKey: ['ledger', snapshot.scope] });
+            void queries.invalidateQueries({ queryKey: ['day', snapshot.scope] });
+          },
+        )
+      }
+      // A new form would take the place of the one below while what was typed there is only on this
+      // screen.
+      onNew={draft.aside ? undefined : () => onNew(receipt.accountId)}
+      onOpen={() => void shell.navigate(`/transacoes/${receipt.id}`, true)}
+      onBack={() => void shell.back()}
+    />
+  ) : null;
+  // The receipt takes the form's place only once nothing typed is only on this screen: until then
+  // the form stays under it, with what was typed and its notices.
+  if (receiptView && !draft.aside) return receiptView;
+  if (copyWaiting)
+    return source.status === 'error' && !source.isFetching ? (
+      <Notice
+        kind="danger"
+        testID="create-copy-failed"
+        title="Não foi possível ler a transação de origem."
+        body="Nada foi copiado. Leia de novo, ou continue sem copiar e preencha a nova transação."
+        messages={errorMessages(source.error)}
+        actions={
+          <>
+            <Button
+              label="Ler de novo"
+              testID="create-copy-retry"
+              onPress={() => void source.refetch()}
+            />
+            <Button
+              label="Continuar sem copiar"
+              variant="secondary"
+              testID="create-copy-drop"
+              onPress={() => setCopy('dropped')}
+            />
+          </>
         }
-        onNew={() => onNew(receipt.accountId)}
-        onOpen={() => void shell.navigate(`/transacoes/${receipt.id}`, true)}
-        onBack={() => void shell.back()}
       />
+    ) : (
+      <Skeleton label="Lendo a transação de origem…" />
     );
   return (
     <>
+      {receiptView}
       <RetainedNotice
         visible={!!draft.retained}
+        draft={draft}
+        // The fields stay open while the form's request is on the way (what is typed then is a newer
+        // text, held under the receipt): so does restoring.
+        locked={false}
         onRestore={() => {
           const value = draft.retained!.input;
           draft.dismissRetained();
@@ -306,21 +410,27 @@ function CreateForm({
           onDismiss={() => setCleared([])}
         />
       ) : null}
-      {copyOf ? (
-        source.status === 'error' ? (
-          <Notice
-            kind="danger"
-            title="Não foi possível ler a transação de origem."
-            messages={errorMessages(source.error)}
-          />
-        ) : (
-          <Notice
-            kind="info"
-            testID="create-copy"
-            title="Nova transação a partir de uma cancelada."
-            body="Confira tipo, conta, valor e data: esta é uma operação nova e separada do cancelamento."
-          />
-        )
+      {copy === 'copied' ? (
+        <Notice
+          kind="info"
+          testID="create-copy"
+          title="Nova transação a partir de uma cancelada."
+          body="Confira tipo, conta, valor e data: esta é uma operação nova e separada do cancelamento."
+        />
+      ) : routeInput && Array.isArray(params.copyOf) ? (
+        <Notice
+          kind="warning"
+          testID="create-copy-ambiguous"
+          title="O link indica mais de uma transação de origem: nada foi copiado."
+          body="Abra a correção de novo a partir da transação cancelada. Esta é uma transação nova."
+        />
+      ) : copy === 'refused' ? (
+        <Notice
+          kind="warning"
+          testID="create-copy-refused"
+          title="A transação de origem não está cancelada: nada foi copiado dela."
+          body="Uma correção copia só a transação que cancelou. Esta é uma transação nova."
+        />
       ) : null}
       <IntentNotices
         intent={intent}
@@ -414,6 +524,7 @@ function CreateForm({
           </>
         ) : null}
         <ClientField
+          newClient={clientReturn.open}
           testID="create-client"
           clients={clients.data}
           status={clients.status}

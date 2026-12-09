@@ -3,12 +3,12 @@ import type { View } from 'react-native';
 import {
   getProduct,
   getProductProductId,
-  isOutcomeUncertain,
   putProductProductId,
   type ResponseProductJson,
 } from '@loto/api';
 import { useDeleteProductProductId, useGetProduct, usePostProduct } from '@loto/api/queries';
 import { formatCount } from '@loto/core';
+import { outcomeUnknown } from '@/data/failures';
 import { useSession, useScopedApiClient } from '@/session/provider';
 import {
   AppText,
@@ -16,6 +16,7 @@ import {
   Card,
   ConfirmDialog,
   EmptyState,
+  FieldsLocked,
   FormField,
   Notice,
   Overlay,
@@ -107,9 +108,7 @@ export function ProductsScreen() {
             progress = {
               target,
               steps: progress.steps.map((s, i) =>
-                i === index
-                  ? { ...s, status: isOutcomeUncertain(error) ? 'unknown' : 'failed' }
-                  : s,
+                i === index ? { ...s, status: outcomeUnknown(error) ? 'unknown' : 'failed' } : s,
               ),
             };
             setReorder(progress);
@@ -282,7 +281,7 @@ export function ProductsScreen() {
         </>
       ) : null}
       <ConfirmDialog
-        visible={!!planned && reads}
+        visible={!!planned}
         title="Atualizar a ordem de vários produtos?"
         consequence={`Há produtos com a mesma ordem. Para mover este produto, ${planned?.steps.length ?? 0} produtos são renumerados, um de cada vez. Se um deles falhar, os anteriores continuam salvos e você decide como continuar.`}
         confirmLabel="Renumerar e salvar"
@@ -301,7 +300,7 @@ export function ProductsScreen() {
         <ProductEditor
           key={editing.kind === 'new' ? 'new' : editing.product.id}
           editing={editing}
-          visible={reads}
+          visible
           suggestedOrder={(items.at(-1)?.displayOrder ?? 0) + 10}
           returnFocus={trigger}
           onClose={() => setEditing(null)}
@@ -313,7 +312,7 @@ export function ProductsScreen() {
       {deactivating ? (
         <ProductDeactivation
           product={deactivating}
-          visible={reads}
+          visible
           onClose={() => setDeactivating(null)}
           refetch={async () => {
             await refetch();
@@ -378,20 +377,19 @@ function ProductEditor({
     if (!data) return;
     void command.run(
       async () => {
-        const kept = await draft.keep(candidate, base);
         const result = id
           ? await putProductProductId(id, data, { client })
           : await create.mutateAsync({ data });
-        return { result, kept };
+        return { result };
       },
-      async ({ kept }) => {
+      async () => {
         setSaved(true);
-        await draft.acknowledge(kept);
         toast.show('Produto salvo no servidor.');
         await refetch();
         // A new record closes only after the reread; a failure keeps the receipt here.
         if (!id) onClose();
       },
+      draft.sending(candidate, base),
     );
   };
   return (
@@ -400,7 +398,8 @@ function ProductEditor({
       title={id ? `Editar ${editing.kind === 'edit' ? editing.product.name : ''}` : 'Novo produto'}
       busy={command.pending}
       returnFocus={returnFocus}
-      onDismiss={cancel}
+      // Closed without Cancelar: leaving it, its text is kept, or the person is asked.
+      onDismiss={() => draft.leave(onClose)}
       testID="product-editor"
       footer={
         <>
@@ -423,57 +422,62 @@ function ProductEditor({
         </>
       }
     >
-      <RetainedNotice
-        visible={!!draft.retained}
-        onRestore={() => {
-          const value = draft.retained!.input;
-          inputRef.current = value;
-          setInput(value);
-          draft.dismissRetained();
-        }}
-      />
-      {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
-      {saved && !command.postWriteError ? (
-        <Notice kind="success" title="Produto salvo no servidor." />
-      ) : null}
-      <CommandNotices
-        command={command}
-        receipt="Produto salvo no servidor."
-        reconcile={() =>
-          void refetch()
-            .then(() => command.clear())
-            .catch(() => undefined)
-        }
-      />
-      <FormField
-        label="Nome"
-        required
-        readOnly={system}
-        helper={system ? SYSTEM_PRODUCT_REASON : undefined}
-        error={reserved ? 'Este nome é reservado ao produto do sistema.' : undefined}
-      >
-        <TextField
-          testID="product-name"
-          value={input.name}
-          maxLength={255}
-          onChangeText={(name) => change({ ...input, name })}
+      {draft.leaveQuestion}
+      <FieldsLocked locked={command.locked}>
+        <RetainedNotice
+          visible={!!draft.retained}
+          draft={draft}
+          locked={command.locked}
+          onRestore={() => {
+            const value = draft.retained!.input;
+            inputRef.current = value;
+            setInput(value);
+            draft.dismissRetained();
+          }}
         />
-      </FormField>
-      <FormField
-        label="Ordem de contagem"
-        helper="Número inteiro; os produtos aparecem do menor para o maior."
-        error={
-          payload || input.displayOrder.trim() === '' ? undefined : 'Informe um número inteiro.'
-        }
-      >
-        <TextField
-          testID="product-order"
-          kind="integer"
-          value={input.displayOrder}
-          maxLength={10}
-          onChangeText={(displayOrder) => change({ ...input, displayOrder })}
+        {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
+        {saved && !command.postWriteError ? (
+          <Notice kind="success" title="Produto salvo no servidor." />
+        ) : null}
+        <CommandNotices
+          command={command}
+          receipt="Produto salvo no servidor."
+          reconcile={() =>
+            void refetch()
+              .then(() => command.clear())
+              .catch(() => undefined)
+          }
         />
-      </FormField>
+        <FormField
+          label="Nome"
+          required
+          readOnly={system}
+          helper={system ? SYSTEM_PRODUCT_REASON : undefined}
+          error={reserved ? 'Este nome é reservado ao produto do sistema.' : undefined}
+        >
+          <TextField
+            testID="product-name"
+            value={input.name}
+            maxLength={255}
+            onChangeText={(name) => change({ ...input, name })}
+          />
+        </FormField>
+        <FormField
+          label="Ordem de contagem"
+          helper="Número inteiro; os produtos aparecem do menor para o maior."
+          error={
+            payload || input.displayOrder.trim() === '' ? undefined : 'Informe um número inteiro.'
+          }
+        >
+          <TextField
+            testID="product-order"
+            kind="integer"
+            value={input.displayOrder}
+            maxLength={10}
+            onChangeText={(displayOrder) => change({ ...input, displayOrder })}
+          />
+        </FormField>
+      </FieldsLocked>
     </Overlay>
   );
 }

@@ -7,6 +7,7 @@ jest.mock('../../src/session/provider', () => ({ useSession: jest.fn() }));
 function services() {
   const value = {
     store: { scope: jest.fn(async () => ({})) },
+    snapshot: { scope: 1 },
     drafts: {
       save: jest.fn(async (_scope: unknown, _resource: string, input: unknown, base: unknown) => ({
         revision: 'durable',

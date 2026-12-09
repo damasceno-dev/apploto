@@ -12,6 +12,7 @@ export const L = {
   op: lid(1),
   otherOp: lid(2),
   box: lid(10),
+  box2: lid(11),
   tab: lid(20),
   tabUnpaired: lid(21),
   safe: lid(30),
@@ -125,7 +126,7 @@ const types = [
     role: 'ChequeFiadoConversion',
   },
 ];
-const accounts = [
+const branchAccounts = [
   { id: L.box, type: 'Terminal', name: 'Caixa 1', tabAccountId: L.tab },
   { id: L.tab, type: 'Tab', name: 'Fiado 1', terminalAccountId: L.box },
   { id: L.tabUnpaired, type: 'Tab', name: 'Fiado avulso' },
@@ -140,13 +141,15 @@ export interface LedgerOptions {
   readonly activeSession?: boolean;
   /** No counted predecessor: the opening needs an explicit zero. */
   readonly missingProposal?: boolean;
+  /** A second cashbox (Caixa 2) in the branch. */
+  readonly secondCashbox?: boolean;
 }
 export function ledgerServer(options: LedgerOptions = {}) {
   const role = options.role ?? 'Member';
   const state = {
     today: '2026-10-27',
     linked: options.linked ?? true,
-    grants: options.grants ?? [L.box, L.tab, L.safe],
+    grants: options.grants ?? [L.box, ...(options.secondCashbox ? [L.box2] : []), L.tab, L.safe],
     rows: new Map<string, Row>(),
     events: new Map<string, Event[]>(),
     receipts: new Map<string, { id: string; amount: number; bankAccountId: string }>(),
@@ -166,6 +169,9 @@ export function ledgerServer(options: LedgerOptions = {}) {
   const typeOf = (id: string) => types.find((t) => t.id === id);
   const direction = (t: (typeof types)[number]) =>
     (t.cat === L.catIn ? 'In' : 'Out') as 'In' | 'Out';
+  const accounts = options.secondCashbox
+    ? [...branchAccounts, { id: L.box2, type: 'Terminal', name: 'Caixa 2' }]
+    : branchAccounts;
   const accountOf = (id: string) => accounts.find((a) => a.id === id);
   const inScope = (accountId: string) => role !== 'Member' || state.grants.includes(accountId);
   const json = (row: Row) => {

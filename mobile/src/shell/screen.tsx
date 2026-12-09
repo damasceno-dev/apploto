@@ -1,16 +1,18 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { BackHandler, Keyboard, View } from 'react-native';
+import { BackHandler, Keyboard, Platform, View } from 'react-native';
 import {
   useFocusEffect,
   useIsFocused,
   useLocalSearchParams,
+  useNavigation,
   usePathname,
   useRouter,
 } from 'expo-router';
@@ -24,7 +26,16 @@ import { sessionGate, platformGate } from '@/session/gate';
 import { useOptionalSession, useSession, useScopedApiClient } from '@/session/provider';
 import { useTheme } from '@/theme/provider';
 import { isCompact, spacing, layer } from '@/theme/style';
-import { AppText, Button, EmptyState, Notice, Overlay, PageHeader, Skeleton } from '@/ui';
+import {
+  AppText,
+  Button,
+  EmptyState,
+  Notice,
+  Overlay,
+  PageHeader,
+  Skeleton,
+  SurfacePauseProvider,
+} from '@/ui';
 import { ScreenScroll } from '@/ui/screen';
 import { FocusRing, PressableBox, useFocusState } from '@/ui/focus';
 import { BranchPicker, IdentitySheet, PasswordLogin } from './entry';
@@ -35,6 +46,7 @@ import { TimeSurface, isTimeSurface } from '@/time/surface';
 import { AdminSurface, isAdminSurface } from '@/admin/surface';
 import { LedgerSurface, isLedgerSurface } from '@/ledger/surface';
 import { ManagerSurface, isManagerSurface } from '@/manager/surface';
+import { ReportSurface, isReportSurface } from '@/reports/surface';
 import {
   destinations,
   canEnter,
@@ -49,15 +61,40 @@ import { useShell, nativeHref } from './provider';
 /* eslint-disable @typescript-eslint/no-require-imports */
 const DevelopmentTools = __DEV__ ? require('../probes/entry-tools').DevelopmentTools : () => null;
 /* eslint-enable @typescript-eslint/no-require-imports */
+/**
+ * The landings: the start (`/`) and Entrar (`/entrar`). With a branch chosen, both open the link taken,
+ * the remembered place or the home, and both show the same states while they do ("Abrindo…", and the
+ * retry when the router could not open it).
+ */
+const LANDINGS: readonly string[] = ['/', '/entrar'];
 
 export function MobileScreen() {
   const optional = useOptionalSession();
   return optional ? <FocusedRoute /> : <DevelopmentTools />;
 }
+/** This route's navigation (none where a test's router stands in for Expo Router's). */
+const navigationOf: () => {
+  addListener: (
+    type: 'transitionStart',
+    listener: (event: { data?: { closing?: boolean } }) => void,
+  ) => () => void;
+  isFocused: () => boolean;
+} | null = typeof useNavigation === 'function' ? (useNavigation as never) : () => null;
 function FocusedRoute() {
   // usePathname is global, while local params belong to a particular native stack entry.
   // An outgoing/background entry must never interpret the new route with its old params.
   const focused = useIsFocused();
+  const navigation = navigationOf();
+  const { leaving } = useShell();
+  // The native stack says the screen shown is going (the iOS edge swipe, its back button) when its
+  // closing transition starts, before the pop is dispatched: the visit shown ends there. A screen
+  // covered by another one (no longer the focused route) ends nothing.
+  useEffect(() => {
+    if (!navigation) return;
+    return navigation.addListener('transitionStart', (event) => {
+      if (event.data?.closing && navigation.isFocused()) leaving(null);
+    });
+  }, [navigation, leaving]);
   return focused ? <GuardedScreen /> : null;
 }
 function GuardedScreen() {
@@ -71,7 +108,26 @@ function GuardedScreen() {
   const router = useRouter();
   const [verifiedEntry, setVerifiedEntry] = useState<string | null>(null);
   const [intentFailure, setIntentFailure] = useState(false);
+  /** The landing could not dispatch where it goes: it says so, and the person may try again. */
+  const [unopened, setUnopened] = useState(false);
+  /** Bumped to check where the landing goes again (the person tried again). */
+  const [landAgain, setLandAgain] = useState(0);
   const held = useRef<string | null>(null);
+  /**
+   * Where this screen goes is decided once per session scope: `opening` holds that scope while a link
+   * it took is being opened, `opened` once a route was dispatched (that link, or the remembered place
+   * or the home). Another check of that scope (the screen rendered again) dispatches nothing over it.
+   */
+  const opening = useRef<number | null>(null);
+  const opened = useRef<number | null>(null);
+  /** The place this screen shows, as soon as it shows it; null once the screen is gone. */
+  const showing = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    showing.current = path;
+    return () => {
+      showing.current = null;
+    };
+  }, [path]);
   const entry = matchDestination(path);
   const capability = ['/reset-password', '/invitation'].includes(path);
   const anonymousAvailability = capability || path === '/entrar/esqueci-senha';
@@ -96,6 +152,7 @@ function GuardedScreen() {
       isAdminSurface(entry.key) ||
       isDaySurface(entry.key) ||
       isManagerSurface(entry.key) ||
+      isReportSurface(entry.key) ||
       isLedgerSurface(entry.key)) &&
     canEnter(entry, snapshot.branch?.role ?? 'Member') &&
     verifiedEntry === verificationKey &&
@@ -163,42 +220,93 @@ function GuardedScreen() {
     }, [engine, verificationKey, entry, identityRoute, gate, needsSelfContext]),
   );
   useEffect(() => {
-    if (gate !== 'allow' || !snapshot.branch || !shell.ready || !['/', '/entrar'].includes(path))
-      return;
+    if (gate !== 'allow' || !snapshot.branch || !shell.ready || !LANDINGS.includes(path)) return;
     let active = true;
     const scope = snapshot.scope;
+    const branch = snapshot.branch;
+    const here = () => engine.getSnapshot().scope === scope && showing.current === path;
+    /**
+     * The remembered place or the home, dispatched right after a check that this screen still shows.
+     * Opened only once its route was dispatched: when the router throws, the landing says it could not
+     * open, and a later check of this scope (the screen rendered again, the person trying again)
+     * dispatches it again.
+     */
+    const fallback = () => {
+      opened.current = scope;
+      try {
+        router.replace(
+          nativeHref(
+            shell.restored?.path ??
+              destinations.find((d) => d.key === homeKey(defaultMode(branch.role)))!.path,
+            branch.id,
+          ),
+        );
+      } catch {
+        opened.current = null;
+        setUnopened(true);
+      }
+    };
     void navigation
       .resolve(async (candidate) => {
         const target = matchDestination(candidate.split('?')[0]!);
         // Resource restoration waits for its feature-owned live resource validator.
         return (
           !!target &&
-          canEnter(target, snapshot.branch!.role) &&
+          canEnter(target, branch.role) &&
           (!target.path.includes(':id') || (await validateResource(engine, candidate)))
         );
       })
       .then(async (intent) => {
         if (!active || engine.getSnapshot().scope !== scope) return;
-        if (intent) {
-          await navigation.acknowledge();
-          await shell.navigate(intent.destination, false, true);
-        } else
-          router.replace(
-            nativeHref(
-              shell.restored?.path ??
-                destinations.find((d) => d.key === homeKey(defaultMode(snapshot.branch!.role)))!
-                  .path,
-              snapshot.branch!.id,
-            ),
-          );
+        // The link resumed goes, and only it: one held since stays for the next check. It opens only if
+        // it was still the link held when it went, in the session it was checked in, and while this
+        // screen still shows where it was checked: rendering again meanwhile does not stop it, the
+        // person going elsewhere does.
+        const taken = !!intent && (await navigation.acknowledge(intent, scope));
+        if (!here()) return;
+        if (intent && taken) {
+          opening.current = scope;
+          let went = false;
+          try {
+            went = await shell.navigate(intent.destination, false, true);
+          } catch {
+            // Not opened, as when the shell opens nothing.
+          } finally {
+            opening.current = null;
+          }
+          if (went) {
+            opened.current = scope;
+            return;
+          }
+          // Not opened (its shift check failed, the session went offline, the shell refused it): the
+          // remembered place or the home opens instead, while this screen still shows.
+          if (!here()) return;
+        } else if (!active || opening.current === scope || opened.current === scope) return;
+        fallback();
       })
       .catch(() => {
-        if (active) setIntentFailure(true);
+        // The link could not be read, checked or taken on the device: as for a link not opened, the
+        // remembered place or the home opens instead, saying the link could not be restored, while this
+        // screen still shows in that session (its render may not have caught up with either yet).
+        if (!active || !here() || opening.current === scope || opened.current === scope) return;
+        shell.setNotice('Não foi possível guardar ou restaurar o destino solicitado.');
+        fallback();
       });
     return () => {
       active = false;
     };
-  }, [gate, snapshot.branch, snapshot.scope, shell.ready, path, navigation, engine, router, shell]);
+  }, [
+    gate,
+    snapshot.branch,
+    snapshot.scope,
+    shell.ready,
+    path,
+    navigation,
+    engine,
+    router,
+    shell,
+    landAgain,
+  ]);
   if (anonymousAvailability)
     return (
       <IdentitySheet
@@ -288,7 +396,7 @@ function GuardedScreen() {
         <Button label="Escolher filial" onPress={() => void shell.switchBranch(true)} />
       </IdentitySheet>
     );
-  if (!entry && path !== '/')
+  if (!entry && !LANDINGS.includes(path))
     return (
       <BranchFrame title="Página não encontrada">
         <Notice kind="info" title="Este destino não existe." />
@@ -305,7 +413,24 @@ function GuardedScreen() {
   if (!entry || !shell.ready)
     return (
       <IdentitySheet title="Abrindo…">
-        <Skeleton />
+        {unopened ? (
+          <Notice
+            kind="warning"
+            title="Não foi possível abrir a tela."
+            actions={
+              <Button
+                label="Tentar novamente"
+                testID="landing-retry"
+                onPress={() => {
+                  setUnopened(false);
+                  setLandAgain((times) => times + 1);
+                }}
+              />
+            }
+          />
+        ) : (
+          <Skeleton />
+        )}
       </IdentitySheet>
     );
   const ownShift = entry.owner === 'shift' || (entry.owner === 'shared' && shell.mode === 'shift');
@@ -421,6 +546,12 @@ function GuardedScreen() {
                 destination={entry.key}
                 preserveVerifiedView={keepTimeView}
               />
+            ) : isReportSurface(entry.key) ? (
+              <ReportSurface
+                key={entry.path.includes(':') ? path : entry.key}
+                destination={entry.key}
+                preserveVerifiedView={keepTimeView}
+              />
             ) : isLedgerSurface(entry.key) ? (
               <LedgerSurface
                 key={
@@ -473,6 +604,12 @@ function BranchFrame({
   const [retained, setRetained] = useState<boolean | null>(false);
   const trigger = useRef<View>(null);
   const path = usePathname();
+  // A renewal covers the screen for a moment and the field keeps the keyboard. A session that waits
+  // for the person puts it away: it would hide the button that verifies the session.
+  const verifying = snapshot.status === 'recovering' || snapshot.selfStatus === 'checking';
+  useEffect(() => {
+    if (sessionPaused && !verifying) Keyboard.dismiss();
+  }, [sessionPaused, verifying]);
   useEffect(() => {
     let active = true;
     void store
@@ -560,170 +697,179 @@ function BranchFrame({
     </View>
   );
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.sem.background }}>
-      <View
-        style={{
-          gap: spacing.inline.sm,
-          paddingHorizontal: spacing.page['inline-compact'],
-          backgroundColor: colors.sem.topbar.bg,
-          borderBottomWidth: spacing.size['border-width'],
-          borderBottomColor: colors.sem.topbar.border,
-        }}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.inline.sm }}>
-          <Button
-            ref={trigger}
-            label="Menu"
-            testID="navigation-menu"
-            variant="secondary"
-            onPress={() => setDrawer(true)}
-          />
-          {stackedHeader ? (
-            <View style={{ flex: 1 }} />
-          ) : (
-            <AppText variant="label" style={{ flex: 1 }}>
-              {title}
-            </AppText>
-          )}
-          <SessionMenu suspended={sessionPaused} />
-        </View>
-        {stackedHeader ? <AppText variant="label">{title}</AppText> : null}
-      </View>
-      <ScreenScroll
-        testID="branch-content"
-        style={{ opacity: sessionPaused ? 0 : 1 }}
-        pointerEvents={sessionPaused ? 'none' : 'auto'}
-        accessibilityElementsHidden={sessionPaused}
-        importantForAccessibility={sessionPaused ? 'no-hide-descendants' : 'auto'}
-        contentContainerStyle={{ padding: spacing.page['inline-compact'], gap: spacing.stack.md }}
-      >
-        {(more ? alerts : alerts.slice(0, 2)).map((alert) => (
-          <Notice
-            key={alert.key}
-            kind="warning"
-            blocking={false}
-            title={alert.title}
-            actions={alert.action}
-          />
-        ))}
-        {alerts.length > 2 ? (
-          <Button
-            label={more ? 'Menos avisos' : `+${alerts.length - 2} avisos`}
-            variant="link"
-            onPress={() => setMore(!more)}
-          />
-        ) : null}
-        {snapshot.accessChanged ? (
-          <Notice
-            kind="info"
-            title="Seu acesso nesta filial mudou. Confira os dados antes de continuar."
-            actions={
-              <Button
-                label="Entendi a mudança de acesso"
-                onPress={() => engine.acknowledgeAccessChange()}
-              />
-            }
-          />
-        ) : null}
-        {shell.notice ? (
-          <Notice kind="info" title={shell.notice} onDismiss={() => shell.setNotice(null)} />
-        ) : null}
-        {children}
-      </ScreenScroll>
-      {sessionPaused ? (
+    <SurfacePauseProvider value={!sessionPaused ? null : verifying ? 'verifying' : 'waiting'}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.sem.background }}>
         <View
-          testID="time-session-pause"
-          accessibilityViewIsModal
           style={{
-            position: 'absolute',
-            top: 0,
-            bottom: 0,
-            left: 0,
-            right: 0,
-            zIndex: layer.dialog,
-            backgroundColor: colors.sem.background,
-            padding: spacing.inset.panel,
-            gap: spacing.stack.md,
-            justifyContent: 'center',
+            gap: spacing.inline.sm,
+            paddingHorizontal: spacing.page['inline-compact'],
+            backgroundColor: colors.sem.topbar.bg,
+            borderBottomWidth: spacing.size['border-width'],
+            borderBottomColor: colors.sem.topbar.border,
           }}
         >
-          <AppText variant="section-title">
-            {snapshot.status === 'recovering' ? 'Verificando sessão…' : 'Verifique sua sessão'}
-          </AppText>
-          {snapshot.status === 'recovering' || snapshot.selfStatus === 'checking' ? (
-            <Skeleton label="Verificando seu acesso…" />
-          ) : (
-            <Notice
-              kind="warning"
-              title={snapshot.recovery ?? 'Sua sessão precisa ser verificada.'}
-              messages={snapshot.messages}
-              actions={<Button label="Verificar sessão" onPress={() => void engine.recover()} />}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.inline.sm }}>
+            <Button
+              ref={trigger}
+              label="Menu"
+              testID="navigation-menu"
+              variant="secondary"
+              onPress={() => setDrawer(true)}
             />
-          )}
-          <SessionMenu />
+            {stackedHeader ? (
+              <View style={{ flex: 1 }} />
+            ) : (
+              <AppText variant="label" style={{ flex: 1 }}>
+                {title}
+              </AppText>
+            )}
+            <SessionMenu suspended={sessionPaused} />
+          </View>
+          {stackedHeader ? <AppText variant="label">{title}</AppText> : null}
         </View>
-      ) : null}
-      <Overlay
-        visible={drawer && !sessionPaused}
-        title="Menu"
-        variant="drawer"
-        returnFocus={trigger}
-        onDismiss={() => setDrawer(false)}
-      >
-        {context}
-        {(branches.data?.data.branches.length ?? 0) > 1 ? (
-          <Button
-            label="Trocar filial"
-            onPress={() => {
-              setDrawer(false);
-              void shell.switchBranch();
-            }}
-          />
-        ) : null}
-        <View
-          style={{
-            backgroundColor: colors.sem.nav.bg,
-            padding: spacing.inset.panel,
-            gap: spacing.stack.sm,
-          }}
+        <ScreenScroll
+          testID="branch-content"
+          style={{ opacity: sessionPaused ? 0 : 1 }}
+          // The cover below takes every touch. iOS takes the keyboard from a field whose view stops
+          // accepting touches, so what is typed during the renewal would be lost.
+          pointerEvents={sessionPaused && Platform.OS !== 'ios' ? 'none' : 'auto'}
+          accessibilityElementsHidden={sessionPaused}
+          importantForAccessibility={sessionPaused ? 'no-hide-descendants' : 'auto'}
+          contentContainerStyle={{ padding: spacing.page['inline-compact'], gap: spacing.stack.md }}
         >
-          {menuDestinations(role, mode).map((destination, index, items) => {
-            const group =
-              mode === 'shift' && destination.owner === 'shared' ? 'Meu turno' : destination.group;
-            const previous = items[index - 1];
-            const previousGroup =
-              previous && mode === 'shift' && previous.owner === 'shared'
-                ? 'Meu turno'
-                : previous?.group;
-            const resolved = destination.path
-              .replace(':year', snapshot.clock!.branchLocalDate.slice(0, 4))
-              .replace(':month', String(Number(snapshot.clock!.branchLocalDate.slice(5, 7))));
-            return (
-              <View key={destination.key}>
-                {group !== previousGroup ? (
-                  <AppText
-                    variant="overline"
-                    color={colors.sem.nav['text-muted']}
-                    accessibilityRole="header"
-                  >
-                    {group}
-                  </AppText>
-                ) : null}
-                <NavigationRow
-                  title={destination.title}
-                  selected={resolved === path}
-                  onPress={() => {
-                    setDrawer(false);
-                    void shell.navigate(resolved);
-                  }}
+          {(more ? alerts : alerts.slice(0, 2)).map((alert) => (
+            <Notice
+              key={alert.key}
+              kind="warning"
+              blocking={false}
+              title={alert.title}
+              actions={alert.action}
+            />
+          ))}
+          {alerts.length > 2 ? (
+            <Button
+              label={more ? 'Menos avisos' : `+${alerts.length - 2} avisos`}
+              variant="link"
+              onPress={() => setMore(!more)}
+            />
+          ) : null}
+          {snapshot.accessChanged ? (
+            <Notice
+              kind="info"
+              title="Seu acesso nesta filial mudou. Confira os dados antes de continuar."
+              actions={
+                <Button
+                  label="Entendi a mudança de acesso"
+                  onPress={() => engine.acknowledgeAccessChange()}
                 />
-              </View>
-            );
-          })}
-        </View>
-        <SessionMenu suspended={sessionPaused} />
-      </Overlay>
-    </SafeAreaView>
+              }
+            />
+          ) : null}
+          {shell.notice ? (
+            <Notice kind="info" title={shell.notice} onDismiss={() => shell.setNotice(null)} />
+          ) : null}
+          {children}
+        </ScreenScroll>
+        {sessionPaused ? (
+          <View
+            testID="time-session-pause"
+            accessibilityViewIsModal
+            style={{
+              position: 'absolute',
+              top: 0,
+              bottom: 0,
+              left: 0,
+              right: 0,
+              zIndex: layer.dialog,
+              backgroundColor: colors.sem.background,
+              padding: spacing.inset.panel,
+              gap: spacing.stack.md,
+              justifyContent: 'center',
+            }}
+          >
+            <AppText variant="section-title">
+              {snapshot.status === 'recovering' ? 'Verificando sessão…' : 'Verifique sua sessão'}
+            </AppText>
+            {verifying ? (
+              <Skeleton label="Verificando seu acesso…" />
+            ) : (
+              <Notice
+                kind="warning"
+                title={snapshot.recovery ?? 'Sua sessão precisa ser verificada.'}
+                messages={snapshot.messages}
+                actions={<Button label="Verificar sessão" onPress={() => void engine.recover()} />}
+              />
+            )}
+            {/* The account menu of a paused session opens over this cover. */}
+            <SurfacePauseProvider value={null}>
+              <SessionMenu />
+            </SurfacePauseProvider>
+          </View>
+        ) : null}
+        <Overlay
+          visible={drawer && !sessionPaused}
+          title="Menu"
+          variant="drawer"
+          returnFocus={trigger}
+          onDismiss={() => setDrawer(false)}
+        >
+          {context}
+          {(branches.data?.data.branches.length ?? 0) > 1 ? (
+            <Button
+              label="Trocar filial"
+              onPress={() => {
+                setDrawer(false);
+                void shell.switchBranch();
+              }}
+            />
+          ) : null}
+          <View
+            style={{
+              backgroundColor: colors.sem.nav.bg,
+              padding: spacing.inset.panel,
+              gap: spacing.stack.sm,
+            }}
+          >
+            {menuDestinations(role, mode).map((destination, index, items) => {
+              const group =
+                mode === 'shift' && destination.owner === 'shared'
+                  ? 'Meu turno'
+                  : destination.group;
+              const previous = items[index - 1];
+              const previousGroup =
+                previous && mode === 'shift' && previous.owner === 'shared'
+                  ? 'Meu turno'
+                  : previous?.group;
+              const resolved = destination.path
+                .replace(':year', snapshot.clock!.branchLocalDate.slice(0, 4))
+                .replace(':month', String(Number(snapshot.clock!.branchLocalDate.slice(5, 7))));
+              return (
+                <View key={destination.key}>
+                  {group !== previousGroup ? (
+                    <AppText
+                      variant="overline"
+                      color={colors.sem.nav['text-muted']}
+                      accessibilityRole="header"
+                    >
+                      {group}
+                    </AppText>
+                  ) : null}
+                  <NavigationRow
+                    title={destination.title}
+                    selected={resolved === path}
+                    onPress={() => {
+                      setDrawer(false);
+                      void shell.navigate(resolved);
+                    }}
+                  />
+                </View>
+              );
+            })}
+          </View>
+          <SessionMenu suspended={sessionPaused} />
+        </Overlay>
+      </SafeAreaView>
+    </SurfacePauseProvider>
   );
 }
 

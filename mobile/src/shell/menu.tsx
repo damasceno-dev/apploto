@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Keyboard, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useGetBranchMyBranches } from '@loto/api/queries';
 import { roleLabels } from '@loto/core';
 import { useSession, useScopedApiClient } from '@/session/provider';
 import { AppText, Button, ConfirmDialog, Notice, Overlay, SegmentedControl } from '@/ui';
+import { whenNoModal } from '@/ui/overlay';
 import { ThemeControl } from './entry';
 import { useShell, nativeHref } from './provider';
+import { useLeaving } from './leave';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const DevelopmentTools = __DEV__ ? require('../probes/entry-tools').DevelopmentTools : () => null;
@@ -16,6 +18,7 @@ export function SessionMenu({ suspended = false }: { suspended?: boolean } = {})
   const { engine, snapshot, store } = useSession();
   const client = useScopedApiClient();
   const shell = useShell();
+  const leaving = useLeaving();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -32,8 +35,17 @@ export function SessionMenu({ suspended = false }: { suspended?: boolean } = {})
   const modeLabel = shell.mode === 'management' ? 'Gestão' : 'Meu turno';
   async function logout() {
     if (command.current) return;
+    // Something typed after the person was asked (or while this menu was open) is only on the
+    // screen: it is asked about first, as at the start.
+    if (leaving.onlyNow()) {
+      setConfirm(false);
+      void requestLogout();
+      return;
+    }
     command.current = true;
     setBusy(true);
+    // The session goes right after this check; until the screen changes, it takes no more typing.
+    Keyboard.dismiss();
     try {
       const result = await engine.logout();
       shell.setLogoutNotice(
@@ -58,6 +70,18 @@ export function SessionMenu({ suspended = false }: { suspended?: boolean } = {})
   }
   async function requestLogout() {
     if (command.current) return;
+    // What is typed on the screen and only there is kept first, or the person gives it up. The
+    // question needs this menu closed (one modal at a time); it opens again to go on, once no modal
+    // is on screen or closing (the question, or this menu).
+    if (leaving.onlyNow()) {
+      setOpen(false);
+      // Asked again while something typed after the answer is only on the screen.
+      do {
+        if (!(await shell.mayLeave())) return;
+        await whenNoModal();
+      } while (leaving.onlyNow());
+      setOpen(true);
+    }
     try {
       const review = await store.inspectOwnWork();
       if (review.drafts || review.operations) setConfirm(true);
@@ -71,6 +95,7 @@ export function SessionMenu({ suspended = false }: { suspended?: boolean } = {})
   function account(path: string) {
     setOpen(false);
     router.push(nativeHref(path));
+    shell.leaving(path);
   }
   return (
     <>

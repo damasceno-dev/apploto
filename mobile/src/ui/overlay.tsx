@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
   type ReactElement,
   type ReactNode,
@@ -15,16 +16,20 @@ import {
   KeyboardAvoidingView,
   Modal,
   PanResponder,
+  Platform,
   Pressable,
   ScrollView,
   View,
   useWindowDimensions,
+  type LayoutChangeEvent,
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/provider';
-import { layer, radius, shadowStyle, spacing } from '@/theme/style';
+import { layer, radius, shadowStyle, spacing, textStyle } from '@/theme/style';
+import { AnswersProvider, isPending, useOneAnswer, type Answers } from './answers';
 import { Button } from './button';
+import { Skeleton } from './layout';
 import { useKeyboardHeight } from './screen';
 import { AppText, Glyph, moveFocusTo } from './text';
 
@@ -72,6 +77,43 @@ class LayerStore {
 
 const LayerHostContext = createContext<LayerStore | null>(null);
 
+/**
+ * What a paused session does to every open surface. While it is only being verified (a renewal) the
+ * surface stays open under an opaque cover: closing it would take the keyboard from the field in
+ * use, and what is typed meanwhile would be lost. A session that waits for the person puts the
+ * surface away until it is verified: the button that does it is on the screen behind.
+ */
+export type SurfacePause = 'verifying' | 'waiting' | null;
+const SurfacePauseContext = createContext<SurfacePause>(null);
+export const SurfacePauseProvider = SurfacePauseContext.Provider;
+
+/** Takes every touch and hides what the surface shows; the field in use keeps the keyboard. */
+function SurfaceCover() {
+  const { colors } = useTheme();
+  return (
+    <View
+      testID="surface-session-pause"
+      accessibilityViewIsModal
+      aria-modal
+      style={{
+        position: 'absolute',
+        top: 0,
+        bottom: 0,
+        left: 0,
+        right: 0,
+        zIndex: layer.toast,
+        backgroundColor: colors.sem.background,
+        padding: spacing.inset.panel,
+        gap: spacing.stack.md,
+        justifyContent: 'center',
+      }}
+    >
+      <AppText variant="section-title">Verificando sessão…</AppText>
+      <Skeleton label="Verificando seu acesso…" />
+    </View>
+  );
+}
+
 /** True inside a dialog or sheet: pickers and menus then open as in-modal layers. */
 export function useInsideOverlay() {
   return useContext(LayerHostContext) !== null;
@@ -114,6 +156,8 @@ function HiddenWhileLayered({
   const hidden = layers.length > 0;
   return (
     <View
+      // Always a place of its own in the native tree (see `surface-content`).
+      collapsable={false}
       style={{ flex: 1 }}
       importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
       accessibilityElementsHidden={hidden}
@@ -125,8 +169,12 @@ function HiddenWhileLayered({
 
 export interface OverlayProps {
   readonly visible: boolean;
-  /** Close button, backdrop tap, Android back and the sheet swipe all call this one path. */
-  readonly onDismiss: () => void;
+  /**
+   * Close button, backdrop tap, Android back and the sheet swipe all call this one path. A dismissal
+   * that returns a promise is under way until it ends (a form closing once what is typed there is
+   * kept): the surface takes no answer meanwhile, and its actions show as unavailable.
+   */
+  readonly onDismiss: () => void | PromiseLike<unknown>;
   readonly title: string;
   readonly variant?: OverlayVariant;
   /** A write is in flight: nothing dismisses the surface. */
@@ -148,9 +196,18 @@ export interface OverlayProps {
 export function Overlay(props: OverlayProps) {
   const parent = useContext(LayerHostContext);
   const id = useId();
-  const { visible, onDismiss, busy = false } = props;
+  const { visible, busy = false } = props;
   const wasVisible = useRef(false);
   const { returnFocus } = props;
+  // One answer per state it showed (see `useOneAnswer`): its dismissal, whichever way it comes, and
+  // the actions of its footer.
+  const answers = useOneAnswer();
+  const onDismiss = () => {
+    if (!answers.take()) return;
+    const ending: unknown = props.onDismiss();
+    // A dismissal that waits takes every answer until it ended: none acts on a surface on its way out.
+    if (isPending(ending)) answers.hold(ending);
+  };
 
   useEffect(() => {
     const closed = wasVisible.current && !visible;
@@ -161,15 +218,21 @@ export function Overlay(props: OverlayProps) {
     return () => clearTimeout(timer);
   }, [visible, returnFocus]);
 
-  if (parent !== null) return <NestedLayer {...props} store={parent} id={id} />;
-  return <TopLevelModal {...props} busy={busy} onDismiss={onDismiss} />;
+  if (parent !== null)
+    return (
+      <NestedLayer {...props} onDismiss={onDismiss} answers={answers} store={parent} id={id} />
+    );
+  return <TopLevelModal {...props} busy={busy} onDismiss={onDismiss} answers={answers} />;
 }
+
+/** What the surface of an overlay takes besides its props: the answers it takes (see `Overlay`). */
+type SurfaceProps = OverlayProps & { readonly answers: Answers };
 
 function NestedLayer({
   store,
   id,
   ...props
-}: OverlayProps & { readonly store: LayerStore; readonly id: string }) {
+}: SurfaceProps & { readonly store: LayerStore; readonly id: string }) {
   const element = <Surface {...props} nested />;
   useLayoutEffect(() => {
     store.set(
@@ -181,31 +244,125 @@ function NestedLayer({
   return null;
 }
 
-function TopLevelModal(props: OverlayProps & { readonly busy: boolean }) {
+/**
+ * Top-level modals on screen, each from when it is shown until its dismissal ended. iOS presents one
+ * modal at a time from the app's root: one asked for while another is on screen or still closing does
+ * not show.
+ */
+const onScreen = new Set<object>();
+const noneOnScreen = new Set<() => void>();
+const offScreen = (token: object) => {
+  if (!onScreen.delete(token) || onScreen.size > 0) return;
+  [...noneOnScreen].forEach((hear) => hear());
+};
+/** A dismissal that never reports its end (iOS `onDismiss`) counts as ended after this long. */
+export const DISMISS_MS = 1000;
+/**
+ * Resolves once no top-level modal is on screen or closing: a surface that is not opened by a touch on
+ * a screen (one the app shows on its own) waits for this before it is shown.
+ */
+export function whenNoModal(): Promise<void> {
+  if (onScreen.size === 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    const hear = () => {
+      noneOnScreen.delete(hear);
+      resolve();
+    };
+    noneOnScreen.add(hear);
+  });
+}
+
+function TopLevelModal(props: SurfaceProps & { readonly busy: boolean }) {
   const store = useMemo(() => new LayerStore(), []);
   const { reducedMotion } = useTheme();
+  const pause = useContext(SurfacePauseContext);
+  const covered = pause === 'verifying';
   const animation = reducedMotion ? 'none' : props.variant === 'bottom-sheet' ? 'slide' : 'fade';
+  const shown = props.visible && pause !== 'waiting';
+  const token = useMemo(() => ({}), []);
+  const showing = useRef(shown);
+  useEffect(() => {
+    showing.current = shown;
+    if (shown) {
+      onScreen.add(token);
+      return undefined;
+    }
+    if (!onScreen.has(token)) return undefined;
+    // Android closes it at once; iOS ends its dismissal later and says so (`onDismiss`).
+    if (Platform.OS !== 'ios') {
+      offScreen(token);
+      return undefined;
+    }
+    const timer = setTimeout(() => offScreen(token), DISMISS_MS);
+    return () => clearTimeout(timer);
+  }, [shown, token]);
+  useEffect(() => () => offScreen(token), [token]);
   return (
     <Modal
-      visible={props.visible}
+      visible={shown}
       transparent
       animationType={animation}
       statusBarTranslucent
       navigationBarTranslucent
+      onDismiss={() => {
+        if (!showing.current) offScreen(token);
+      }}
       onRequestClose={() => {
-        if (store.dismissTop()) return;
+        if (covered || store.dismissTop()) return;
         if (!props.busy) props.onDismiss();
       }}
       supportedOrientations={['portrait', 'landscape']}
     >
       <LayerHostContext.Provider value={store}>
-        <HiddenWhileLayered store={store}>
-          <Surface {...props} />
-        </HiddenWhileLayered>
-        <LayerOutlet store={store} />
+        {/* A view that hides its content from a reader is a place of its own in the native tree; one
+            that hides nothing may have none. Moved from one to the other under the cover, the field in
+            use loses the keyboard, and what is typed is lost: this view always has its place. */}
+        <View
+          testID="surface-content"
+          collapsable={false}
+          style={{ flex: 1 }}
+          importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
+          accessibilityElementsHidden={covered}
+        >
+          <HiddenWhileLayered store={store}>
+            <Surface {...props} />
+          </HiddenWhileLayered>
+          <LayerOutlet store={store} />
+        </View>
+        {covered ? <SurfaceCover /> : null}
       </LayerHostContext.Provider>
     </Modal>
   );
+}
+
+/** Lines of body text a surface keeps in view between its fixed title and actions. */
+const BODY_LINES = 3;
+/** While a surface opens, its title may still move (its parts have just been measured). */
+const OPENING_MS = 1000;
+type FixedPart = 'title' | 'pinned' | 'actions';
+
+/**
+ * True when the title and the actions must scroll with the body: at large text, in a small window
+ * or over the keyboard, keeping them fixed would leave the body fewer lines than it needs to be
+ * read and operated. Once it is so it stays so until the window or the text size changes, and the
+ * body keeps its place in the tree either way: nothing moves or restarts under the person's hands.
+ */
+function useCrowded(room: number, shown: Readonly<Record<FixedPart, boolean>>) {
+  const { width, height, fontScale } = useWindowDimensions();
+  const [heights, setHeights] = useState<Readonly<Partial<Record<FixedPart, number>>>>({});
+  const [since, setSince] = useState<string | null>(null);
+  const window = `${width}×${height}×${fontScale}`;
+  const taken = (['title', 'pinned', 'actions'] as const).reduce(
+    (sum, part) => sum + (shown[part] ? (heights[part] ?? 0) : 0),
+    0,
+  );
+  const crowded = room - taken < BODY_LINES * (textStyle('body').lineHeight ?? 0) * fontScale;
+  if (crowded && since !== window) setSince(window);
+  const measure = (part: FixedPart) => (event: LayoutChangeEvent) => {
+    const measured = event.nativeEvent.layout.height;
+    setHeights((now) => (now[part] === measured ? now : { ...now, [part]: measured }));
+  };
+  return { crowded: crowded || since === window, measure };
 }
 
 function Surface({
@@ -219,22 +376,48 @@ function Surface({
   children,
   initialFocus,
   testID,
+  answers,
   nested = false,
-}: OverlayProps & { readonly nested?: boolean }) {
+}: SurfaceProps & { readonly nested?: boolean }) {
   const { colors, scheme } = useTheme();
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   // The keyboard-avoiding padding lifts the surface; its height must shrink by the same amount or
   // a tall dialog (or an in-dialog picker sheet) is pushed above the screen.
   const keyboard = useKeyboardHeight();
+  const edge = spacing.page['inline-compact'];
+  // The room inside the surface: what the keyboard and the safe areas leave of the window.
+  const safeBottom = keyboard > 0 ? 0 : insets.bottom;
+  const room =
+    variant === 'bottom-sheet'
+      ? (height - keyboard) * 0.9 - safeBottom
+      : variant === 'drawer'
+        ? height - insets.top - insets.bottom
+        : height - keyboard - insets.top - safeBottom - edge * 2;
+  const { crowded, measure } = useCrowded(room, {
+    title: true,
+    pinned: !!pinned,
+    actions: !!footer,
+  });
   const titleRef = useRef<{ focus?: () => void } | null>(null);
+  const opening = useRef(true);
   useEffect(() => {
+    const timer = setTimeout(() => {
+      opening.current = false;
+    }, OPENING_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    // A title that moved into the scroll area is another element: while opening, focus that one.
+    if (!opening.current) return undefined;
     const timer = setTimeout(() => moveFocusTo(initialFocus?.current ?? titleRef.current), 80);
     return () => clearTimeout(timer);
-  }, [initialFocus]);
+  }, [initialFocus, crowded]);
   const dismiss = () => {
     if (!busy) onDismiss();
   };
+  // Its dismissal is under way (see `Answers.held`): the close button shows as unavailable too.
+  const unavailable = busy || answers.held;
   const swipe = useMemo(
     () =>
       PanResponder.create({
@@ -247,7 +430,6 @@ function Surface({
     [busy, onDismiss],
   );
   const backdropOpacity = colors.backdropOpacity;
-  const edge = spacing.page['inline-compact'];
   const surface: ViewStyle = {
     backgroundColor: colors.sem.surface.raised,
     ...shadowStyle(scheme, 'floating'),
@@ -263,7 +445,7 @@ function Surface({
           // or a sheet shortened by its own search (few results) ends up behind it.
           bottom: keyboard,
           maxHeight: (height - keyboard) * 0.9,
-          paddingBottom: keyboard > 0 ? 0 : insets.bottom,
+          paddingBottom: safeBottom,
         }
       : variant === 'drawer'
         ? {
@@ -278,10 +460,66 @@ function Surface({
         : {
             alignSelf: 'center',
             width: Math.min(spacing.size['dialog-max'], width - edge * 2),
-            maxHeight:
-              height - keyboard - insets.top - (keyboard > 0 ? 0 : insets.bottom) - edge * 2,
+            maxHeight: room,
             borderRadius: radius.panel,
           };
+  // A search field keeps its place (and the keyboard): the title above it then stays with it.
+  const titleScrolls = crowded && !pinned;
+  const titleRow = (
+    <View
+      testID={testID ? `${testID}-title` : undefined}
+      onLayout={measure('title')}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing.inline.md,
+        paddingLeft: spacing.inset.dialog,
+        paddingRight: spacing.inline.sm,
+        paddingVertical: spacing.stack.sm,
+      }}
+    >
+      <AppText
+        ref={titleRef as never}
+        variant="section-title"
+        accessibilityRole="header"
+        style={{ flex: 1 }}
+      >
+        {title}
+      </AppText>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Fechar"
+        accessibilityState={{ disabled: unavailable }}
+        onPress={dismiss}
+        style={{
+          minWidth: spacing.size['touch-target-comfortable'],
+          minHeight: spacing.size['touch-target-comfortable'],
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Glyph
+          name="close"
+          color={unavailable ? colors.sem.text.disabled : colors.sem.text.secondary}
+          size={18}
+        />
+      </Pressable>
+    </View>
+  );
+  const actions = footer ? (
+    <View
+      testID={testID ? `${testID}-actions` : undefined}
+      onLayout={measure('actions')}
+      style={{
+        borderTopWidth: spacing.size['border-width'],
+        borderTopColor: colors.sem.border.default,
+        padding: spacing.inset.panel,
+        gap: spacing.stack.sm,
+      }}
+    >
+      <AnswersProvider value={answers}>{footer}</AnswersProvider>
+    </View>
+  ) : null;
   return (
     <KeyboardAvoidingView
       // Android 15+ is edge to edge inside the modal too: the window does not resize, so pad.
@@ -323,45 +561,11 @@ function Surface({
             />
           </View>
         ) : null}
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: spacing.inline.md,
-            paddingLeft: spacing.inset.dialog,
-            paddingRight: spacing.inline.sm,
-            paddingVertical: spacing.stack.sm,
-          }}
-        >
-          <AppText
-            ref={titleRef as never}
-            variant="section-title"
-            accessibilityRole="header"
-            style={{ flex: 1 }}
-          >
-            {title}
-          </AppText>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Fechar"
-            accessibilityState={{ disabled: busy }}
-            onPress={dismiss}
-            style={{
-              minWidth: spacing.size['touch-target-comfortable'],
-              minHeight: spacing.size['touch-target-comfortable'],
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Glyph
-              name="close"
-              color={busy ? colors.sem.text.disabled : colors.sem.text.secondary}
-              size={18}
-            />
-          </Pressable>
-        </View>
+        {titleScrolls ? null : titleRow}
         {pinned ? (
           <View
+            testID={testID ? `${testID}-pinned` : undefined}
+            onLayout={measure('pinned')}
             style={{ paddingHorizontal: spacing.inset.dialog, paddingBottom: spacing.stack.sm }}
           >
             {pinned}
@@ -369,29 +573,23 @@ function Surface({
         ) : null}
         <ScrollView
           style={{ flexGrow: 0, flexShrink: 1 }}
-          contentContainerStyle={{
-            paddingHorizontal: spacing.inset.dialog,
-            paddingBottom: spacing.inset.dialog,
-            gap: spacing.stack.md,
-          }}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
         >
-          {description ? <AppText variant="body">{description}</AppText> : null}
-          {children}
-        </ScrollView>
-        {footer ? (
+          {titleScrolls ? titleRow : null}
           <View
             style={{
-              borderTopWidth: spacing.size['border-width'],
-              borderTopColor: colors.sem.border.default,
-              padding: spacing.inset.panel,
-              gap: spacing.stack.sm,
+              paddingHorizontal: spacing.inset.dialog,
+              paddingBottom: spacing.inset.dialog,
+              gap: spacing.stack.md,
             }}
           >
-            {footer}
+            {description ? <AppText variant="body">{description}</AppText> : null}
+            {children}
           </View>
-        ) : null}
+          {crowded ? actions : null}
+        </ScrollView>
+        {crowded ? null : actions}
       </View>
     </KeyboardAvoidingView>
   );

@@ -25,6 +25,16 @@ export type DestinationKey =
   | 'variance'
   | 'month-close'
   | 'month-financial'
+  | 'result'
+  | 'personal-differences'
+  | 'bank-statement'
+  | 'bank-receipt'
+  | 'card-settlement'
+  | 'bank-movement'
+  | 'employee-statement'
+  | 'hour-bank'
+  | 'pay-config'
+  | 'special-draws'
   | 'clock'
   | 'my-transactions'
   | 'my-hours'
@@ -178,6 +188,87 @@ export const destinations: readonly Destination[] = [
     'Relatórios',
     'queue',
   ),
+  item(
+    'result',
+    '/relatorios/resultado',
+    'Resultado por classe',
+    'management',
+    8,
+    'Resultado e conciliação',
+    'queue',
+  ),
+  item(
+    'personal-differences',
+    '/relatorios/diferencas-por-pessoa',
+    'Diferenças por pessoa',
+    'management',
+    8,
+    'Resultado e conciliação',
+    'queue',
+  ),
+  item(
+    'bank-statement',
+    '/relatorios/conciliacao',
+    'Conciliação de extrato',
+    'management',
+    8,
+    'Resultado e conciliação',
+    'queue',
+  ),
+  item(
+    'card-settlement',
+    '/relatorios/lotes',
+    'Lotes de cartão e PIX',
+    'management',
+    8,
+    'Resultado e conciliação',
+    'queue',
+  ),
+  item(
+    'bank-movement',
+    '/relatorios/movimentos-bancarios',
+    'Recolhimento e banco',
+    'management',
+    8,
+    'Resultado e conciliação',
+    'queue',
+  ),
+  item(
+    'bank-receipt',
+    '/relatorios/recebimentos/:id',
+    'Recebimento bancário',
+    'management',
+    8,
+    undefined,
+    'bank-statement',
+  ),
+  item(
+    'employee-statement',
+    '/gestao/funcionarios/:id/demonstrativo',
+    'Demonstrativo do funcionário',
+    'management',
+    8,
+    undefined,
+    'operators',
+  ),
+  item(
+    'hour-bank',
+    '/gestao/funcionarios/:id/banco-de-horas',
+    'Banco de horas do funcionário',
+    'management',
+    8,
+    undefined,
+    'operators',
+  ),
+  item(
+    'pay-config',
+    '/gestao/funcionarios/:id/remuneracao',
+    'Comissão e categorias',
+    'management',
+    8,
+    undefined,
+    'operators',
+  ),
   { ...item('clock', '/turno/ponto', 'Ponto', 'shift', 9, 'Meus números'), memberOnly: true },
   item(
     'my-transactions',
@@ -223,6 +314,14 @@ export const destinations: readonly Destination[] = [
   item('holidays', '/gestao/feriados', 'Feriados', 'management', 10, 'Cadastros'),
   item('settings', '/gestao/configuracoes', 'Configurações', 'management', 10, 'Cadastros'),
   item('members', '/gestao/membros', 'Membros da filial', 'management', 10, 'Cadastros'),
+  item(
+    'special-draws',
+    '/gestao/sorteios-especiais',
+    'Sorteios especiais',
+    'management',
+    8,
+    'Cadastros',
+  ),
   item(
     'employee-new',
     '/gestao/funcionarios/novo',
@@ -323,8 +422,15 @@ export function menuDestinations(role: Role, mode: WorkMode) {
     'holidays',
     'settings',
     'members',
+    'special-draws',
   ];
-  const groups: Record<string, number> = { Gestão: 0, Relatórios: 1, Ponto: 2, Cadastros: 3 };
+  const groups: Record<string, number> = {
+    Gestão: 0,
+    Relatórios: 1,
+    'Resultado e conciliação': 2,
+    Ponto: 3,
+    Cadastros: 4,
+  };
   return visible.sort((a, b) =>
     mode === 'shift'
       ? shift.indexOf(a.key) - shift.indexOf(b.key)

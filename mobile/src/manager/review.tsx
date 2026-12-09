@@ -163,7 +163,8 @@ export function ReviewScreen() {
     );
   // An unknown or unreconciled outcome of ANY decision blocks every other decision; so does a failed
   // re-read, because the data shown may no longer be what the server holds.
-  const busy = approve.blocked || reject.blocked || reopen.blocked || !!receipt || review.isError;
+  const locked = approve.locked || reject.locked || reopen.locked || !!receipt || review.isError;
+  const busy = locked || approve.blocked || reject.blocked || reopen.blocked;
   const choice = approvalChoice(r, reason);
   const submittedAttempt: ResponseSessionCountAttemptJson | null =
     history.data?.countAttempts?.find((a) => a.id === r.count.submittedAttemptId) ??
@@ -334,7 +335,7 @@ export function ReviewScreen() {
             value={reason}
             maxLength={500}
             onChangeText={setReason}
-            disabled={busy}
+            disabled={locked}
           />
         </FormField>
       ) : null}
@@ -542,6 +543,8 @@ export function ReviewScreen() {
             testID="reject-reason"
             value={rejectReason}
             maxLength={500}
+            // What the rejection sends: closed while it is on the way or its outcome is unknown.
+            disabled={reject.locked}
             onChangeText={setRejectReason}
           />
         </FormField>

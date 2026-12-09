@@ -12,18 +12,20 @@ import { formatCount, formatCpf, formatOptional, formatPhone } from '@loto/core'
 import { useSession, useScopedApiClient } from '@/session/provider';
 import { useShell } from '@/shell/provider';
 import { matchDestination } from '@/shell/policy';
+import { CLIENT_DELIVERY, type ClientDelivery } from '@/data/navigation';
 import {
   AppText,
   Button,
   Card,
   ConfirmDialog,
   EmptyState,
+  FieldsLocked,
   FormField,
   IdentifierInput,
+  moveFocusTo,
   Notice,
   Overlay,
   TextField,
-  moveFocusTo,
   useToast,
 } from '@/ui';
 import {
@@ -128,7 +130,12 @@ export function ClientsScreen() {
               <Button
                 label="Voltar com este cliente"
                 testID="client-return"
-                onPress={() => void shell.back({ clientId: created.id })}
+                onPress={() => {
+                  // This trip ends in a return to its form: only then may the form restore its text.
+                  const delivery: ClientDelivery = { clientId: created.id, origin: originKey! };
+                  shell.scoped.set(CLIENT_DELIVERY, delivery);
+                  void shell.back({ clientId: created.id });
+                }}
               />
             ) : undefined
           }
@@ -209,7 +216,7 @@ export function ClientsScreen() {
         <ClientEditor
           key={editing.kind === 'new' ? 'new' : editing.client.id}
           editing={editing}
-          visible={reads}
+          visible
           returnFocus={trigger}
           onClose={() => setEditing(null)}
           onCreated={(value) => {
@@ -227,7 +234,7 @@ export function ClientsScreen() {
       {deactivating && elevated ? (
         <ClientDeactivation
           client={deactivating}
-          visible={reads}
+          visible
           onClose={() => setDeactivating(null)}
           refetch={async () => {
             const result = await list.refetch();
@@ -307,23 +314,22 @@ function ClientEditor({
     setMatches(null);
     void command.run(
       async () => {
-        const kept = await draft.keep(candidate, base);
         const data = clientPayload(candidate);
         const result = id
           ? await update.mutateAsync({ clientId: id, data })
           : await create.mutateAsync({ data });
-        return { result, kept };
+        return { result };
       },
-      async ({ result, kept }) => {
+      async ({ result }) => {
         // The response is the receipt: show it before any acknowledgement or reread can fail.
         setSaved(result.data);
-        await draft.acknowledge(kept);
         if (!id) {
           toast.show('Cliente salvo no servidor.');
           onCreated(result.data);
         }
         await refetch();
       },
+      draft.sending(candidate, base),
     );
   };
   const blocked = command.blocked || (!id && !!saved);
@@ -333,7 +339,8 @@ function ClientEditor({
       title={id ? `Editar ${editing.kind === 'edit' ? editing.client.name : ''}` : 'Novo cliente'}
       busy={command.pending}
       returnFocus={returnFocus}
-      onDismiss={cancel}
+      // Closed without Cancelar: leaving it, its text is kept, or the person is asked.
+      onDismiss={() => draft.leave(onClose)}
       testID="client-editor"
       footer={
         <>
@@ -356,101 +363,106 @@ function ClientEditor({
         </>
       }
     >
-      <RetainedNotice
-        visible={!!draft.retained}
-        onRestore={() => {
-          const value = draft.retained!.input;
-          inputRef.current = value;
-          setInput(value);
-          draft.dismissRetained();
-        }}
-      />
-      {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
-      {saved && id && !command.postWriteError ? (
-        <Notice kind="success" title="Cliente salvo no servidor." />
-      ) : null}
-      <CommandNotices
-        command={command}
-        receipt="Cliente salvo no servidor."
-        reconcile={reconcile}
-      />
-      {matches ? (
-        <Notice
-          kind={matches.length ? 'warning' : 'info'}
-          title={
-            matches.length
-              ? 'A lista atual já tem cliente com este nome ou CPF.'
-              : 'A lista atual não mostra este cliente.'
-          }
-          body={
-            matches.length
-              ? `${matches.map((m) => `${m.name} · ${formatPhone(m.phone)}`).join('; ')}. Confira antes de salvar de novo; nada é reenviado automaticamente.`
-              : 'Nada é reenviado automaticamente. Salve de novo somente se o cliente ainda não existir.'
-          }
+      {draft.leaveQuestion}
+      <FieldsLocked locked={command.locked}>
+        <RetainedNotice
+          visible={!!draft.retained}
+          draft={draft}
+          locked={command.locked}
+          onRestore={() => {
+            const value = draft.retained!.input;
+            inputRef.current = value;
+            setInput(value);
+            draft.dismissRetained();
+          }}
         />
-      ) : null}
-      <FormField label="Nome" required>
-        <TextField
-          testID="client-name"
-          value={input.name}
-          maxLength={255}
-          onChangeText={(value) => change('name', value)}
+        {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
+        {saved && id && !command.postWriteError ? (
+          <Notice kind="success" title="Cliente salvo no servidor." />
+        ) : null}
+        <CommandNotices
+          command={command}
+          receipt="Cliente salvo no servidor."
+          reconcile={reconcile}
         />
-      </FormField>
-      <FormField label="Telefone" required>
-        <IdentifierInput
-          kind="phone"
-          testID="client-phone"
-          value={input.phone}
-          onChangeText={(value) => change('phone', value)}
-        />
-      </FormField>
-      <FormField label="CPF" helper="Opcional. Enviado somente com os números.">
-        <IdentifierInput
-          kind="cpf"
-          testID="client-cpf"
-          value={input.cpf}
-          onChangeText={(value) => change('cpf', value)}
-        />
-      </FormField>
-      <FormField label="CEP" helper="Opcional.">
-        <IdentifierInput
-          kind="cep"
-          testID="client-cep"
-          value={input.cep}
-          onChangeText={(value) => change('cep', value)}
-        />
-      </FormField>
-      <FormField label="Endereço" helper="Opcional.">
-        <TextField value={input.address} onChangeText={(value) => change('address', value)} />
-      </FormField>
-      <FormField label="Telefone 2" helper="Opcional.">
-        <IdentifierInput
-          kind="phone"
-          value={input.phoneSecondary}
-          onChangeText={(value) => change('phoneSecondary', value)}
-        />
-      </FormField>
-      <FormField label="E-mail" helper="Opcional.">
-        <TextField
-          kind="email"
-          testID="client-email"
-          value={input.email}
-          onChangeText={(value) => change('email', value)}
-        />
-      </FormField>
-      <FormField label="Observações" helper="Opcional.">
-        <TextField
-          kind="textarea"
-          value={input.notes}
-          onChangeText={(value) => change('notes', value)}
-        />
-      </FormField>
-      {id ? (
-        <AppText variant="helper">
-          Campos opcionais deixados em branco são apagados do cadastro ao salvar.
-        </AppText>
-      ) : null}
+        {matches ? (
+          <Notice
+            kind={matches.length ? 'warning' : 'info'}
+            title={
+              matches.length
+                ? 'A lista atual já tem cliente com este nome ou CPF.'
+                : 'A lista atual não mostra este cliente.'
+            }
+            body={
+              matches.length
+                ? `${matches.map((m) => `${m.name} · ${formatPhone(m.phone)}`).join('; ')}. Confira antes de salvar de novo; nada é reenviado automaticamente.`
+                : 'Nada é reenviado automaticamente. Salve de novo somente se o cliente ainda não existir.'
+            }
+          />
+        ) : null}
+        <FormField label="Nome" required>
+          <TextField
+            testID="client-name"
+            value={input.name}
+            maxLength={255}
+            onChangeText={(value) => change('name', value)}
+          />
+        </FormField>
+        <FormField label="Telefone" required>
+          <IdentifierInput
+            kind="phone"
+            testID="client-phone"
+            value={input.phone}
+            onChangeText={(value) => change('phone', value)}
+          />
+        </FormField>
+        <FormField label="CPF" helper="Opcional. Enviado somente com os números.">
+          <IdentifierInput
+            kind="cpf"
+            testID="client-cpf"
+            value={input.cpf}
+            onChangeText={(value) => change('cpf', value)}
+          />
+        </FormField>
+        <FormField label="CEP" helper="Opcional.">
+          <IdentifierInput
+            kind="cep"
+            testID="client-cep"
+            value={input.cep}
+            onChangeText={(value) => change('cep', value)}
+          />
+        </FormField>
+        <FormField label="Endereço" helper="Opcional.">
+          <TextField value={input.address} onChangeText={(value) => change('address', value)} />
+        </FormField>
+        <FormField label="Telefone 2" helper="Opcional.">
+          <IdentifierInput
+            kind="phone"
+            value={input.phoneSecondary}
+            onChangeText={(value) => change('phoneSecondary', value)}
+          />
+        </FormField>
+        <FormField label="E-mail" helper="Opcional.">
+          <TextField
+            kind="email"
+            testID="client-email"
+            value={input.email}
+            onChangeText={(value) => change('email', value)}
+          />
+        </FormField>
+        <FormField label="Observações" helper="Opcional.">
+          <TextField
+            kind="textarea"
+            value={input.notes}
+            onChangeText={(value) => change('notes', value)}
+          />
+        </FormField>
+        {id ? (
+          <AppText variant="helper">
+            Campos opcionais deixados em branco são apagados do cadastro ao salvar.
+          </AppText>
+        ) : null}
+      </FieldsLocked>
     </Overlay>
   );
 }

@@ -385,7 +385,7 @@ function StartForm({
   refetch: () => Promise<void>;
   onReceipt: (receipt: Receipt) => void;
 }) {
-  const { snapshot, engine } = useSession();
+  const { snapshot } = useSession();
   const toast = useToast();
   const queries = useQueryClient();
   const client = useScopedApiClient();
@@ -424,11 +424,13 @@ function StartForm({
     (onBehalf && input.reason.trim() === '') ||
     (zero && !input.explicitZero) ||
     Object.keys(input.buffers).length > 0;
-  const locked = command.pending || started !== false;
+  // Its fields close while the start is on the way or its outcome is unknown (`locked`): a retry
+  // sends what was sent, and its receipt replaces the form.
+  const locked = command.locked || started !== false;
   const submit = () =>
     void command.run(
       fingerprint,
-      (key) => postSessionStart(body, { 'Idempotency-Key': key }, { client: engine.client() }),
+      (key, bound) => postSessionStart(body, { 'Idempotency-Key': key }, { client: bound }),
       async (result) => {
         setStarted(result.data.openingDiscrepancy ?? null);
         onReceipt({
@@ -440,6 +442,7 @@ function StartForm({
         await draft.discard();
         await queries.invalidateQueries({ queryKey: ['day', snapshot.scope] });
       },
+      draft.sending(input, base),
     );
   const rows = proposal.items.map((item) => ({
     productId: item.productId,
@@ -450,6 +453,8 @@ function StartForm({
     <Card title={`Abrir dia para ${proposal.accountName}`} testID="open-start">
       <RetainedNotice
         visible={!!draft.retained}
+        draft={draft}
+        locked={locked}
         onRestore={() => {
           const value = draft.retained!.input;
           change(value);
@@ -476,6 +481,7 @@ function StartForm({
             <Select
               testID="open-custodian"
               value={custodian}
+              disabled={locked}
               onValueChange={setCustodian}
               options={operators.data.map((o) => ({
                 value: o.id,
@@ -665,7 +671,7 @@ function HandoverReceipt({
   refetch: () => Promise<void>;
   onReceipt: (receipt: Receipt) => void;
 }) {
-  const { engine, snapshot } = useSession();
+  const { snapshot } = useSession();
   const queries = useQueryClient();
   const toast = useToast();
   const shell = useShell();
@@ -680,16 +686,20 @@ function HandoverReceipt({
   const accept = useDayCommand();
   const dispute = useDayCommand();
   const draft = useOpeningDraft(proposal.accountId, proposal, `day/handover/${handover.id}`);
+  /** What the kept text was typed against: this offer of this handover. */
+  const handedOver = { handoverId: handover.id, offered: handover.offeredCountRevision };
   const latest = useRef(input);
   const change = (update: OpeningInput | ((previous: OpeningInput) => OpeningInput)) => {
     const next = typeof update === 'function' ? update(latest.current) : update;
     latest.current = next;
     setInput(next);
-    void draft.keep(next, { handoverId: handover.id, offered: handover.offeredCountRevision });
+    void draft.keep(next, handedOver);
   };
   const body = handoverAcceptance(handover, input);
   const zero = body.items.every((i) => Number(i.value) === 0);
-  const locked = accept.pending || dispute.pending || done !== null;
+  // Its fields close while the acceptance or the dispute is on the way or its outcome is unknown
+  // (`locked`): a retry sends what was sent, and its receipt replaces the form.
+  const locked = accept.locked || dispute.locked || done !== null;
   const rows = handover.items.map((item) => ({
     productId: item.productId,
     productName: names.get(item.productId) ?? '',
@@ -699,6 +709,8 @@ function HandoverReceipt({
     <Card title="Receber o caixa" testID="handover-receive">
       <RetainedNotice
         visible={!!draft.retained}
+        draft={draft}
+        locked={locked}
         onRestore={() => {
           change(draft.retained!.input);
           setDifferent(Object.keys(draft.retained!.input.different).length > 0);
@@ -810,12 +822,12 @@ function HandoverReceipt({
         onPress={() =>
           void accept.run(
             JSON.stringify([handover.id, handover.version, body]),
-            (key) =>
+            (key, bound) =>
               postSessionHandoverHandoverIdAccept(
                 handover.id,
                 body,
                 { 'Idempotency-Key': key, 'If-Match': toIfMatch(handover.version) },
-                { client: engine.client() },
+                { client: bound },
               ),
             async (result) => {
               setDone({
@@ -831,6 +843,7 @@ function HandoverReceipt({
               await draft.discard();
               await queries.invalidateQueries({ queryKey: ['day', snapshot.scope] });
             },
+            draft.sending(input, handedOver),
           )
         }
         fullWidth
@@ -849,12 +862,12 @@ function HandoverReceipt({
             if (!disputing) return setDisputing(true);
             void dispute.run(
               JSON.stringify(['dispute', handover.id, handover.version, input.reason]),
-              () =>
+              (_key, bound) =>
                 postSessionHandoverHandoverIdDispute(
                   handover.id,
                   { reason: input.reason.trim() },
                   { 'If-Match': toIfMatch(handover.version) },
-                  { client: engine.client() },
+                  { client: bound },
                 ),
               async () => {
                 setDone({ discrepancy: null, disputed: true });
@@ -865,6 +878,7 @@ function HandoverReceipt({
                 });
                 await queries.invalidateQueries({ queryKey: ['day', snapshot.scope] });
               },
+              draft.sending(input, handedOver),
             );
           }}
           fullWidth
@@ -893,7 +907,7 @@ function CustodyException({
   refetch: () => Promise<void>;
   onReceipt: (receipt: Receipt) => void;
 }) {
-  const { engine, snapshot } = useSession();
+  const { snapshot } = useSession();
   const client = useScopedApiClient();
   const reads = useDayReads();
   const queries = useQueryClient();
@@ -926,6 +940,9 @@ function CustodyException({
   const names = productNames(proposal);
   const accepted = vector ? handoverAcceptance({ items: vector }, input) : null;
   const zero = !!accepted && accepted.items.every((i) => Number(i.value) === 0);
+  // Its fields close while the exception is on the way or its outcome is unknown (`locked`): a retry
+  // sends what was sent, and its receipt replaces the form.
+  const locked = command.locked || !!done;
   const firstRender = useRef(true);
   useEffect(() => {
     if (firstRender.current) {
@@ -973,7 +990,7 @@ function CustodyException({
         testID="custody-exception-action"
         value={action}
         onValueChange={(value) => setAction(value as 'Finish' | 'AcceptAndStart')}
-        disabled={command.pending || !!done}
+        disabled={locked}
         accessibilityLabel="Ação da exceção"
       >
         <Radio
@@ -1009,6 +1026,7 @@ function CustodyException({
               <Select
                 testID="custody-exception-incoming"
                 value={incoming}
+                disabled={locked}
                 onValueChange={setIncoming}
                 options={operators.data
                   .filter((o) => o.id !== session.custody.custodianOperatorId)
@@ -1029,13 +1047,13 @@ function CustodyException({
                 input={input}
                 different={different}
                 change={setInput}
-                locked={command.pending || !!done}
+                locked={locked}
               />
               <Switch
                 label="Abertura diferente"
                 testID="custody-exception-different"
                 value={different}
-                disabled={command.pending || !!done}
+                disabled={locked}
                 onValueChange={(next) => {
                   setDifferent(next);
                   if (!next) setInput({ ...input, different: {}, buffers: {} });
@@ -1046,6 +1064,7 @@ function CustodyException({
                   label="Confirmo a abertura de R$ 0,00"
                   testID="custody-exception-zero"
                   checked={input.explicitZero}
+                  disabled={locked}
                   onCheckedChange={(explicitZero) => setInput({ ...input, explicitZero })}
                 />
               ) : null}
@@ -1068,6 +1087,7 @@ function CustodyException({
           testID="custody-exception-reason"
           value={input.reason}
           maxLength={500}
+          disabled={locked}
           onChangeText={(value) => setInput({ ...input, reason: value })}
         />
       </FormField>
@@ -1092,12 +1112,12 @@ function CustodyException({
           if (!body) return;
           void command.run(
             JSON.stringify([session.id, session.version, body]),
-            (key) =>
+            (key, bound) =>
               postSessionSessionIdCustodyException(
                 session.id,
                 body,
                 { 'Idempotency-Key': key, 'If-Match': toIfMatch(session.version) },
-                { client: engine.client() },
+                { client: bound },
               ),
             async (result) => {
               setDone({ discrepancy: result.data.incoming?.openingDiscrepancy ?? null });

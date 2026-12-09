@@ -34,6 +34,7 @@ import {
   ConfirmDialog,
   DateField,
   EmptyState,
+  FieldsLocked,
   FormField,
   Notice,
   Overlay,
@@ -204,7 +205,7 @@ export function HolidaysScreen() {
       ) : null}
       {adding ? (
         <HolidayBatchEditor
-          visible={reads}
+          visible
           year={year}
           today={today}
           returnFocus={addTrigger}
@@ -214,7 +215,7 @@ export function HolidaysScreen() {
       ) : null}
       {importing ? (
         <HolidayImport
-          visible={reads}
+          visible
           year={year}
           returnFocus={importTrigger}
           onClose={() => setImporting(false)}
@@ -225,7 +226,7 @@ export function HolidaysScreen() {
         <HolidayDescription
           key={editing.id}
           holiday={editing}
-          visible={reads}
+          visible
           onClose={() => setEditing(null)}
           refetch={refetch}
         />
@@ -233,7 +234,7 @@ export function HolidaysScreen() {
       {deactivating ? (
         <HolidayDeactivation
           holiday={deactivating}
-          visible={reads}
+          visible
           onClose={() => setDeactivating(null)}
           refetch={refetch}
         />
@@ -292,15 +293,14 @@ function HolidayBatchEditor({
     }
     void command.run(
       async () => {
-        const kept = await draft.keep(candidate, null);
-        return { result: await create.mutateAsync({ data: prepared.payload }), kept };
+        return { result: await create.mutateAsync({ data: prepared.payload }) };
       },
-      async ({ result, kept }) => {
+      async ({ result }) => {
         setCreated(result.data.items);
-        await draft.acknowledge(kept);
         toast.show('Feriados salvos no servidor.');
         await refetch();
       },
+      draft.sending(candidate, null),
     );
   };
   return (
@@ -309,7 +309,8 @@ function HolidayBatchEditor({
       title="Adicionar feriados"
       busy={command.pending}
       returnFocus={returnFocus}
-      onDismiss={cancel}
+      // Closed without Cancelar: leaving it, its text is kept, or the person is asked.
+      onDismiss={() => draft.leave(onClose)}
       testID="holiday-batch"
       footer={
         created ? (
@@ -336,90 +337,98 @@ function HolidayBatchEditor({
         )
       }
     >
-      <RetainedNotice
-        visible={!!draft.retained}
-        onRestore={() => {
-          const value = draft.retained!.input;
-          batchRef.current = value;
-          setBatch(value);
-          draft.dismissRetained();
-        }}
-      />
-      {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
-      {created ? (
-        <Notice
-          kind="success"
-          title={`${formatCount(created.length)} ${created.length === 1 ? 'feriado salvo' : 'feriados salvos'} no servidor.`}
-          messages={created.map(
-            (h) => `${shortDate(h.date)}${h.description ? ` · ${h.description}` : ''}`,
-          )}
+      {draft.leaveQuestion}
+      <FieldsLocked locked={command.locked}>
+        <RetainedNotice
+          visible={!!draft.retained}
+          draft={draft}
+          locked={command.locked}
+          onRestore={() => {
+            const value = draft.retained!.input;
+            batchRef.current = value;
+            setBatch(value);
+            draft.dismissRetained();
+          }}
         />
-      ) : null}
-      <CommandNotices
-        command={command}
-        receipt="Feriados salvos no servidor."
-        reconcile={() =>
-          void refetch()
-            .then(() => command.clear())
-            .catch(() => undefined)
-        }
-      />
-      <AppText variant="helper">{CALENDAR_EFFECT}</AppText>
-      {created
-        ? null
-        : batch.rows.map((row, index) => (
-            <Card key={index} title={`Feriado ${index + 1}`}>
-              <FormField
-                label="Data"
-                required
-                error={invalid.includes(index) ? 'Informe uma data válida.' : undefined}
-              >
-                <DateField
-                  testID={index === 0 ? 'holiday-date' : `holiday-date-${index + 1}`}
-                  today={today}
-                  value={parseCalendarDate(row.date)}
-                  onValueChange={(value) =>
-                    change({
-                      rows: batch.rows.map((r, i) =>
-                        i === index ? { ...r, date: value ?? '' } : r,
-                      ),
-                    })
-                  }
-                />
-              </FormField>
-              <FormField label="Descrição" helper="Opcional.">
-                <TextField
-                  testID={index === 0 ? 'holiday-description' : `holiday-description-${index + 1}`}
-                  value={row.description}
-                  maxLength={500}
-                  onChangeText={(description) =>
-                    change({
-                      rows: batch.rows.map((r, i) => (i === index ? { ...r, description } : r)),
-                    })
-                  }
-                />
-              </FormField>
-              {batch.rows.length > 1 ? (
-                <Button
-                  label={`Remover feriado ${index + 1} da lista`}
-                  variant="secondary"
-                  disabled={command.pending}
-                  onPress={() => change({ rows: batch.rows.filter((_, i) => i !== index) })}
-                />
-              ) : null}
-            </Card>
-          ))}
-      {created ? null : (
-        <Button
-          label="Adicionar outra data"
-          variant="secondary"
-          disabled={command.pending || batch.rows.length >= 50}
-          onPress={() => change({ rows: [...batch.rows, { date: '', description: '' }] })}
+        {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
+        {created ? (
+          <Notice
+            kind="success"
+            title={`${formatCount(created.length)} ${created.length === 1 ? 'feriado salvo' : 'feriados salvos'} no servidor.`}
+            messages={created.map(
+              (h) => `${shortDate(h.date)}${h.description ? ` · ${h.description}` : ''}`,
+            )}
+          />
+        ) : null}
+        <CommandNotices
+          command={command}
+          receipt="Feriados salvos no servidor."
+          reconcile={() =>
+            void refetch()
+              .then(() => command.clear())
+              .catch(() => undefined)
+          }
         />
-      )}
-      {created ? null : (
-        <AppText variant="helper">{`As datas podem ser de qualquer ano; a lista mostra ${year}.`}</AppText>
-      )}
+        <AppText variant="helper">{CALENDAR_EFFECT}</AppText>
+        {created
+          ? null
+          : batch.rows.map((row, index) => (
+              <Card key={index} title={`Feriado ${index + 1}`}>
+                <FormField
+                  label="Data"
+                  required
+                  error={invalid.includes(index) ? 'Informe uma data válida.' : undefined}
+                >
+                  <DateField
+                    testID={index === 0 ? 'holiday-date' : `holiday-date-${index + 1}`}
+                    today={today}
+                    value={parseCalendarDate(row.date)}
+                    onValueChange={(value) =>
+                      change({
+                        rows: batch.rows.map((r, i) =>
+                          i === index ? { ...r, date: value ?? '' } : r,
+                        ),
+                      })
+                    }
+                  />
+                </FormField>
+                <FormField label="Descrição" helper="Opcional.">
+                  <TextField
+                    testID={
+                      index === 0 ? 'holiday-description' : `holiday-description-${index + 1}`
+                    }
+                    value={row.description}
+                    maxLength={500}
+                    onChangeText={(description) =>
+                      change({
+                        rows: batch.rows.map((r, i) => (i === index ? { ...r, description } : r)),
+                      })
+                    }
+                  />
+                </FormField>
+                {batch.rows.length > 1 ? (
+                  <Button
+                    label={`Remover feriado ${index + 1} da lista`}
+                    variant="secondary"
+                    // It changes the list like a field: closed with the fields (`locked`).
+                    disabled={command.locked}
+                    onPress={() => change({ rows: batch.rows.filter((_, i) => i !== index) })}
+                  />
+                ) : null}
+              </Card>
+            ))}
+        {created ? null : (
+          <Button
+            label="Adicionar outra data"
+            variant="secondary"
+            disabled={command.locked || batch.rows.length >= 50}
+            onPress={() => change({ rows: [...batch.rows, { date: '', description: '' }] })}
+          />
+        )}
+        {created ? null : (
+          <AppText variant="helper">{`As datas podem ser de qualquer ano; a lista mostra ${year}.`}</AppText>
+        )}
+      </FieldsLocked>
     </Overlay>
   );
 }
@@ -465,8 +474,12 @@ function HolidayImport({
     setPreviewError(null);
     setResult(null);
   };
+  /**
+   * The preview is what the import confirms and sends: it is not replaced while the import is on the
+   * way or its outcome is unknown (`locked`), from whichever button asks for it.
+   */
   const loadPreview = () => {
-    if (previewPending) return;
+    if (previewPending || command.locked) return;
     const requested = options;
     const ticket = ++flight.current;
     setPreviewPending(true);
@@ -491,6 +504,10 @@ function HolidayImport({
   const current = preview && sameOptions(preview.options, options) ? preview : null;
   const execute = () => {
     if (!current) return;
+    // What is imported is the preview on screen: one still on its way when the import starts is not
+    // taken, so the list the import confirmed stays while its outcome is not known.
+    flight.current++;
+    setPreviewPending(false);
     const requested = current.options;
     void command.run(
       () =>
@@ -572,7 +589,9 @@ function HolidayImport({
             <RadioGroup
               value={options.source}
               accessibilityLabel="Fonte"
-              disabled={command.pending}
+              // What the import sends: closed with it while it is on the way or its outcome is
+              // unknown (`locked`), as is the preview the import confirms.
+              disabled={command.locked}
               onValueChange={(source) =>
                 change({ ...options, source: source as BrazilianHolidayCalendarSource })
               }
@@ -592,7 +611,7 @@ function HolidayImport({
             description="Carnaval (terça), Quarta-feira de Cinzas e Corpus Christi."
             testID="holiday-optional"
             checked={options.includeOptionalFederal}
-            disabled={command.pending}
+            disabled={command.locked}
             onCheckedChange={(includeOptionalFederal) =>
               change({ ...options, includeOptionalFederal })
             }
@@ -602,7 +621,7 @@ function HolidayImport({
             testID="holiday-preview"
             loading={previewPending}
             loadingLabel="Consultando…"
-            disabled={command.pending}
+            disabled={command.locked}
             onPress={loadPreview}
           />
           {previewError ? (
@@ -610,7 +629,14 @@ function HolidayImport({
               kind="danger"
               title="Não foi possível carregar a prévia."
               messages={errorMessages(previewError)}
-              actions={<Button label="Tentar a prévia de novo" onPress={loadPreview} />}
+              actions={
+                <Button
+                  label="Tentar a prévia de novo"
+                  testID="holiday-preview-retry"
+                  disabled={command.locked}
+                  onPress={loadPreview}
+                />
+              }
             />
           ) : null}
           <CommandNotices
@@ -736,6 +762,7 @@ function HolidayDescription({
         <TextField
           testID="holiday-description-edit"
           value={description}
+          disabled={command.locked}
           maxLength={500}
           onChangeText={(value) => {
             setDescription(value);

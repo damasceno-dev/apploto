@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { serverBuildIdentityOf, serverIdentityOf } from './report-proof-identity.mjs';
 const run = promisify(execFile);
 export const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 export const stateEnv = 'LOTO_MOBILE_SHELL_STATE';
@@ -182,6 +183,11 @@ export async function startStack() {
       maxBuffer: 64 * 1024 * 1024,
     });
   }
+  // The sources the API was built from and the assemblies it runs: a proof is bound to both.
+  const build = {
+    source: serverIdentityOf(repoRoot),
+    assemblies: serverBuildIdentityOf(repoRoot),
+  };
   await run(
     'dotnet',
     [
@@ -416,6 +422,7 @@ export async function startStack() {
     users,
     branches: { alfa: alfa.branchId, beta: beta.branchId, gama: gama.branchId },
     transaction: { accountId: account.id, transactionTypeId, operatorId },
+    build,
     owned: owned(),
   };
   await persist(state);
@@ -426,11 +433,27 @@ export async function stopStack() {
   const file = process.env.LOTO_MOBILE_SHELL_STATE;
   if (!file) return;
   const state = JSON.parse(await readFile(file, 'utf8'));
-  for (const pid of state.owned.pids) {
+  for (const pid of [
+    ...state.owned.pids,
+    ...(state.faultProxy?.pid ? [state.faultProxy.pid] : []),
+  ]) {
     try {
       process.kill(-pid, 'SIGTERM');
     } catch {
       // Already gone.
+    }
+  }
+  // A fault proxy started on its own (fixed app-facing port) leads no process group: it is stopped
+  // by its pid, and only while that pid is still the fault proxy (never a process that reused it).
+  const proxy = state.faultProxy?.pid;
+  if (proxy) {
+    const command = await run('ps', ['-p', String(proxy), '-o', 'command=']).catch(() => null);
+    if (command && /native-fault-proxy\.mjs serve /.test(String(command.stdout ?? command))) {
+      try {
+        process.kill(proxy, 'SIGTERM');
+      } catch {
+        // Already gone.
+      }
     }
   }
   for (const name of state.owned.containers) {

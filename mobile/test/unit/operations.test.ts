@@ -17,7 +17,7 @@ async function operationRig() {
   await r.ready();
   const device = new MemoryDevice();
   const store = new ScopedDeviceStore(device, r.engine, async () => 'email-hash');
-  const scope = await store.scope();
+  const scope = await store.scope(r.engine.getSnapshot().scope);
   let keys = 0;
   const make = () =>
     new FinancialOperation(r.engine, store, scope, 'create:fixture', () =>
@@ -173,6 +173,156 @@ it('does not dispatch when durable storage fails', async () => {
   r.device.fail = true;
   await expect(r.make().submit({ operation: 'transaction', payload })).rejects.toThrow();
   expect(r.calls.some((c) => c.path === '/transaction')).toBe(false);
+});
+describe('a request that stopped before it left is not an unknown outcome', () => {
+  type Rig = Awaited<ReturnType<typeof operationRig>>;
+  /** Something happens while the device is still writing the record of the attempt. */
+  const during = (r: Rig, event: () => Promise<unknown>) => {
+    const write = r.device.setItem.bind(r.device);
+    r.device.setItem = async (key, value) => {
+      r.device.setItem = write;
+      await write(key, value);
+      await event();
+    };
+  };
+  const posts = (r: Rig) => r.calls.filter((c) => c.path === '/transaction');
+  const records = (r: Rig) => [...r.device.values.values()].map((v) => JSON.parse(v).value);
+
+  it('a first attempt leaves nothing behind: another amount can be sent', async () => {
+    const r = await operationRig();
+    during(r, () => r.engine.connectivity(false));
+    expect(await r.make().submit({ operation: 'transaction', payload })).toEqual({
+      kind: 'paused',
+    });
+    expect(posts(r)).toHaveLength(0);
+    expect(records(r)).toEqual([]);
+    expect(await r.make().inspect()).toEqual({ status: 'none' });
+    await r.engine.connectivity(true);
+    const changed = { ...payload, value: 99 };
+    expect((await r.make().submit({ operation: 'transaction', payload: changed })).kind).toBe(
+      'confirmed',
+    );
+    expect(posts(r).map((c) => c.body)).toEqual([changed]);
+  });
+
+  it('after a refusal, the refused record is what stays', async () => {
+    const r = await operationRig();
+    r.intercept(async (path) =>
+      path === '/transaction' ? response({ errorMessages: ['Recusado.'] }, 400) : undefined,
+    );
+    await r.make().submit({ operation: 'transaction', payload });
+    const refused = records(r);
+    expect(refused).toMatchObject([{ status: 'rejected', everUncertain: false, dispatches: 1 }]);
+    await r.engine.refresh({ selfContext: true });
+    during(r, () => r.engine.connectivity(false));
+    expect(await r.make().submit({ operation: 'transaction', payload })).toEqual({
+      kind: 'paused',
+    });
+    expect(records(r)).toEqual(refused);
+    expect(posts(r)).toHaveLength(1);
+  });
+
+  it('an unknown outcome stays unknown when its verification could not leave', async () => {
+    const r = await operationRig();
+    r.intercept(async (path) => {
+      if (path === '/transaction') throw new TypeError('lost');
+      return undefined;
+    });
+    await r.make().submit({ operation: 'transaction', payload });
+    during(r, () => r.engine.connectivity(false));
+    expect(await r.make().verifyAndRetry()).toEqual({ kind: 'paused' });
+    expect(await r.make().inspect()).toMatchObject({ status: 'found', unknown: true });
+    expect(posts(r)).toHaveLength(1);
+  });
+
+  it('another branch opened meanwhile: the first one finds nothing of it when it comes back', async () => {
+    const r = await operationRig();
+    during(r, () => r.engine.selectBranch(otherBranch));
+    await expect(r.make().submit({ operation: 'transaction', payload })).rejects.toThrow();
+    expect(posts(r)).toHaveLength(0);
+    expect(records(r)).toEqual([]);
+  });
+
+  it('a record the device could not read is never taken for an empty one', async () => {
+    const r = await operationRig();
+    r.intercept(async (path) => {
+      if (path === '/transaction') throw new TypeError('response lost after commit');
+      return undefined;
+    });
+    await r.make().submit({ operation: 'transaction', payload });
+    // The verification reads the record, then reads it again right before rewriting it: that second
+    // read fails.
+    let reads = 0;
+    const read = r.device.getItem.bind(r.device);
+    r.device.getItem = async (key: string) => {
+      if (key.includes('operation') && ++reads === 2) throw new Error('read failed');
+      return read(key);
+    };
+    await expect(r.make().verifyAndRetry()).rejects.toThrow('read failed');
+    r.device.getItem = read;
+    // The original key is still there: the outcome is still to be verified, with that key only.
+    expect(await r.make().inspect()).toMatchObject({ status: 'found', unknown: true });
+    r.intercept(async () => undefined);
+    expect((await r.make().submit({ operation: 'transaction', payload })).kind).toBe('confirmed');
+    expect(new Set(posts(r).map((c) => c.headers['idempotency-key'])).size).toBe(1);
+  });
+
+  it('a device that cannot put it back keeps the safe reading: an outcome to verify', async () => {
+    const r = await operationRig();
+    during(r, async () => {
+      r.device.fail = true;
+      await r.engine.connectivity(false);
+    });
+    expect(await r.make().submit({ operation: 'transaction', payload })).toEqual({
+      kind: 'paused',
+    });
+    r.device.fail = false;
+    expect(await r.make().inspect()).toMatchObject({ status: 'found', unknown: true });
+    expect(posts(r)).toHaveLength(0);
+  });
+});
+it('reports what happened to a request that left, whatever the device can write after it', async () => {
+  const r = await operationRig();
+  for (const [answer, kind] of [
+    [
+      () => {
+        throw new TypeError('lost');
+      },
+      'uncertain',
+    ],
+    [() => response({ errorMessages: ['Recusado.'] }, 400), 'rejected'],
+  ] as const) {
+    r.device.values.clear();
+    r.intercept(async (path) => {
+      if (path !== '/transaction') return undefined;
+      // The record was kept before the dispatch; from here on the device cannot write.
+      r.device.fail = true;
+      return answer();
+    });
+    // Never "nothing was sent": the request left.
+    expect(await r.make().submit({ operation: 'transaction', payload })).toMatchObject({
+      kind: 'failed',
+      failure: { kind },
+    });
+    r.device.fail = false;
+    // A refusal makes the session check itself before any other write.
+    await r.engine.refresh({ selfContext: true });
+    const sent = r.calls.filter((c) => c.path === '/transaction').length;
+    // What was kept reads as unknown: a different request waits, the same one verifies its own key.
+    expect(
+      await r.make().submit({ operation: 'transaction', payload: { ...payload, value: 99 } }),
+    ).toEqual({ kind: 'unresolved' });
+    expect(r.calls.filter((c) => c.path === '/transaction')).toHaveLength(sent);
+    r.intercept(async (path) =>
+      path === '/transaction' ? response({ id: 'durable-one' }, 201) : undefined,
+    );
+    expect((await r.make().verifyAndRetry()).kind).toBe('confirmed');
+    const keys = r.calls
+      .filter((c) => c.path === '/transaction')
+      .slice(-2)
+      .map((c) => c.headers['idempotency-key']);
+    expect(keys[0]).toBe(keys[1]);
+  }
 });
 it('blocks a changed candidate while an earlier result is unknown', async () => {
   const r = await operationRig();

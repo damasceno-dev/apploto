@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ApiError,
@@ -28,7 +28,9 @@ import {
   type CalendarDate,
 } from '@loto/core';
 import { useSession, useScopedApiClient } from '@/session/provider';
+import { SessionSupersededError } from '@/session/types';
 import { useShell } from '@/shell/provider';
+import { useLeaveSource } from '@/shell/leave';
 import {
   AppText,
   Badge,
@@ -42,13 +44,27 @@ import {
   Pagination,
   ReadOnlyValue,
   Select,
+  RESTORE_LOCKED,
+  SentTextNotice,
   TextField,
   UncertainNotice,
   useToast,
   moveFocusTo,
 } from '@/ui';
 import type { View } from 'react-native';
-import type { DeviceDraft } from '@/storage/scoped';
+import {
+  flight,
+  readableReceipt,
+  UnreadableReceiptError,
+  useLandings,
+  useOnTheWay,
+  type SentText,
+} from '@/data/sent-text';
+import { lineOf, settled } from '@/data/draft-slot';
+import { outcomeUnknown } from '@/data/failures';
+import { REREAD_MS, TAKEN, UNREADABLE } from '@/admin/common';
+import { secureUuid } from '@/storage/native';
+import type { DeviceDraft, StorageScope } from '@/storage/scoped';
 import {
   datePart,
   dayInput,
@@ -184,7 +200,7 @@ function TimeList({
       ) : null}
       <PeriodControls period={period} apply={(p) => apply({ from: p.from, to: p.to, page: '1' })} />
       <Card title="Filtros de ponto">
-        <FormField label="Operador" disabled={!readEnabled}>
+        <FormField label="Operador">
           <Select
             searchable
             options={[
@@ -209,7 +225,7 @@ function TimeList({
             if (value) setOperator('');
           }}
         />
-        <FormField label="Situação" disabled={!readEnabled}>
+        <FormField label="Situação">
           <Select
             value={status}
             onValueChange={setStatus}
@@ -304,6 +320,37 @@ function ExistingDay({ id }: { id: string }) {
     </>
   );
 }
+/**
+ * The key prefix of a day's write under way or whose outcome is unknown (`ShellState.handoff`):
+ * `pending:<attempt>`, then `unknown:<attempt>` until the day is read again after that and reviewed,
+ * or gone. The attempt binds a review to the outcome it was read after.
+ */
+const DAY_WRITE = 'time/write/';
+/** The key of a new day saved on the server and not opened yet (`ShellState.handoff`). */
+const NEW_DAY_HANDOFF = 'time/new-day';
+/** A new day saved by an earlier visit of this form and not opened yet: it opens from here. */
+function ConfirmedDay({ id }: { id: string }) {
+  const shell = useShell();
+  return (
+    <Notice
+      kind="warning"
+      testID="time-confirmed-day"
+      title="Registro salvo no servidor."
+      body="O registro confirmado não foi aberto. Abra-o para conferir. Nenhuma gravação será repetida."
+      actions={
+        <Button
+          label="Abrir registro confirmado"
+          testID="time-open-confirmed"
+          onPress={() => {
+            void shell.replacePreservingOrigin('/gestao/ponto/' + id).then((opened) => {
+              if (opened) shell.setHandoff(NEW_DAY_HANDOFF, null);
+            });
+          }}
+        />
+      }
+    />
+  );
+}
 function NewDay({
   initialOperator,
   initialDate,
@@ -320,16 +367,18 @@ function NewDay({
     initialDate ? parseCalendarDate(initialDate) : datePart(snapshot.clock!.branchLocalDate),
   );
   const [ready, setReady] = useState(false);
+  const confirmed = useShell().handoff(NEW_DAY_HANDOFF);
   return ready && date && operatorId ? (
     <DayEditor initial={null} newInput={{ operatorId, date, status: 'Present', segments: [] }} />
   ) : (
     <>
+      {confirmed ? <ConfirmedDay id={confirmed} /> : null}
       <ReadState
         pending={operators.isPending}
         error={operators.error}
         retry={() => void operators.refetch()}
       />
-      <FormField label="Operador" disabled={!readEnabled}>
+      <FormField label="Operador">
         <Select
           searchable
           value={operatorId}
@@ -340,7 +389,7 @@ function NewDay({
           }))}
         />
       </FormField>
-      <FormField label="Data" disabled={!readEnabled}>
+      <FormField label="Data">
         <DateField
           today={datePart(snapshot.clock!.branchLocalDate)!}
           value={date}
@@ -433,15 +482,45 @@ function DayEditor({
   const locked = !!lockDate && input.date <= lockDate;
   const [reviewRequired, setReviewRequired] = useState(false);
   const handoffRef = useRef<string | null>(null);
+  /**
+   * The new day this editor saved, not opened yet. It is also kept for the session scope until it
+   * opens (`NEW_DAY_HANDOFF`): the new-day form offers it once another screen covered this editor.
+   */
   const [handoffId, setHandoffId] = useState<string | null>(null);
-  const blocked =
+  /** The confirmed record did not open from here (the person went elsewhere, or the router refused). */
+  const [handoffShut, setHandoffShut] = useState(false);
+  /**
+   * A write of this day (operator and date) asked from any visit of this form, until its outcome is
+   * known and, when it is unknown, until the person checked the day again (`DAY_WRITE`): kept for the
+   * session scope, so a visit of the form after another screen covered it sends nothing over it.
+   */
+  const dayWrite = `${DAY_WRITE}${input.operatorId}/${input.date}`;
+  const dayWriting = shell.handoff(dayWrite);
+  /** That write was asked by another visit (this one's own is `command.pending` or `uncertain`). */
+  const writingElsewhere = dayWriting !== null && !command.pending && !command.uncertain;
+  /** The lock as it was when the record under review was read (`fresh`). */
+  const [freshLock, setFreshLock] = useState<string | null>(null);
+  /**
+   * The day was reviewed: an unknown write ends only when the record reviewed was read after that
+   * write became unknown (a read begun while it was on its way says nothing of its outcome).
+   */
+  const dayChecked = () => {
+    const now = shell.handoff(dayWrite);
+    if (now !== null && now.startsWith('unknown:') && now === freshLock)
+      shell.setHandoff(dayWrite, null);
+  };
+  const closed =
     !!handoffId ||
     readUnavailable ||
     reviewRequired ||
-    command.blocked ||
+    command.locked ||
     locked ||
     settings.isPending ||
     !!settings.error;
+  const blocked = closed || command.blocked;
+  // Typing stays open while another visit's write of this day is under way or unknown: what is typed
+  // is kept on the device as usual; only sending waits (`writingElsewhere`).
+  const sendBlocked = blocked || writingElsewhere;
   const put = usePutTimeentry({ request: { client } });
   const edit = usePutTimeentrySegmentSegmentId({ request: { client } });
   const removeSegment = useDeleteTimeentrySegmentSegmentId({ request: { client } });
@@ -450,10 +529,39 @@ function DayEditor({
   const [confirmation, setConfirmation] = useState<SegmentInput | 'day' | null>(null);
   const [fresh, setFresh] = useState<ResponseTimeEntryJson | null | undefined>();
   const [localError, setLocalError] = useState<unknown>(null);
+  /** What a failed write of the day's text reported (`localError`): a give-up takes it back. */
+  const keepFailure = useRef<unknown>(null);
+  const keepFailed = (error: unknown) => {
+    keepFailure.current = error;
+    setLocalError(error);
+  };
   const [saved, setSaved] = useState(false);
   const [retained, setRetained] = useState<DeviceDraft<DayInput> | null>(null);
   const [revision, setRevision] = useState<string | null>(null);
+  /** The revision this visit wrote last (or took back): the only text of this day it writes over. */
+  const mine = useRef<string | null>(null);
+  /**
+   * What was typed waits on the screen: another visit's text, or one that cannot be read, is in its
+   * place on the device. What is kept then is the latest text typed (`inputRef`), never an older copy.
+   */
+  const waiting = useRef(false);
+  const [taken, setTaken] = useState(false);
+  /**
+   * What was sent while another visit's text was in its place (it could not be marked there), until its
+   * outcome is known: kept later with the values sent, it is kept as a text that was sent.
+   */
+  const sentOnScreen = useRef<{ readonly json: string; readonly id: string } | null>(null);
+  /** Keeps the latest text if it waits, once nothing of another visit is in its place. */
+  const flushing = useRef<() => void>(() => undefined);
+  /** The device holds a copy of this day's text that could not be read or validated: it stays. */
+  const [unreadable, setUnreadable] = useState(false);
   const resource = `time/${input.operatorId}/${input.date}`;
+  /**
+   * The writes of this day's text, in the order asked: after every job a visit of this day asked before
+   * them (one that closed while removing what the person gave up, too), and reads of the device wait
+   * for them (`settled`).
+   */
+  const writing = useMemo(() => lineOf(store, resource), [store, resource]);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -486,20 +594,36 @@ function DayEditor({
       ? (await getTimeentryTimeEntryId(list.items[0].id, { client })).data
       : null;
   };
+  // Reads of the device run in order: the last one's result is what stays, never an older one's.
+  const reading = useRef<Promise<unknown>>(Promise.resolve());
+  /**
+   * What a read of the day failed with (`localError`): the opening read or a reconcile. A later
+   * reconcile that succeeds read the record and the device after it, as the person's own reread does:
+   * it takes that failure back.
+   */
+  const readFailure = useRef<unknown>(null);
   useEffect(() => {
     let active = true;
-    void (async () => {
-      const scope = await store.scope();
+    const asked = engine.getSnapshot().scope;
+    reading.current = (async () => {
+      // What a visit before this one is still writing or removing is done first (it closed while the
+      // person's discard was on its way, say): nothing it removes is offered here.
+      await settled(store, resource);
+      const scope = await store.scope(asked);
       const found = await drafts.restore(scope, resource, isDayInput, async () => {
         await engine.verifyEntry();
         await readCurrent();
         return engine.getSnapshot().branch?.role !== 'Member';
       });
-      if (active && found.status === 'found') setRetained(found.value);
-      if (active && found.status === 'corrupt')
-        setLocalError(new Error('O rascunho guardado não pôde ser validado.'));
+      if (active && found.status === 'found' && found.value.revision !== mine.current)
+        setRetained(found.value);
+      // One that cannot be read or validated stays, protected, until it is read again or discarded.
+      if (active && found.status === 'corrupt') setUnreadable(true);
+      if (active && found.status === 'none') flushing.current();
     })().catch((error) => {
-      if (active) setLocalError(error);
+      if (!active) return;
+      readFailure.current = error;
+      setLocalError(error);
     });
     return () => {
       active = false;
@@ -507,46 +631,359 @@ function DayEditor({
     // A fresh ownership check precedes any offered restoration; it never submits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resource]);
-  const keep = async (candidate = inputRef.current) => {
-    if (!isDayInput(candidate))
-      throw new Error('O texto precisa respeitar o formato deste formulário para ser guardado.');
-    const scope = await store.scope();
-    const draft = await drafts.save(scope, resource, candidate, base ? dayInput(base) : null);
-    if (alive.current) setRevision(draft.revision);
-    return { scope, revision: draft.revision, draft };
+  /** How many changes were asked for, and the last of them that is on the device. */
+  const asked = useRef(0);
+  const landed = useRef(0);
+  const landedJson = useRef<string | null>(null);
+  /** The changes whose writes are not done yet, the last one that could not be written, and what the
+   * person gave up when leaving (changes up to that count). */
+  const inFlight = useRef(new Set<number>());
+  const unkeptAt = useRef(0);
+  const gaveUp = useRef(0);
+  /**
+   * What was typed and not given up is only on this screen: its write is not done, it waits behind
+   * another visit's text, or it could not be written (and nothing typed after it was).
+   */
+  const onlyHere = () =>
+    [...inFlight.current].some((at) => at > gaveUp.current) ||
+    waiting.current ||
+    unkeptAt.current > Math.max(landed.current, gaveUp.current);
+  const [leaving, setLeaving] = useState(false);
+  const settleLeaving = () => {
+    if (alive.current) setLeaving(onlyHere());
   };
+  const flying = useOnTheWay(engine, resource);
+  const landings = useLandings(engine, resource);
+  /** Tries again to read the device after a read that failed. */
+  const [retry, setRetry] = useState(0);
+  /** The count of landings after which what is offered here was last read from the device. */
+  const [readAt, setReadAt] = useState(landings);
+  // A request of this day came back: what is offered here is read again from the device, where the
+  // request left it (registered and gone, refused and unsent, or unknown and marked as sent), and it
+  // stays held until that read is in.
+  useEffect(() => {
+    if (flying || readAt === landings) return;
+    const at = landings;
+    const asked = engine.getSnapshot().scope;
+    let active = true;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    reading.current = reading.current.then(async () => {
+      let found: DeviceDraft<DayInput> | null = null;
+      let corrupt = false;
+      try {
+        await settled(store, resource);
+        const scope = await store.scope(asked);
+        const read = await drafts.restore(scope, resource, isDayInput, async () => true);
+        found = read.status === 'found' ? read.value : null;
+        corrupt = read.status === 'corrupt';
+      } catch {
+        // Not read again: what is offered stays held, and the device is read again shortly.
+        if (active && alive.current) again = setTimeout(() => setRetry((n) => n + 1), REREAD_MS);
+        return;
+      }
+      if (!active || !alive.current) return;
+      if (corrupt) {
+        // What is there could not be read or validated: it is not offered, and it stays until it is read
+        // again or discarded.
+        setRetained(null);
+        setUnreadable(true);
+        setReadAt(at);
+        return;
+      }
+      setUnreadable(false);
+      // This visit's own text is not offered back to it; nothing of another visit left: what waits is kept.
+      const left = found && found.revision !== mine.current ? found : null;
+      setRetained((now) => (now === null ? now : left));
+      if (!left) flushing.current();
+      setReadAt(at);
+    });
+    return () => {
+      active = false;
+      clearTimeout(again);
+    };
+  }, [flying, landings, readAt, retry, store, drafts, resource, engine]);
+  /** Nothing of this day can be taken back now: a request is on the way, or its outcome is unread. */
+  const held = flying || readAt !== landings;
+  /** The device scope of the session a job was asked in; null once the session moved on. */
+  const scopeOf = (generation: number) =>
+    store.scope(generation).catch((error: unknown) => {
+      if (error instanceof SessionSupersededError) return null;
+      throw error;
+    });
+  /** This visit's revision on the device, on the screen too. */
+  const own = (next: string | null) => {
+    mine.current = next;
+    if (alive.current) setRevision(next);
+  };
+  /**
+   * Another visit's text was found where this visit writes: it is offered once the access is checked
+   * again, as on opening. Nothing of another visit there any more: what waits is kept.
+   */
+  const offerFound = () => {
+    const asked = engine.getSnapshot().scope;
+    reading.current = reading.current.then(async () => {
+      try {
+        await settled(store, resource);
+        const scope = await store.scope(asked);
+        const found = await drafts.restore(scope, resource, isDayInput, async () => {
+          await engine.verifyEntry();
+          await readCurrent();
+          return engine.getSnapshot().branch?.role !== 'Member';
+        });
+        if (!alive.current) return;
+        if (found.status === 'corrupt') {
+          // It cannot be read or validated: it stays until it is read again or discarded.
+          setUnreadable(true);
+          return;
+        }
+        setUnreadable(false);
+        if (found.status === 'found' && found.value.revision !== mine.current)
+          setRetained(found.value);
+        else {
+          // Nothing of another visit is there now: an offer read before goes, and what waits is kept.
+          setRetained(null);
+          flushing.current();
+        }
+      } catch {
+        // Not offered: what was typed waits on the screen.
+      }
+    });
+  };
+  /** Writes the day's text, in the order asked, only over nothing or over this visit's own text. */
+  const keep = (candidate = inputRef.current) => {
+    if (!isDayInput(candidate))
+      return Promise.reject(
+        new Error('O texto precisa respeitar o formato deste formulário para ser guardado.'),
+      );
+    const generation = engine.getSnapshot().scope;
+    const at = ++asked.current;
+    inFlight.current.add(at);
+    settleLeaving();
+    const next = writing.queue(async () => {
+      // What was typed in another session is not written into this one.
+      const scope = await scopeOf(generation);
+      if (!scope) return;
+      const sent = sentOnScreen.current;
+      const done = await drafts.keepOver(
+        scope,
+        resource,
+        candidate,
+        base ? dayInput(base) : null,
+        mine.current,
+        sent?.json === JSON.stringify(candidate) ? sent.id : undefined,
+      );
+      if (done.status === 'taken') {
+        // Another visit's text is in its place and stays. A change the person gave up when leaving
+        // (while this was on its way) is not waited on, nor kept later.
+        if (at <= gaveUp.current) return;
+        // This waits on the screen, and that text is offered.
+        waiting.current = true;
+        if (alive.current) {
+          setTaken(true);
+          offerFound();
+        }
+        return;
+      }
+      waiting.current = false;
+      landed.current = Math.max(landed.current, at);
+      landedJson.current = JSON.stringify(candidate);
+      own(done.draft.revision);
+      if (alive.current) setTaken(false);
+    });
+    return next.then(
+      () => {
+        inFlight.current.delete(at);
+        settleLeaving();
+      },
+      (error: unknown) => {
+        inFlight.current.delete(at);
+        // What the person gave up when leaving is not missing from the device: nothing is said of it.
+        const given = at <= gaveUp.current;
+        if (!given) unkeptAt.current = at;
+        settleLeaving();
+        if (!given) throw error;
+      },
+    );
+  };
+  // Leaving the screen waits for what is typed to be kept, or asks the person (`useLeaveSource`).
+  useLeaveSource(
+    {
+      onlyHere,
+      settle: async () => {
+        for (let turns = 0; inFlight.current.size > 0 && turns < 1000; turns++)
+          await writing.ended();
+      },
+      // Given up when leaving: nothing of what this visit typed stays kept, after the writes asked
+      // before it.
+      giveUp: () => {
+        gaveUp.current = asked.current;
+        waiting.current = false;
+        settleLeaving();
+        // Nothing given up is missing from the device: a failed write of it is not said any more.
+        const failed = keepFailure.current;
+        if (failed !== null && alive.current)
+          setLocalError((now: unknown) => (now === failed ? null : now));
+        const generation = engine.getSnapshot().scope;
+        void writing
+          .queue(async () => {
+            const scope = await scopeOf(generation);
+            const own = mine.current;
+            if (scope && own) await drafts.acknowledge(scope, resource, own);
+          })
+          .catch(() => undefined);
+      },
+    },
+    leaving,
+  );
+  useEffect(() => {
+    flushing.current = () => {
+      const was = waiting.current;
+      waiting.current = false;
+      // What is kept now is the latest text typed, never an older copy of it. (Only a change typed
+      // after the person gave up what was typed sets `waiting`: the latest text is never one given up.)
+      if (was) void keep().catch(keepFailed);
+      // Nothing waits, and no other visit's text is in its place any more: its notice goes.
+      else if (alive.current) setTaken(false);
+    };
+  });
   const update = (candidate: DayInput) => {
     setInput(candidate);
     inputRef.current = candidate;
     setSaved(false);
-    void keep(candidate).catch(setLocalError);
+    void keep(candidate).catch(keepFailed);
+  };
+  type Held = { readonly scope: StorageScope; readonly draft: DeviceDraft<DayInput> | null };
+  /**
+   * The day's text around one write: marked as sent right before it leaves (or nothing of it stays
+   * on the device), unsent again when it is refused or never left, kept marked when the outcome is
+   * unknown. What a confirmed write leaves is decided by `accept`. Taken when called, in the session
+   * of that moment: one that moved on since sends nothing, and a later change is never written over.
+   */
+  const sending = (candidate: DayInput) => {
+    let held: Held | null = null;
+    const generation = engine.getSnapshot().scope;
+    const at = asked.current;
+    const flown = flight(engine, resource);
+    /** The device work its outcome asked for; it lands after it. */
+    let pending: Promise<unknown> = Promise.resolve();
+    const id = secureUuid();
+    const text: SentText = {
+      id,
+      seal: () => {
+        const next = writing.queue(async () => {
+          try {
+            const scope = await scopeOf(generation);
+            if (!scope) return false;
+            // A change made after the text was taken is newer and stays, unless it has the values
+            // sent.
+            if (landed.current > at && landedJson.current !== JSON.stringify(candidate)) {
+              held = { scope, draft: null };
+              return true;
+            }
+            const kept = base ? dayInput(base) : null;
+            const done = await drafts.sealOver(scope, resource, candidate, kept, mine.current, id);
+            if (done.status === 'taken') {
+              // Another visit's text is in its place and stays: what is sent is on the screen only,
+              // and so is what was typed last. It waits, and is kept once that text is gone, unless it
+              // is what registers (`accept`).
+              held = { scope, draft: null };
+              sentOnScreen.current = { json: JSON.stringify(candidate), id };
+              // Unless the person gave what was typed last up when leaving.
+              if (asked.current > gaveUp.current) {
+                waiting.current = true;
+                settleLeaving();
+                if (alive.current) {
+                  setTaken(true);
+                  offerFound();
+                }
+              }
+              return true;
+            }
+            held = { scope, draft: done.draft };
+            own(done.draft?.revision ?? null);
+            return true;
+          } catch {
+            return false;
+          }
+        });
+        return next;
+      },
+      depart: flown.depart,
+      // It lands once what it left on the device is settled: an open visit reads that.
+      land: () => void pending.finally(flown.land),
+      unseal: () => {
+        if (sentOnScreen.current?.id === id) sentOnScreen.current = null;
+        const was = held;
+        // On the day's line: a visit opened meanwhile reads the day after it.
+        if (was?.draft)
+          pending = writing
+            .queue(() => drafts.unseal(was.scope, resource, was.draft!.revision))
+            .catch((error) => {
+              if (alive.current) setLocalError(error);
+            });
+      },
+      forget: () => undefined,
+    };
+    return { text, held: () => held };
   };
   const accept = async (
     result: { data: ResponseTimeEntryJson },
-    retainedRevision: Awaited<ReturnType<typeof keep>>,
+    held: Held,
     candidate: DayInput,
     acknowledge: boolean,
   ) => {
+    const here = () => engine.getSnapshot().scope === held.scope.generation && alive.current;
+    // Registered, whole or in part: what waits of it is not a text whose outcome is unknown.
+    if (sentOnScreen.current?.json === JSON.stringify(candidate)) sentOnScreen.current = null;
     // A successful response is a receipt even if local acknowledgement/reread fails.
     // Publish its identity first so recovery reads this resource, never a second create.
-    if (engine.getSnapshot().scope !== retainedRevision.scope.generation || !alive.current) return;
-    setBase(result.data);
-    setSaved(true);
-    setConfirmation(null);
+    if (here()) {
+      setBase(result.data);
+      setSaved(true);
+      setConfirmation(null);
+    }
+    // The device, whatever the screen does next: the whole day registered, its text goes; one
+    // segment registered, the rest of the text is unsent again and offered.
+    // What waits with the values registered is not kept later as a text never sent.
+    if (
+      acknowledge &&
+      waiting.current &&
+      JSON.stringify(inputRef.current) === JSON.stringify(candidate)
+    ) {
+      waiting.current = false;
+      settleLeaving();
+    }
+    // On the day's line: a visit opened meanwhile reads the day after it, never the text it removes or
+    // unmarks.
+    const draft = held.draft;
+    if (acknowledge)
+      await writing.queue(() =>
+        drafts.forgetSent(held.scope, resource, {
+          revision: draft?.revision ?? null,
+          input: JSON.stringify(candidate),
+        }),
+      );
+    else if (draft) await writing.queue(() => drafts.unseal(held.scope, resource, draft.revision));
+    if (!here()) return;
     const current = result.data.active
       ? (await getTimeentryTimeEntryId(result.data.id, { client })).data
       : result.data;
-    if (engine.getSnapshot().scope !== retainedRevision.scope.generation || !alive.current) return;
+    if (!here()) return;
     setBase(current);
     setSegmentEdit(null);
-    if (JSON.stringify(inputRef.current) === JSON.stringify(candidate)) {
+    // A text that waits on this screen only (another visit's text is in its place) and did not register
+    // whole stays on it, and is kept once that text is gone.
+    if (JSON.stringify(inputRef.current) === JSON.stringify(candidate) && !waiting.current) {
       setInput(dayInput(current));
       inputRef.current = dayInput(current);
     }
-    if (acknowledge) {
-      await drafts.acknowledge(retainedRevision.scope, resource, retainedRevision.revision);
-      if (alive.current) setRevision(null);
-    } else if (alive.current) setRetained(retainedRevision.draft);
+    if (acknowledge && held.draft && mine.current === held.draft.revision) own(null);
+    else if (held.draft)
+      setRetained({
+        revision: held.draft.revision,
+        input: held.draft.input,
+        base: held.draft.base,
+      });
   };
   const execute = (operation: 'snapshot' | 'segment' | 'deleteSegment' | 'deleteDay') => {
     if (handoffRef.current) return;
@@ -555,70 +992,34 @@ function DayEditor({
     const confirmed = confirmation;
     setSaved(false);
     setLocalError(null);
+    const sent = sending(candidate);
+    // The visit this save began in: the record it creates opens only from there.
+    const shown = shell.here();
+    // One write of a day at a time, across this form's visits (`dayWrite`).
+    const lock = dayWrite;
+    const attempt = secureUuid();
     void command
       .run(
         async () => {
-          const retention = await keep(candidate);
-          const current = await readCurrent();
-          if (resourceStamp(current) !== resourceStamp(base)) {
-            setFresh(current);
-            setReviewRequired(true);
-            throw new Error(
-              'O registro mudou. Confira a versão atual e seu texto antes de continuar.',
-            );
-          }
-          if (operation === 'snapshot')
-            return {
-              result: await put.mutateAsync({ data: snapshotPayload(candidate, base) }),
-              retention,
-            };
-          if (operation === 'segment' && edited?.id) {
-            if (
-              !validWall(edited.clockIn) ||
-              (edited.clockOut !== null && !validWall(edited.clockOut))
-            )
-              throw new Error('Confira a data e os horários do segmento.');
-            return {
-              result: await edit.mutateAsync({
-                segmentId: edited.id,
-                data: { clockIn: edited.clockIn, clockOut: edited.clockOut },
-              }),
-              retention,
-            };
-          }
-          if (operation === 'deleteSegment' && confirmed && confirmed !== 'day' && confirmed.id)
-            return {
-              result: await removeSegment.mutateAsync({ segmentId: confirmed.id }),
-              retention,
-            };
-          if (operation === 'deleteDay' && confirmed === 'day' && base)
-            return { result: await removeDay.mutateAsync({ timeEntryId: base.id }), retention };
-          throw new Error('Selecione um registro atual antes de continuar.');
-        },
-        async ({ result, retention }) => {
-          if (!base && operation === 'snapshot') {
-            // Router.replace dispatches navigation; its promise does not mean the old screen unmounted.
-            // Retire this editor before any asynchronous after-success work or route transition.
-            handoffRef.current = result.data.id;
-            setHandoffId(result.data.id);
-          }
-          const sameAsResponse =
-            JSON.stringify(dayInput(result.data)) === JSON.stringify(candidate);
-          const unchangedRemoval =
-            (operation === 'deleteSegment' || operation === 'deleteDay') &&
-            base !== null &&
-            JSON.stringify(dayInput(base)) === JSON.stringify(candidate);
-          await accept(
-            result,
-            retention,
-            candidate,
-            operation === 'snapshot' || sameAsResponse || unchangedRemoval,
-          );
-          if (!base && operation === 'snapshot') {
-            toast.show('Registro salvo no servidor.');
-            await shell.replacePreservingOrigin('/gestao/ponto/' + result.data.id);
+          if (shell.handoff(lock) !== null)
+            throw new Error('Outro envio deste dia ainda não terminou. Nada foi enviado.');
+          shell.setHandoff(lock, `pending:${attempt}`);
+          try {
+            const answer = await send();
+            // A 2xx without the record it registers says nothing of the outcome: unknown.
+            if (!readableReceipt(answer.result)) throw new UnreadableReceiptError();
+            return answer;
+          } catch (failure) {
+            // Refused or never sent: another write of the day may go. Unknown: it waits for a check.
+            shell.setHandoff(lock, outcomeUnknown(failure) ? `unknown:${attempt}` : null);
+            throw failure;
           }
         },
+        async ({ result }) => {
+          shell.setHandoff(lock, null);
+          await accepted({ result });
+        },
+        sent.text,
       )
       .then(() => {
         if (alive.current) {
@@ -626,18 +1027,164 @@ function DayEditor({
           void settings.refetch();
         }
       });
+    async function send() {
+      const current = await readCurrent();
+      if (resourceStamp(current) !== resourceStamp(base)) {
+        setFreshLock(shell.handoff(lock));
+        setFresh(current);
+        setReviewRequired(true);
+        throw new Error('O registro mudou. Confira a versão atual e seu texto antes de continuar.');
+      }
+      if (operation === 'snapshot')
+        return { result: await put.mutateAsync({ data: snapshotPayload(candidate, base) }) };
+      if (operation === 'segment' && edited?.id) {
+        if (!validWall(edited.clockIn) || (edited.clockOut !== null && !validWall(edited.clockOut)))
+          throw new Error('Confira a data e os horários do segmento.');
+        return {
+          result: await edit.mutateAsync({
+            segmentId: edited.id,
+            data: { clockIn: edited.clockIn, clockOut: edited.clockOut },
+          }),
+        };
+      }
+      if (operation === 'deleteSegment' && confirmed && confirmed !== 'day' && confirmed.id)
+        return { result: await removeSegment.mutateAsync({ segmentId: confirmed.id }) };
+      if (operation === 'deleteDay' && confirmed === 'day' && base)
+        return { result: await removeDay.mutateAsync({ timeEntryId: base.id }) };
+      throw new Error('Selecione um registro atual antes de continuar.');
+    }
+    async function accepted({ result }: Awaited<ReturnType<typeof send>>) {
+      if (!base && operation === 'snapshot') {
+        // Router.replace dispatches navigation; its promise does not mean the old screen unmounted.
+        // Retire this editor before any asynchronous after-success work or route transition.
+        handoffRef.current = result.data.id;
+        setHandoffId(result.data.id);
+        shell.setHandoff(NEW_DAY_HANDOFF, result.data.id);
+      }
+      const sameAsResponse = JSON.stringify(dayInput(result.data)) === JSON.stringify(candidate);
+      const unchangedRemoval =
+        (operation === 'deleteSegment' || operation === 'deleteDay') &&
+        base !== null &&
+        JSON.stringify(dayInput(base)) === JSON.stringify(candidate);
+      await accept(
+        result,
+        sent.held()!,
+        candidate,
+        operation === 'snapshot' || sameAsResponse || unchangedRemoval,
+      );
+      if (!base && operation === 'snapshot') {
+        toast.show('Registro salvo no servidor.');
+        // An answer that arrives after this screen was left takes no other screen's place: the
+        // record opens only while the visit this save began in shows, and says so when it did not.
+        if (alive.current) {
+          const opened =
+            shown() && (await shell.replacePreservingOrigin('/gestao/ponto/' + result.data.id));
+          if (opened) shell.setHandoff(NEW_DAY_HANDOFF, null);
+          else if (alive.current) setHandoffShut(true);
+        }
+      }
+    }
   };
   const reconcile = () => {
     setLocalError(null);
-    void (async () => {
-      const result = await readCurrent();
-      const scope = await store.scope();
-      const candidate = await drafts.restore(scope, resource, isDayInput, async () => true);
-      if (alive.current) {
+    const asked = engine.getSnapshot().scope;
+    // In order with the other reads here, the server's included: an older one never ends after a
+    // newer one, so the record, the kept text and the error shown are the ones of the read last.
+    reading.current = reading.current.then(async () => {
+      // The day's write as it is when this read begins: a review of it ends only that outcome.
+      const lockAtRead = shell.handoff(dayWrite);
+      try {
+        const result = await readCurrent();
+        await settled(store, resource);
+        const scope = await store.scope(asked);
+        const found = await drafts.restore(scope, resource, isDayInput, async () => true);
+        if (!alive.current) return;
+        // It read the day after any read that failed to: that failure goes.
+        const failed = readFailure.current;
+        readFailure.current = null;
+        if (failed !== null) setLocalError((now: unknown) => (now === failed ? null : now));
+        setFreshLock(lockAtRead);
         setFresh(result);
-        if (candidate.status === 'found') setRetained(candidate.value);
+        // What is on the device now decides what is offered, as when a text found is offered.
+        if (found.status === 'corrupt') {
+          // It cannot be read or validated: it stays until it is read again or discarded (no offer
+          // shows meanwhile).
+          setUnreadable(true);
+          return;
+        }
+        setUnreadable(false);
+        if (found.status === 'found' && found.value.revision !== mine.current)
+          setRetained(found.value);
+        else {
+          // Nothing of another visit is there now: an offer read before goes, and what waits is kept.
+          setRetained(null);
+          flushing.current();
+        }
+      } catch (error) {
+        if (!alive.current) return;
+        readFailure.current = error;
+        setLocalError(error);
       }
-    })().catch((error) => {
+    });
+  };
+  /**
+   * Takes a kept text back for review against a fresh read; nothing is sent. One that was sent, the
+   * person checked was not registered: it is an unsent text again.
+   */
+  const restoreRetained = (kept: DeviceDraft<DayInput>) => {
+    setReviewRequired(true);
+    setInput(kept.input);
+    inputRef.current = kept.input;
+    own(kept.revision);
+    waiting.current = false;
+    settleLeaving();
+    setTaken(false);
+    setRetained(null);
+    const generation = engine.getSnapshot().scope;
+    void writing
+      .queue(async () => {
+        const scope = await scopeOf(generation);
+        if (scope && kept.sent) await drafts.unseal(scope, resource, kept.revision);
+      })
+      .catch((error) => {
+        if (alive.current) setLocalError(error);
+      })
+      .finally(reconcile);
+  };
+  /** The person gave the kept text up: it goes from the device. */
+  const discardRetained = (kept: DeviceDraft<DayInput>) => {
+    setRetained(null);
+    const generation = engine.getSnapshot().scope;
+    void writing
+      .queue(async () => {
+        const scope = await scopeOf(generation);
+        if (!scope) return;
+        await drafts.acknowledge(scope, resource, kept.revision);
+        if (mine.current === kept.revision) own(null);
+        // Given up: what was typed meanwhile is kept in its place.
+        flushing.current();
+      })
+      .catch((error) => {
+        if (alive.current) setLocalError(error);
+      });
+  };
+  /**
+   * The person gave up the copy that could not be read or validated: it goes, unless what is there now
+   * reads as a text of this day, which is offered instead. Then what waits is kept.
+   */
+  const discardUnreadable = () => {
+    const generation = engine.getSnapshot().scope;
+    const next = writing.queue(async () => {
+      const scope = await scopeOf(generation);
+      if (!scope) return;
+      const left = await drafts.discardUnreadable(scope, resource, isDayInput);
+      if (!alive.current) return;
+      if (left === 'readable') return offerFound();
+      setRetained(null);
+      setUnreadable(false);
+      flushing.current();
+    });
+    next.catch((error) => {
       if (alive.current) setLocalError(error);
     });
   };
@@ -645,12 +1192,14 @@ function DayEditor({
   if (handoffId)
     return (
       <Notice
-        kind={handoffFailure ? 'warning' : 'success'}
+        kind={handoffFailure || handoffShut ? 'warning' : 'success'}
         title="Registro salvo no servidor."
         body={
           handoffFailure
             ? 'A abertura ou conferência local não foi concluída. Abra o registro confirmado para conferir. Nenhuma gravação será repetida.'
-            : 'Abrindo o registro confirmado…'
+            : handoffShut
+              ? 'O registro confirmado não foi aberto. Abra-o para conferir. Nenhuma gravação será repetida.'
+              : 'Abrindo o registro confirmado…'
         }
         messages={errorMessages(handoffFailure)}
         actions={
@@ -659,7 +1208,10 @@ function DayEditor({
             testID="time-open-confirmed"
             disabled={command.pending}
             onPress={() => {
-              void shell.replacePreservingOrigin('/gestao/ponto/' + handoffId).catch(setLocalError);
+              void shell.replacePreservingOrigin('/gestao/ponto/' + handoffId).then((opened) => {
+                if (opened) shell.setHandoff(NEW_DAY_HANDOFF, null);
+                else if (alive.current) setHandoffShut(true);
+              }, setLocalError);
             }}
           />
         }
@@ -677,28 +1229,81 @@ function DayEditor({
         <Notice
           kind="warning"
           title="Dia bloqueado para alterações"
-          body={`A filial está bloqueada até ${formatDate(datePart(lockDate!)!)}.${revision || retained ? ' O texto guardado está disponível para revisão.' : ''}`}
+          // A copy that cannot be read is not offered: then only its own notice speaks of it.
+          body={`A filial está bloqueada até ${formatDate(datePart(lockDate!)!)}.${(revision || retained) && !unreadable ? ' O texto guardado está disponível para revisão.' : ''}`}
         />
       ) : null}
-      {retained ? (
+      {/* While what is there cannot be read, nothing read earlier is offered: only its notice shows. */}
+      {retained && !unreadable && (held || retained.sent) ? (
+        <SentTextNotice
+          testID="time-retained-sent"
+          waiting={held}
+          // Restoring changes the day's content: closed while its command is on the way or its outcome
+          // is unknown, as typing is (a locked day is still restored for review).
+          locked={command.locked}
+          onRestore={() => restoreRetained(retained)}
+          onDiscard={() => discardRetained(retained)}
+        />
+      ) : retained && !unreadable ? (
         <Notice
           kind="warning"
           title="Há texto guardado neste dispositivo."
           body="Confira os dados atuais antes de restaurar. Restaurar não salva no servidor."
           actions={
-            <Button
-              label="Restaurar para revisão"
-              onPress={() => {
-                setReviewRequired(true);
-                setInput(retained.input);
-                inputRef.current = retained.input;
-                setRevision(retained.revision);
-                setRetained(null);
-                reconcile();
-              }}
-            />
+            <>
+              <Button
+                label="Restaurar para revisão"
+                testID="time-retained-restore"
+                disabled={command.locked}
+                disabledReason={RESTORE_LOCKED}
+                onPress={() => restoreRetained(retained)}
+              />
+              <Button
+                label="Descartar texto guardado"
+                variant="secondary"
+                onPress={() => discardRetained(retained)}
+              />
+            </>
           }
         />
+      ) : null}
+      {unreadable ? (
+        <Notice
+          kind="warning"
+          testID="time-unreadable"
+          title={UNREADABLE}
+          actions={
+            <>
+              <Button label="Ler de novo" testID="time-unreadable-reread" onPress={offerFound} />
+              <Button
+                label="Descartar texto guardado"
+                variant="secondary"
+                testID="time-unreadable-discard"
+                onPress={discardUnreadable}
+              />
+            </>
+          }
+        />
+      ) : taken ? (
+        <Notice kind="warning" testID="time-taken" title={TAKEN} />
+      ) : null}
+      {writingElsewhere ? (
+        dayWriting!.startsWith('pending:') ? (
+          <Notice
+            kind="warning"
+            testID="time-day-writing"
+            title="Um envio deste dia ainda não terminou."
+            body="Aguarde a resposta antes de preparar outra alteração deste dia."
+          />
+        ) : (
+          <Notice
+            kind="warning"
+            testID="time-day-unknown"
+            title="Um envio deste dia ficou sem resposta."
+            body="Releia o registro e confira-o antes de preparar outra alteração deste dia."
+            actions={<Button label="Reler registro para reconciliar" onPress={reconcile} />}
+          />
+        )
       ) : null}
       {command.postWriteError ? (
         <Notice
@@ -754,6 +1359,7 @@ function DayEditor({
               setReviewRequired(false);
               setConfirmation(null);
               command.clear();
+              dayChecked();
             }}
           />
           <Button
@@ -768,6 +1374,7 @@ function DayEditor({
               setSegmentEdit(null);
               setConfirmation(null);
               command.clear();
+              dayChecked();
             }}
           />
         </Card>
@@ -790,7 +1397,7 @@ function DayEditor({
               />
             </>
           ) : null}
-          <FormField label="Situação" disabled={blocked}>
+          <FormField label="Situação" disabled={closed}>
             <Select
               testID="time-status"
               value={input.status}
@@ -807,7 +1414,7 @@ function DayEditor({
               <SegmentFields
                 segment={segment}
                 prefix={index === 0 ? 'segment' : `segment-${index + 1}`}
-                locked={blocked}
+                locked={closed}
                 existing={!!segment.id}
                 change={(next) =>
                   update({
@@ -873,7 +1480,7 @@ function DayEditor({
           <Button
             label="Salvar dia"
             testID="time-save-day"
-            disabled={blocked}
+            disabled={sendBlocked}
             loading={command.pending}
             loadingLabel="Salvando…"
             onPress={() => execute('snapshot')}
@@ -882,7 +1489,7 @@ function DayEditor({
             <Button
               label="Remover registro do dia"
               variant="danger"
-              disabled={blocked}
+              disabled={sendBlocked}
               onPress={() => setConfirmation('day')}
             />
           ) : null}
@@ -894,7 +1501,7 @@ function DayEditor({
             segment={segmentEdit}
             existing={false}
             prefix="segment-edit"
-            locked={blocked}
+            locked={closed}
             change={(next) => {
               setSegmentEdit(next);
               update({
@@ -906,7 +1513,7 @@ function DayEditor({
           <Button
             testID="time-save-segment"
             label="Salvar segmento"
-            disabled={blocked}
+            disabled={sendBlocked}
             loading={command.pending}
             onPress={() => execute('segment')}
           />
@@ -938,7 +1545,7 @@ function DayEditor({
         }
       />
       <ConfirmDialog
-        visible={confirmation !== null && readEnabled}
+        visible={confirmation !== null}
         title={confirmation === 'day' ? 'Remover registro do dia' : 'Remover segmento'}
         destructive
         busy={command.pending}
@@ -952,7 +1559,7 @@ function DayEditor({
         }
         onDismiss={() => setConfirmation(null)}
         onConfirm={() => {
-          if (!blocked) execute(confirmation === 'day' ? 'deleteDay' : 'deleteSegment');
+          if (!sendBlocked) execute(confirmation === 'day' ? 'deleteDay' : 'deleteSegment');
         }}
       />
     </>

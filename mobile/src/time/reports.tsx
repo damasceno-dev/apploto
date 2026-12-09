@@ -41,7 +41,6 @@ export function PeriodControls({
   return (
     <Card title="Período">
       <DateRangeField
-        disabled={!readEnabled}
         from={range.from}
         to={range.to}
         today={datePart(snapshot.clock!.branchLocalDate)!}

@@ -263,5 +263,185 @@
       "postedOn": { "type": ["null", "string"], "format": "date-time" },
       "description": { "type": ["null", "string"] }
     }
+  },
+  "RequestBankMovementJson": {
+    "required": [
+      "kind",
+      "bankAccountId",
+      "bankTransactionTypeId",
+      "recordedByOperatorId",
+      "amount",
+      "occurredOn",
+      "evidence"
+    ],
+    "type": "object",
+    "properties": {
+      "kind": { "$ref": "#/components/schemas/BankMovementKind" },
+      "bankAccountId": { "type": "string", "format": "uuid" },
+      "safeAccountId": { "type": ["null", "string"], "format": "uuid" },
+      "bankTransactionTypeId": { "type": "string", "format": "uuid" },
+      "sourceTransactionTypeId": { "type": ["null", "string"], "format": "uuid" },
+      "recordedByOperatorId": { "type": "string", "format": "uuid" },
+      "amount": {
+        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+        "type": ["number", "string"],
+        "format": "double"
+      },
+      "occurredOn": { "type": "string", "format": "date-time" },
+      "postedOn": { "type": ["null", "string"], "format": "date-time" },
+      "observedBankMovement": { "type": "boolean" },
+      "evidence": { "type": "string" }
+    }
+  },
+  "BankMovementKind": {
+    "enum": ["SafeCollection", "CaixaPrizeReimbursement", "BankFee"],
+    "type": "string"
+  },
+  "RequestCardSettlementJson": {
+    "required": [
+      "providerId",
+      "providerVersion",
+      "externalIdentity",
+      "occurredOn",
+      "planningBasisOn",
+      "items"
+    ],
+    "type": "object",
+    "properties": {
+      "providerId": { "type": "string", "format": "uuid" },
+      "providerVersion": {
+        "pattern": "^-?(?:0|[1-9]\\d*)$",
+        "type": ["integer", "string"],
+        "format": "uint32"
+      },
+      "externalIdentity": { "type": "string" },
+      "occurredOn": { "type": "string", "format": "date-time" },
+      "postedOn": { "type": ["null", "string"], "format": "date-time" },
+      "planningBasisOn": { "type": "string", "format": "date-time" },
+      "confirmedFee": {
+        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+        "type": ["null", "number", "string"],
+        "format": "double"
+      },
+      "managerConfirmedFee": { "type": "boolean" },
+      "feeBasis": { "type": ["null", "string"] },
+      "feeEvidence": { "type": ["null", "string"] },
+      "observedNetAmount": {
+        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+        "type": ["null", "number", "string"],
+        "format": "double"
+      },
+      "items": {
+        "type": "array",
+        "items": { "$ref": "#/components/schemas/RequestCardSettlementItemJson" }
+      }
+    }
+  },
+  "RequestCardSettlementItemJson": {
+    "required": ["transactionId", "transactionVersion", "expectedVersion", "grossAmount"],
+    "type": "object",
+    "properties": {
+      "transactionId": { "type": "string", "format": "uuid" },
+      "transactionVersion": {
+        "pattern": "^-?(?:0|[1-9]\\d*)$",
+        "type": ["integer", "string"],
+        "format": "uint32"
+      },
+      "expectedVersion": {
+        "pattern": "^-?(?:0|[1-9]\\d*)$",
+        "type": ["integer", "string"],
+        "format": "int32"
+      },
+      "grossAmount": {
+        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+        "type": ["number", "string"],
+        "format": "double"
+      }
+    }
+  },
+  "RequestCardFeeEvidenceJson": {
+    "required": [
+      "confirmedFee",
+      "batchId",
+      "receiptVersion",
+      "expectedFeeEvidenceVersion",
+      "basis",
+      "evidence",
+      "reason",
+      "occurredOn"
+    ],
+    "type": "object",
+    "properties": {
+      "batchId": { "type": "string", "format": "uuid" },
+      "receiptVersion": {
+        "pattern": "^-?(?:0|[1-9]\\d*)$",
+        "type": ["integer", "string"],
+        "format": "uint32"
+      },
+      "expectedFeeEvidenceVersion": {
+        "pattern": "^-?(?:0|[1-9]\\d*)$",
+        "type": ["integer", "string"],
+        "format": "int32"
+      },
+      "confirmedFee": {
+        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+        "type": ["number", "string"],
+        "format": "double"
+      },
+      "observedNetAmount": {
+        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+        "type": ["null", "number", "string"],
+        "format": "double"
+      },
+      "basis": { "type": "string" },
+      "evidence": { "type": "string" },
+      "reason": { "type": "string" },
+      "occurredOn": { "type": "string", "format": "date-time" },
+      "postedOn": { "type": ["null", "string"], "format": "date-time" }
+    }
+  },
+  "RequestBankMatchConfirmJson": {
+    "required": ["postedOn", "items"],
+    "type": "object",
+    "properties": {
+      "postedOn": { "type": "string", "format": "date-time" },
+      "items": {
+        "type": "array",
+        "items": { "$ref": "#/components/schemas/RequestBankMatchItemJson" }
+      }
+    }
+  },
+  "RequestBankMatchItemJson": {
+    "required": [
+      "proposalId",
+      "lineId",
+      "lineVersion",
+      "receiptId",
+      "receiptVersion",
+      "amount",
+      "expectationFingerprint"
+    ],
+    "type": "object",
+    "properties": {
+      "proposalId": { "type": "string", "format": "uuid" },
+      "lineId": { "type": "string", "format": "uuid" },
+      "lineVersion": {
+        "pattern": "^-?(?:0|[1-9]\\d*)$",
+        "type": ["integer", "string"],
+        "format": "uint32"
+      },
+      "receiptId": { "type": "string", "format": "uuid" },
+      "receiptVersion": {
+        "pattern": "^-?(?:0|[1-9]\\d*)$",
+        "type": ["integer", "string"],
+        "format": "uint32"
+      },
+      "amount": {
+        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+        "type": ["number", "string"],
+        "format": "double"
+      },
+      "expectationFingerprint": { "type": "string" }
+    }
   }
 }

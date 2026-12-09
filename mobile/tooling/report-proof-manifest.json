@@ -1,0 +1,1601 @@
+{
+  "description": "Mobile M8 native proof: every case on every platform; G01 is composed into R05 and G04 into R10.",
+  "platforms": ["ios", "android"],
+  "composed": { "G01": "R05", "G04": "R10" },
+  "cases": {
+    "R01": {
+      "assertions": [
+        "R01.member-dashboard-denied",
+        "R01.member-statement-denied",
+        "R01.member-banking-denied",
+        "R01.no-protected-read",
+        "R01.unlinked-manager-dashboard",
+        "R01.admin-result",
+        "R01.manager-month-close",
+        "R01.role-reduction-detected",
+        "R01.dashboard-content-gone",
+        "R01.role-restored"
+      ],
+      "api": {
+        "R01.no-protected-read": ["proxy GET /requests"],
+        "R01.role-restored": ["GET /branch/users"]
+      },
+      "fields": { "R01.no-protected-read": ["lastRequest"], "R01.role-restored": ["role"] },
+      "checks": {
+        "R01.member-dashboard-denied": ["visible text Seu perfil não tem acesso a este destino."],
+        "R01.member-statement-denied": ["visible text Seu perfil não tem acesso a este destino."],
+        "R01.member-banking-denied": ["visible text Seu perfil não tem acesso a este destino."],
+        "R01.unlinked-manager-dashboard": ["visible id dashboard-queue"],
+        "R01.admin-result": ["visible id result-summary"],
+        "R01.manager-month-close": ["visible id month-close-title"],
+        "R01.role-reduction-detected": [
+          "visible pattern .*(Entendi a mudança de acesso|Seu acesso nesta filial mudou|Seu perfil não tem acesso).*"
+        ],
+        "R01.dashboard-content-gone": ["absent text Pendências de hoje"]
+      }
+    },
+    "R02": {
+      "assertions": [
+        "R02.summary-visible",
+        "R02.page1-closing-from-server",
+        "R02.page1-count-from-server",
+        "R02.page2",
+        "R02.page2-same-whole-window-total",
+        "R02.drilldown-transaction",
+        "R02.drilldown-identity",
+        "R02.return-same-page",
+        "R02.return-same-row",
+        "R02.inactive-account-readable",
+        "R02.server-totals-page-independent",
+        "R02.two-pages"
+      ],
+      "api": {
+        "R02.server-totals-page-independent": ["GET /report/daily-ledger"],
+        "R02.two-pages": ["GET /report/daily-ledger"]
+      },
+      "fields": {
+        "R02.server-totals-page-independent": ["totalCount", "closing", "page2Closing"],
+        "R02.two-pages": ["totalCount", "closing", "page2Closing"]
+      },
+      "checks": {
+        "R02.summary-visible": ["visible id ledger-summary"],
+        "R02.page1-closing-from-server": ["visible text Saldo final: {}"],
+        "R02.page1-count-from-server": ["visible text Movimentos no período: {}"],
+        "R02.page2": ["visible text Página 2 de 2"],
+        "R02.page2-same-whole-window-total": ["visible text Saldo final: {}"],
+        "R02.drilldown-transaction": ["visible id detail-summary"],
+        "R02.drilldown-identity": ["visible text {}"],
+        "R02.return-same-page": ["visible text Página 2 de 2"],
+        "R02.return-same-row": ["visible id ledger-row-{}"],
+        "R02.inactive-account-readable": ["visible text Inativa"]
+      }
+    },
+    "R03": {
+      "assertions": [
+        "R03.summary",
+        "R03.total-debt-from-server",
+        "R03.total-credit-separate",
+        "R03.debtor-row",
+        "R03.creditor-row",
+        "R03.aging-opened",
+        "R03.aging-fifo-oldest-remaining",
+        "R03.aging-return-row",
+        "R03.statement-opened",
+        "R03.statement-balance",
+        "R03.payment-form",
+        "R03.pix-receipt",
+        "R03.pix-balance-reread",
+        "R03.api-pix-balance",
+        "R03.api-pix-leg",
+        "R03.member-statement",
+        "R03.cash-receipt",
+        "R03.cash-balance-reread",
+        "R03.api-cash-balance",
+        "R03.api-cash-leg-in-cashbox",
+        "R03.api-total-debt-moved",
+        "R03.report-refreshed-from-server",
+        "R03.empty-before-history",
+        "R03.read-failure-not-empty",
+        "R03.failure-is-not-empty-state",
+        "R03.retry-recovers"
+      ],
+      "api": {
+        "R03.api-pix-balance": ["GET /client/{id}/fiado-statement"],
+        "R03.api-pix-leg": ["GET /client/{id}/fiado-statement"],
+        "R03.api-cash-balance": [
+          "GET /client/{id}/fiado-statement",
+          "GET /transaction",
+          "GET /report/fiado/balance"
+        ],
+        "R03.api-cash-leg-in-cashbox": [
+          "GET /client/{id}/fiado-statement",
+          "GET /transaction",
+          "GET /report/fiado/balance"
+        ],
+        "R03.api-total-debt-moved": [
+          "GET /client/{id}/fiado-statement",
+          "GET /transaction",
+          "GET /report/fiado/balance"
+        ]
+      },
+      "fields": {
+        "R03.api-pix-balance": ["afterPix", "pixRow"],
+        "R03.api-pix-leg": ["afterPix", "pixRow"],
+        "R03.api-cash-balance": ["afterCash", "cashLeg", "totalAfter"],
+        "R03.api-cash-leg-in-cashbox": ["afterCash", "cashLeg", "totalAfter"],
+        "R03.api-total-debt-moved": ["afterCash", "cashLeg", "totalAfter"]
+      },
+      "checks": {
+        "R03.summary": ["visible id fiado-summary"],
+        "R03.total-debt-from-server": ["visible text {}"],
+        "R03.total-credit-separate": ["visible text {}"],
+        "R03.debtor-row": ["visible id fiado-row-{}"],
+        "R03.creditor-row": ["visible id fiado-row-{}"],
+        "R03.aging-opened": ["visible id aging-summary"],
+        "R03.aging-fifo-oldest-remaining": ["visible id aging-row-{}"],
+        "R03.aging-return-row": ["visible id fiado-row-{}"],
+        "R03.statement-opened": ["visible id statement-outstanding"],
+        "R03.statement-balance": ["visible text {} · em aberto"],
+        "R03.payment-form": ["visible id payment-balance"],
+        "R03.pix-receipt": ["visible id payment-after-balance"],
+        "R03.pix-balance-reread": ["visible text {} · em aberto"],
+        "R03.member-statement": ["visible id statement-outstanding"],
+        "R03.cash-receipt": ["visible id payment-after-balance"],
+        "R03.cash-balance-reread": ["visible text {} · em aberto"],
+        "R03.report-refreshed-from-server": ["visible text {}"],
+        "R03.empty-before-history": ["visible id fiado-empty-debt"],
+        "R03.read-failure-not-empty": ["visible id fiado-error"],
+        "R03.failure-is-not-empty-state": ["absent text Nenhum cliente com dívida em aberto."],
+        "R03.retry-recovers": ["visible id fiado-empty-debt"]
+      }
+    },
+    "R04": {
+      "assertions": [
+        "R04.cheque-c-deposited",
+        "R04.summary",
+        "R04.total-from-server",
+        "R04.plan-group",
+        "R04.standalone-group",
+        "R04.cutoff-applied",
+        "R04.cutoff-excludes-later-cheque",
+        "R04.basis-occurred",
+        "R04.upcoming-opened",
+        "R04.upcoming-installment",
+        "R04.deposit-receipt",
+        "R04.cheque-from-receipt",
+        "R04.client-kept-from-cheque",
+        "R04.returned",
+        "R04.api-returned",
+        "R04.api-receipt-returned-not-credited",
+        "R04.api-single-liability",
+        "R04.returned-cheque-in-aging",
+        "R04.represented",
+        "R04.return-to-report-row",
+        "R04.converted",
+        "R04.converted-leaves-aging",
+        "R04.api-converted",
+        "R04.api-aging-back-to-before",
+        "R04.api-one-fiado-debt"
+      ],
+      "api": {
+        "R04.cheque-c-deposited": [
+          "GET /report/cheques/open-aging",
+          "GET /receivable/{id}",
+          "GET /client/{id}/fiado-statement"
+        ],
+        "R04.api-returned": [
+          "GET /receivable/{id}",
+          "GET /bank-receipt/{id}",
+          "GET /report/cheques/open-aging"
+        ],
+        "R04.api-receipt-returned-not-credited": [
+          "GET /receivable/{id}",
+          "GET /bank-receipt/{id}",
+          "GET /report/cheques/open-aging"
+        ],
+        "R04.api-single-liability": [
+          "GET /receivable/{id}",
+          "GET /bank-receipt/{id}",
+          "GET /report/cheques/open-aging"
+        ],
+        "R04.api-converted": [
+          "GET /receivable/{id}",
+          "GET /report/cheques/open-aging",
+          "GET /client/{id}/fiado-statement"
+        ],
+        "R04.api-aging-back-to-before": [
+          "GET /receivable/{id}",
+          "GET /report/cheques/open-aging",
+          "GET /client/{id}/fiado-statement"
+        ],
+        "R04.api-one-fiado-debt": [
+          "GET /receivable/{id}",
+          "GET /report/cheques/open-aging",
+          "GET /client/{id}/fiado-statement"
+        ]
+      },
+      "fields": {
+        "R04.cheque-c-deposited": [
+          "before.outstanding",
+          "before.chequeValue",
+          "before.client",
+          "before.fiado",
+          "before.state"
+        ],
+        "R04.api-returned": ["returned", "receiptReturned", "agingAfterReturn"],
+        "R04.api-receipt-returned-not-credited": [
+          "returned",
+          "receiptReturned",
+          "agingAfterReturn"
+        ],
+        "R04.api-single-liability": ["returned", "receiptReturned", "agingAfterReturn"],
+        "R04.api-converted": ["converted", "agingAfter", "fiadoAfter"],
+        "R04.api-aging-back-to-before": ["converted", "agingAfter", "fiadoAfter"],
+        "R04.api-one-fiado-debt": ["converted", "agingAfter", "fiadoAfter"]
+      },
+      "checks": {
+        "R04.summary": ["visible id cheques-summary"],
+        "R04.total-from-server": ["visible text {}"],
+        "R04.plan-group": ["visible id cheques-group-{}"],
+        "R04.standalone-group": ["visible id cheques-group-{}"],
+        "R04.cutoff-applied": ["visible text Posição em 31/08/2026"],
+        "R04.cutoff-excludes-later-cheque": ["absent id cheques-group-{}"],
+        "R04.basis-occurred": ["visible text Por data do evento"],
+        "R04.upcoming-opened": ["visible id upcoming-summary"],
+        "R04.upcoming-installment": ["visible id upcoming-row-{}"],
+        "R04.deposit-receipt": ["visible id receipt-facts"],
+        "R04.cheque-from-receipt": ["visible id cheque-card"],
+        "R04.client-kept-from-cheque": ["visible text O cliente já foi identificado neste cheque."],
+        "R04.returned": ["visible text Devolvido"],
+        "R04.returned-cheque-in-aging": ["visible id cheques-group-{}"],
+        "R04.represented": ["visible text Reapresentado"],
+        "R04.return-to-report-row": ["visible id cheques-group-{}"],
+        "R04.converted": ["visible text Convertido em fiado"],
+        "R04.converted-leaves-aging": ["absent id cheques-group-{}"]
+      }
+    },
+    "R05": {
+      "assertions": [
+        "R05.submitted-before",
+        "R05.variance-report",
+        "R05.variance-row",
+        "R05.official-session-opened",
+        "R05.recorder-shown",
+        "R05.submitter-shown",
+        "R05.custodian-shown",
+        "R05.official-vs-calculated",
+        "G01.rejected",
+        "R05.return-to-variance-row",
+        "G01.api-rejected",
+        "G01.member-correction-opened",
+        "G01.rejection-reason-shown",
+        "G01.saved",
+        "G01.conferido",
+        "G01.resubmitted",
+        "G01.api-resubmitted",
+        "G01.api-two-attempts",
+        "G01.resubmitted-review",
+        "G01.no-stale-rejection-label",
+        "G01.approved-receipt",
+        "R05.report-return-after-approval",
+        "G01.api-approved",
+        "R05.api-variance-official",
+        "R05.recorder-submitter-custodian-distinct-fields"
+      ],
+      "api": {
+        "R05.submitted-before": ["GET /session/{id}"],
+        "G01.api-rejected": ["GET /session/{id}"],
+        "G01.api-resubmitted": ["GET /session/{id}", "GET /session/{id}/history"],
+        "G01.api-two-attempts": ["GET /session/{id}", "GET /session/{id}/history"],
+        "G01.api-approved": ["GET /session/{id}", "GET /report/cash-variance"],
+        "R05.api-variance-official": ["GET /session/{id}", "GET /report/cash-variance"],
+        "R05.recorder-submitter-custodian-distinct-fields": [
+          "GET /session/{id}",
+          "GET /report/cash-variance"
+        ]
+      },
+      "fields": {
+        "R05.submitted-before": ["before", "foundBeforeRun"],
+        "G01.api-rejected": ["status", "reason"],
+        "G01.api-resubmitted": ["status", "lastAttempt"],
+        "G01.api-two-attempts": ["status", "lastAttempt"],
+        "G01.api-approved": ["status", "varianceRow"],
+        "R05.api-variance-official": ["status", "varianceRow"],
+        "R05.recorder-submitter-custodian-distinct-fields": ["status", "varianceRow"]
+      },
+      "checks": {
+        "R05.variance-report": ["visible id variance-summary"],
+        "R05.variance-row": ["visible id variance-row-{}"],
+        "R05.official-session-opened": ["visible id review-people"],
+        "R05.recorder-shown": ["visible id review-recorder"],
+        "R05.submitter-shown": ["visible id review-submitter"],
+        "R05.custodian-shown": ["visible id review-custodian"],
+        "R05.official-vs-calculated": ["visible id review-official-difference"],
+        "G01.rejected": ["visible text Fechamento reprovado"],
+        "R05.return-to-variance-row": ["visible id variance-row-{}"],
+        "G01.member-correction-opened": ["visible id close-context"],
+        "G01.rejection-reason-shown": ["visible text Conferir Raspadinha com a gerência"],
+        "G01.saved": ["visible text Salvo às"],
+        "G01.conferido": ["visible text Resultado da conferência"],
+        "G01.resubmitted": ["absent id close-submit-button"],
+        "G01.resubmitted-review": ["visible id review-approve"],
+        "G01.no-stale-rejection-label": ["absent text Motivo da reprovação"],
+        "G01.approved-receipt": ["visible text Fechamento aprovado no servidor."],
+        "R05.report-return-after-approval": ["visible id variance-row-{}"]
+      }
+    },
+    "R06": {
+      "assertions": [
+        "R06.october-blocked",
+        "R06.three-resolver-kinds",
+        "R06.next-month-ready",
+        "R06.month-opened",
+        "R06.blocker-row",
+        "R06.resolver-opened",
+        "R06.return-same-blocker",
+        "R06.correction-resolver-opened",
+        "R06.return-same-correction-blocker",
+        "R06.approval-resolver-opened",
+        "R06.blocker-resolved-in-resolver",
+        "R06.return-to-month",
+        "R06.unresolved-blockers-remain",
+        "R06.resolved-blocker-gone",
+        "R06.current-month-refused",
+        "R06.no-lock-for-current",
+        "R06.future-month-shown",
+        "R06.no-lock-for-future",
+        "R06.ready-month",
+        "R06.fresh-read-evidence",
+        "R06.locked-receipt",
+        "R06.lock-boundary-shown",
+        "R06.api-lock-date",
+        "R06.api-resolved-close-approved",
+        "R06.api-resolved-blocker-gone",
+        "R06.api-locked-write-refused",
+        "R06.locked-session-readable",
+        "R06.no-reopen-in-locked-month",
+        "R06.locked-month-read-only"
+      ],
+      "api": {
+        "R06.october-blocked": [
+          "GET /report/monthly-reconciliation/{year}/{month}",
+          "GET /setting"
+        ],
+        "R06.three-resolver-kinds": [
+          "GET /report/monthly-reconciliation/{year}/{month}",
+          "GET /setting"
+        ],
+        "R06.next-month-ready": [
+          "GET /report/monthly-reconciliation/{year}/{month}",
+          "GET /setting"
+        ],
+        "R06.api-lock-date": [
+          "GET /setting",
+          "GET /report/monthly-reconciliation/{year}/{month}",
+          "GET /session/{id}",
+          "POST /session/{id}/reopen 4xx"
+        ],
+        "R06.api-resolved-close-approved": [
+          "GET /setting",
+          "GET /report/monthly-reconciliation/{year}/{month}",
+          "GET /session/{id}",
+          "POST /session/{id}/reopen 4xx"
+        ],
+        "R06.api-resolved-blocker-gone": [
+          "GET /setting",
+          "GET /report/monthly-reconciliation/{year}/{month}",
+          "GET /session/{id}",
+          "POST /session/{id}/reopen 4xx"
+        ],
+        "R06.api-locked-write-refused": [
+          "GET /setting",
+          "GET /report/monthly-reconciliation/{year}/{month}",
+          "GET /session/{id}",
+          "POST /session/{id}/reopen 4xx"
+        ]
+      },
+      "fields": {
+        "R06.october-blocked": ["submittedClose", "lockDate"],
+        "R06.three-resolver-kinds": ["submittedClose", "lockDate"],
+        "R06.next-month-ready": ["submittedClose", "lockDate"],
+        "R06.api-lock-date": ["lockDate", "reopenStatus", "approvedStatus", "octBlockers"],
+        "R06.api-resolved-close-approved": [
+          "lockDate",
+          "reopenStatus",
+          "approvedStatus",
+          "octBlockers"
+        ],
+        "R06.api-resolved-blocker-gone": [
+          "lockDate",
+          "reopenStatus",
+          "approvedStatus",
+          "octBlockers"
+        ],
+        "R06.api-locked-write-refused": [
+          "lockDate",
+          "reopenStatus",
+          "approvedStatus",
+          "octBlockers"
+        ]
+      },
+      "checks": {
+        "R06.month-opened": ["visible id month-close-state"],
+        "R06.blocker-row": ["visible id month-close-blocker-{}"],
+        "R06.resolver-opened": ["visible id close-context"],
+        "R06.return-same-blocker": ["visible id month-close-blocker-{}"],
+        "R06.correction-resolver-opened": ["visible id close-context"],
+        "R06.return-same-correction-blocker": ["visible id month-close-blocker-{}"],
+        "R06.approval-resolver-opened": ["visible id review-approve"],
+        "R06.blocker-resolved-in-resolver": ["visible text Fechamento aprovado no servidor."],
+        "R06.return-to-month": ["visible id month-close-state"],
+        "R06.unresolved-blockers-remain": ["visible id month-close-blocker-{}"],
+        "R06.resolved-blocker-gone": ["absent id month-close-blocker-{}"],
+        "R06.current-month-refused": ["visible text O mês atual não pode ser bloqueado."],
+        "R06.no-lock-for-current": ["absent id month-close-lock"],
+        "R06.future-month-shown": ["visible text Mês futuro"],
+        "R06.no-lock-for-future": ["absent id month-close-lock"],
+        "R06.ready-month": ["visible text Pronto para bloquear."],
+        "R06.fresh-read-evidence": ["visible id month-lock-evidence"],
+        "R06.locked-receipt": ["visible id month-close-receipt"],
+        "R06.lock-boundary-shown": ["visible text Dados bloqueados até {}"],
+        "R06.locked-session-readable": ["visible id review-people"],
+        "R06.no-reopen-in-locked-month": ["absent id review-reopen"],
+        "R06.locked-month-read-only": ["visible text Este mês já está bloqueado."]
+      }
+    },
+    "R07": {
+      "assertions": [
+        "R07.month-ready",
+        "R07.ready-displayed",
+        "R07.dialog-with-evidence",
+        "R07.concurrent-change-refused",
+        "R07.api-not-locked-after-refusal",
+        "R07.unknown-outcome",
+        "R07.reread-shows-persisted-lock",
+        "R07.one-lock-command",
+        "R07.api-persisted-lock"
+      ],
+      "api": {
+        "R07.month-ready": ["GET /report/monthly-reconciliation/{year}/{month}", "GET /setting"],
+        "R07.api-not-locked-after-refusal": ["GET /setting"],
+        "R07.one-lock-command": ["proxy GET /requests", "GET /setting"],
+        "R07.api-persisted-lock": ["proxy GET /requests", "GET /setting"]
+      },
+      "fields": {
+        "R07.month-ready": ["reportMonth", "lockDate"],
+        "R07.api-not-locked-after-refusal": ["lockDate"],
+        "R07.one-lock-command": ["lockPaths", "lockDate"],
+        "R07.api-persisted-lock": ["lockPaths", "lockDate"]
+      },
+      "checks": {
+        "R07.ready-displayed": ["visible text Pronto para bloquear."],
+        "R07.dialog-with-evidence": ["visible id month-lock-evidence"],
+        "R07.concurrent-change-refused": ["visible id month-close-refused"],
+        "R07.unknown-outcome": ["visible id month-close-unknown"],
+        "R07.reread-shows-persisted-lock": ["visible text Este mês já está bloqueado."]
+      }
+    },
+    "R08": {
+      "assertions": [
+        "R08.queue-is-home",
+        "R08.upcoming-from-dashboard",
+        "R08.upcoming-window",
+        "R08.back-to-dashboard",
+        "R08.financial-from-dashboard",
+        "R08.back-to-dashboard-2",
+        "R08.dashboard-returns-to-queue",
+        "R08.atomic-read-failure",
+        "R08.no-partial-sections",
+        "R08.retry-recovers",
+        "R08.api-failed-read-then-retry",
+        "R08.api-overview-served"
+      ],
+      "api": {
+        "R08.api-failed-read-then-retry": [
+          "proxy GET /requests: GET /report/management-overview 5xx > 200",
+          "GET /report/management-overview"
+        ],
+        "R08.api-overview-served": [
+          "proxy GET /requests: GET /report/management-overview 5xx > 200",
+          "GET /report/management-overview"
+        ]
+      },
+      "fields": {
+        "R08.api-failed-read-then-retry": [
+          "reads[].method",
+          "reads[].path",
+          "reads[].status",
+          "reads[].fault",
+          "reads[].at",
+          "asOfDate"
+        ],
+        "R08.api-overview-served": [
+          "reads[].method",
+          "reads[].path",
+          "reads[].status",
+          "reads[].fault",
+          "reads[].at",
+          "asOfDate"
+        ]
+      },
+      "checks": {
+        "R08.queue-is-home": ["visible id queue-day-stepper"],
+        "R08.upcoming-from-dashboard": ["visible id upcoming-summary"],
+        "R08.upcoming-window": ["visible text Vencimentos de"],
+        "R08.back-to-dashboard": ["visible id dashboard-upcoming-scope"],
+        "R08.financial-from-dashboard": ["visible id month-financial-summary"],
+        "R08.back-to-dashboard-2": ["visible id dashboard-financial-scope"],
+        "R08.dashboard-returns-to-queue": ["visible id queue-day-stepper"],
+        "R08.atomic-read-failure": ["visible id dashboard-error"],
+        "R08.no-partial-sections": ["absent text Pendências de hoje"],
+        "R08.retry-recovers": ["visible id dashboard-queue-scope"]
+      }
+    },
+    "R09": {
+      "assertions": [
+        "R09.api-late-posting-in-open-month",
+        "R09.api-locked-month-not-rewritten",
+        "R09.api-unknown-fee-flagged",
+        "R09.api-classification-pending-august",
+        "R09.api-bank-position-incomplete",
+        "R09.summary",
+        "R09.known-own-result-from-server",
+        "R09.unknown-fee-notice",
+        "R09.bank-position-notice",
+        "R09.late-posting-row",
+        "R09.late-posting-flagged",
+        "R09.original-date-shown",
+        "R09.provenance-in-details",
+        "R09.class-filter",
+        "R09.cutoff-result-from-server",
+        "R09.classification-pending-notice",
+        "R09.api-match-confirmed",
+        "R09.api-single-entry-after-match",
+        "R09.api-result-unchanged-by-match",
+        "R09.row-still-single-after-match",
+        "R09.own-result-unchanged-after-match"
+      ],
+      "api": {
+        "R09.api-late-posting-in-open-month": ["GET /setting", "GET /report/financial-result"],
+        "R09.api-locked-month-not-rewritten": ["GET /setting", "GET /report/financial-result"],
+        "R09.api-unknown-fee-flagged": ["GET /setting", "GET /report/financial-result"],
+        "R09.api-classification-pending-august": ["GET /setting", "GET /report/financial-result"],
+        "R09.api-bank-position-incomplete": ["GET /setting", "GET /report/financial-result"],
+        "R09.api-match-confirmed": [
+          "POST /bank-statement/confirm",
+          "GET /report/financial-result",
+          "GET /bank-receipt/{id}"
+        ],
+        "R09.api-single-entry-after-match": [
+          "POST /bank-statement/confirm",
+          "GET /report/financial-result",
+          "GET /bank-receipt/{id}"
+        ],
+        "R09.api-result-unchanged-by-match": [
+          "POST /bank-statement/confirm",
+          "GET /report/financial-result",
+          "GET /bank-receipt/{id}"
+        ]
+      },
+      "fields": {
+        "R09.api-late-posting-in-open-month": ["own", "cutoffOwn", "lockDate"],
+        "R09.api-locked-month-not-rewritten": ["own", "cutoffOwn", "lockDate"],
+        "R09.api-unknown-fee-flagged": ["own", "cutoffOwn", "lockDate"],
+        "R09.api-classification-pending-august": ["own", "cutoffOwn", "lockDate"],
+        "R09.api-bank-position-incomplete": ["own", "cutoffOwn", "lockDate"],
+        "R09.api-match-confirmed": ["matched", "ownAfter", "receiptStatus"],
+        "R09.api-single-entry-after-match": ["matched", "ownAfter", "receiptStatus"],
+        "R09.api-result-unchanged-by-match": ["matched", "ownAfter", "receiptStatus"]
+      },
+      "checks": {
+        "R09.summary": ["visible id result-summary"],
+        "R09.known-own-result-from-server": ["visible text {}"],
+        "R09.unknown-fee-notice": ["visible id result-fee-unknown"],
+        "R09.bank-position-notice": ["visible id result-bank-position"],
+        "R09.late-posting-row": ["visible id result-row-{}"],
+        "R09.late-posting-flagged": ["visible text Lançamento em mês diferente da origem."],
+        "R09.original-date-shown": ["visible text 20/06/2026"],
+        "R09.provenance-in-details": ["visible text Como foi classificado"],
+        "R09.class-filter": ["visible text Despesas"],
+        "R09.cutoff-result-from-server": ["visible text {}"],
+        "R09.classification-pending-notice": ["visible id result-classification-pending"],
+        "R09.row-still-single-after-match": ["visible id result-row-{}"],
+        "R09.own-result-unchanged-after-match": ["visible text {}"]
+      }
+    },
+    "R10": {
+      "assertions": [
+        "G04.api-source-locked",
+        "R10.report",
+        "R10.threshold-config",
+        "R10.no-payroll-deduction",
+        "R10.unattributed-separate",
+        "R10.discrepancy-source-row",
+        "G04.discrepancy-opened",
+        "G04.failed-read-blocks-attribution",
+        "G04.no-submit-without-read",
+        "G04.fresh-responsibility",
+        "G04.locked-source-shown",
+        "G04.adjustment-receipt",
+        "G04.adjustment-history-open-posting",
+        "R10.return-to-report-row",
+        "R10.late-adjustment-in-open-month",
+        "R10.adjustment-keeps-locked-origin",
+        "G04.api-adjustment-appended",
+        "R10.api-person-effect-posted-open",
+        "R10.api-locked-month-unchanged",
+        "R10.api-no-finance-effect",
+        "R10.api-no-payroll-deduction"
+      ],
+      "api": {
+        "G04.api-source-locked": [
+          "GET /setting",
+          "GET /session/opening-discrepancy/{id}/responsibility"
+        ],
+        "G04.api-adjustment-appended": [
+          "GET /session/opening-discrepancy/{id}/responsibility",
+          "GET /report/personal-differences",
+          "GET /report/financial-result"
+        ],
+        "R10.api-person-effect-posted-open": [
+          "GET /session/opening-discrepancy/{id}/responsibility",
+          "GET /report/personal-differences",
+          "GET /report/financial-result"
+        ],
+        "R10.api-locked-month-unchanged": [
+          "GET /session/opening-discrepancy/{id}/responsibility",
+          "GET /report/personal-differences",
+          "GET /report/financial-result"
+        ],
+        "R10.api-no-finance-effect": [
+          "GET /session/opening-discrepancy/{id}/responsibility",
+          "GET /report/personal-differences",
+          "GET /report/financial-result"
+        ],
+        "R10.api-no-payroll-deduction": [
+          "GET /session/opening-discrepancy/{id}/responsibility",
+          "GET /report/personal-differences",
+          "GET /report/financial-result"
+        ]
+      },
+      "fields": {
+        "G04.api-source-locked": ["threshold", "discrepancyVersion"],
+        "G04.api-adjustment-appended": [
+          "latestAdjustment",
+          "own",
+          "effects[].kind",
+          "effects[].operatorId",
+          "effects[].postedOn",
+          "effects[].amount"
+        ],
+        "R10.api-person-effect-posted-open": [
+          "latestAdjustment",
+          "own",
+          "effects[].kind",
+          "effects[].operatorId",
+          "effects[].postedOn",
+          "effects[].amount"
+        ],
+        "R10.api-locked-month-unchanged": [
+          "latestAdjustment",
+          "own",
+          "effects[].kind",
+          "effects[].operatorId",
+          "effects[].postedOn",
+          "effects[].amount"
+        ],
+        "R10.api-no-finance-effect": [
+          "latestAdjustment",
+          "own",
+          "effects[].kind",
+          "effects[].operatorId",
+          "effects[].postedOn",
+          "effects[].amount"
+        ],
+        "R10.api-no-payroll-deduction": [
+          "latestAdjustment",
+          "own",
+          "effects[].kind",
+          "effects[].operatorId",
+          "effects[].postedOn",
+          "effects[].amount"
+        ]
+      },
+      "checks": {
+        "R10.report": ["visible id personal-threshold"],
+        "R10.threshold-config": ["visible text Limite de faltas atual: {}."],
+        "R10.no-payroll-deduction": [
+          "visible text Informativo. Não há desconto automático em folha."
+        ],
+        "R10.unattributed-separate": ["visible text Sem atribuição pessoal: {} {}."],
+        "R10.discrepancy-source-row": ["visible id personal-source-OpeningDiscrepancy-{}"],
+        "G04.discrepancy-opened": ["visible id discrepancy-panel"],
+        "G04.failed-read-blocks-attribution": [
+          "visible text Não foi possível ler a responsabilidade."
+        ],
+        "G04.no-submit-without-read": ["absent id discrepancy-submit"],
+        "G04.fresh-responsibility": ["visible id discrepancy-source-date"],
+        "G04.locked-source-shown": ["visible text (período bloqueado)"],
+        "G04.adjustment-receipt": [
+          "visible text Ajuste de responsabilidade registrado no servidor."
+        ],
+        "G04.adjustment-history-open-posting": ["visible text lançado em {}"],
+        "R10.return-to-report-row": ["visible id personal-source-OpeningDiscrepancy-{}"],
+        "R10.late-adjustment-in-open-month": ["visible text Ajuste de responsabilidade"],
+        "R10.adjustment-keeps-locked-origin": ["visible text Origem em 12/06/2026"]
+      }
+    },
+    "R11": {
+      "assertions": [
+        "R11.collections-pending-before",
+        "R11.binding-identity",
+        "R11.binding-values",
+        "R11.import-creates-nothing",
+        "R11.file-selected-natively",
+        "R11.file-name-shown",
+        "R11.imported",
+        "R11.lines-from-server",
+        "R11.no-fitid-blocked",
+        "R11.proposals-received",
+        "R11.explicit-alternative-selected",
+        "R11.match-confirmed",
+        "R11.duplicate-import-same-statement",
+        "R11.malformed-refused",
+        "R11.api-exactly-one-alternative-confirmed",
+        "R11.api-no-new-bank-money",
+        "R11.api-import-is-duplicate",
+        "R11.api-line-matched"
+      ],
+      "api": {
+        "R11.collections-pending-before": ["GET /report/daily-ledger", "GET /bank-receipt/{id}"],
+        "R11.api-exactly-one-alternative-confirmed": [
+          "GET /bank-receipt/{id}",
+          "GET /report/daily-ledger",
+          "POST /bank-statement/import"
+        ],
+        "R11.api-no-new-bank-money": [
+          "GET /bank-receipt/{id}",
+          "GET /report/daily-ledger",
+          "POST /bank-statement/import"
+        ],
+        "R11.api-import-is-duplicate": [
+          "GET /bank-receipt/{id}",
+          "GET /report/daily-ledger",
+          "POST /bank-statement/import"
+        ],
+        "R11.api-line-matched": [
+          "GET /bank-receipt/{id}",
+          "GET /report/daily-ledger",
+          "POST /bank-statement/import"
+        ]
+      },
+      "fields": {
+        "R11.collections-pending-before": ["ledger", "statuses"],
+        "R11.api-exactly-one-alternative-confirmed": ["statuses", "ledgerAfter", "importId"],
+        "R11.api-no-new-bank-money": ["statuses", "ledgerAfter", "importId"],
+        "R11.api-import-is-duplicate": ["statuses", "ledgerAfter", "importId"],
+        "R11.api-line-matched": ["statuses", "ledgerAfter", "importId"]
+      },
+      "checks": {
+        "R11.binding-identity": ["visible id statement-binding"],
+        "R11.binding-values": ["visible text Conta (ACCTID): {}"],
+        "R11.import-creates-nothing": ["visible text Importar o extrato não cria movimentações."],
+        "R11.file-selected-natively": ["visible id statement-picked"],
+        "R11.file-name-shown": ["visible text {}"],
+        "R11.imported": ["visible id statement-title"],
+        "R11.lines-from-server": ["visible text Extrato importado · 5 lançamentos"],
+        "R11.no-fitid-blocked": ["visible text Identidade bancária ambígua"],
+        "R11.proposals-received": ["visible text Com propostas do servidor"],
+        "R11.explicit-alternative-selected": ["visible id statement-review"],
+        "R11.match-confirmed": ["visible id statement-matched"],
+        "R11.duplicate-import-same-statement": ["visible id statement-duplicate"],
+        "R11.malformed-refused": ["visible id statement-import-command-error"]
+      }
+    },
+    "R12": {
+      "assertions": [
+        "R12.both-pending-before",
+        "R12.import-reopened",
+        "R12.two-pairs-selected",
+        "R12.proposed-receipt-opened",
+        "R12.selection-kept-on-return",
+        "R12.selected-pair-readable-on-return",
+        "R12.one-stale-refuses-all",
+        "R12.stale-selection-readable",
+        "R12.api-cheque-pair-not-confirmed",
+        "R12.api-card-evidence-revised",
+        "R12.stale-cleared-by-fresh-proposals",
+        "R12.fresh-proposals",
+        "R12.no-silent-replacement",
+        "R12.fresh-match-confirmed",
+        "R12.api-cheque-confirmed-after-fresh",
+        "R12.api-card-left-pending",
+        "R12.api-no-new-bank-money"
+      ],
+      "api": {
+        "R12.both-pending-before": ["GET /bank-receipt/{id}"],
+        "R12.api-cheque-pair-not-confirmed": ["GET /bank-receipt/{id}"],
+        "R12.api-card-evidence-revised": ["GET /bank-receipt/{id}"],
+        "R12.api-cheque-confirmed-after-fresh": [
+          "GET /bank-receipt/{id}",
+          "GET /report/daily-ledger"
+        ],
+        "R12.api-card-left-pending": ["GET /bank-receipt/{id}", "GET /report/daily-ledger"],
+        "R12.api-no-new-bank-money": ["GET /bank-receipt/{id}", "GET /report/daily-ledger"]
+      },
+      "fields": {
+        "R12.both-pending-before": ["card"],
+        "R12.api-cheque-pair-not-confirmed": [
+          "cardAfter.version",
+          "cardAfter.evidence",
+          "cardAfter.expected"
+        ],
+        "R12.api-card-evidence-revised": [
+          "cardAfter.version",
+          "cardAfter.evidence",
+          "cardAfter.expected"
+        ],
+        "R12.api-cheque-confirmed-after-fresh": ["card", "cheque", "ledger"],
+        "R12.api-card-left-pending": ["card", "cheque", "ledger"],
+        "R12.api-no-new-bank-money": ["card", "cheque", "ledger"]
+      },
+      "checks": {
+        "R12.import-reopened": ["visible id statement-title"],
+        "R12.two-pairs-selected": ["visible id statement-review"],
+        "R12.proposed-receipt-opened": ["visible id receipt-facts"],
+        "R12.selection-kept-on-return": ["visible id statement-review"],
+        "R12.selected-pair-readable-on-return": ["visible text ({}"],
+        "R12.one-stale-refuses-all": ["visible id statement-stale"],
+        "R12.stale-selection-readable": ["visible text ({}"],
+        "R12.stale-cleared-by-fresh-proposals": ["absent id statement-stale"],
+        "R12.fresh-proposals": ["visible text Com propostas do servidor"],
+        "R12.no-silent-replacement": ["absent text esperado {}"],
+        "R12.fresh-match-confirmed": ["visible id statement-matched"]
+      }
+    },
+    "R13": {
+      "assertions": [
+        "R13.claim-open",
+        "R13.configured-provider-identity",
+        "R13.claim-listed",
+        "R13.claim-versions-read",
+        "R13.partial-amount-in-review",
+        "R13.claim-source-opened",
+        "R13.batch-kept-on-return",
+        "R13.batch-restored-on-versions-read",
+        "R13.fee-unknown-by-default",
+        "R13.partial-batch-registered",
+        "R13.unknown-fee-never-zero",
+        "R13.receipt-blocked-by-unknown-fee",
+        "R13.explicit-zero-evidence",
+        "R13.fee-history-version-1",
+        "R13.known-fee-receipt",
+        "R13.known-fee-history",
+        "R13.api-gross-partial",
+        "R13.api-zero-fee-recorded",
+        "R13.api-matched-after-evidence",
+        "R13.api-claim-partially-open",
+        "R13.movement-form",
+        "R13.recolhimento-registered",
+        "R13.observed-movement-registered",
+        "R13.api-bank-legs",
+        "R13.api-safe-outflow"
+      ],
+      "api": {
+        "R13.claim-open": ["GET /receivable/{id}"],
+        "R13.api-gross-partial": [
+          "GET /receivable/{id}",
+          "GET /bank-receipt/{id}",
+          "POST /bank-statement/confirm"
+        ],
+        "R13.api-zero-fee-recorded": [
+          "GET /receivable/{id}",
+          "GET /bank-receipt/{id}",
+          "POST /bank-statement/confirm"
+        ],
+        "R13.api-matched-after-evidence": [
+          "GET /receivable/{id}",
+          "GET /bank-receipt/{id}",
+          "POST /bank-statement/confirm"
+        ],
+        "R13.api-claim-partially-open": [
+          "GET /receivable/{id}",
+          "GET /bank-receipt/{id}",
+          "POST /bank-statement/confirm"
+        ],
+        "R13.api-bank-legs": ["GET /report/daily-ledger"],
+        "R13.api-safe-outflow": ["GET /report/daily-ledger"]
+      },
+      "fields": {
+        "R13.claim-open": ["outstanding"],
+        "R13.api-gross-partial": ["receipt", "evidenceVersion", "outstandingAfter", "matchIds"],
+        "R13.api-zero-fee-recorded": ["receipt", "evidenceVersion", "outstandingAfter", "matchIds"],
+        "R13.api-matched-after-evidence": [
+          "receipt",
+          "evidenceVersion",
+          "outstandingAfter",
+          "matchIds"
+        ],
+        "R13.api-claim-partially-open": [
+          "receipt",
+          "evidenceVersion",
+          "outstandingAfter",
+          "matchIds"
+        ],
+        "R13.api-bank-legs": ["bank", "safe"],
+        "R13.api-safe-outflow": ["bank", "safe"]
+      },
+      "checks": {
+        "R13.configured-provider-identity": ["visible id settlement-provider-{}"],
+        "R13.claim-listed": ["visible id settlement-claim-{}"],
+        "R13.claim-versions-read": ["visible id settlement-gross-{}"],
+        "R13.partial-amount-in-review": ["visible text neste lote {} de {} em aberto"],
+        "R13.claim-source-opened": ["visible id detail-summary"],
+        "R13.batch-kept-on-return": ["visible id settlement-kept"],
+        "R13.batch-restored-on-versions-read": ["visible id settlement-gross-{}"],
+        "R13.fee-unknown-by-default": ["visible id settlement-fee-unknown-note"],
+        "R13.partial-batch-registered": ["visible id settlement-result"],
+        "R13.unknown-fee-never-zero": ["visible text Taxa confirmada: taxa não informada"],
+        "R13.receipt-blocked-by-unknown-fee": ["visible id receipt-fee-unknown"],
+        "R13.explicit-zero-evidence": ["visible id receipt-evidence-saved"],
+        "R13.fee-history-version-1": ["visible text Histórico de evidência de taxa (1)"],
+        "R13.known-fee-receipt": ["visible id receipt-facts"],
+        "R13.known-fee-history": ["visible text Histórico de evidência de taxa"],
+        "R13.movement-form": ["visible id movement-form"],
+        "R13.recolhimento-registered": ["visible id movement-result"],
+        "R13.observed-movement-registered": ["visible id movement-result"]
+      }
+    },
+    "R14": {
+      "assertions": [
+        "R14.complete-unrecorded-before",
+        "R14.print-dialog-with-the-document",
+        "R14.print-outcome-said",
+        "R14.share-sheet-with-the-pdf",
+        "R14.share-outcome-said",
+        "R14.api-document-from-the-server",
+        "R14.statement-opened",
+        "R14.complete-commission-proposal",
+        "R14.rule-anchor",
+        "R14.pay-item-recorded",
+        "R14.allocation-listed",
+        "R14.allocation-revised",
+        "R14.return-to-statement",
+        "R14.commission-recorded",
+        "R14.recorded-source-month-amount",
+        "R14.api-commission-recorded-with-calculation",
+        "R14.api-pay-item-count",
+        "R14.api-allocation-revision-chained",
+        "R14.api-divergence-blocks-commission",
+        "R14.incomplete-commission-shown",
+        "R14.no-proposal-while-divergent",
+        "R14.no-revision-while-divergent",
+        "R14.resubmit-link-opens-session",
+        "R14.session-reopened",
+        "R14.correction-opened",
+        "R14.conferred-count-current",
+        "R14.manager-resubmitted",
+        "R14.resubmission-approved",
+        "R14.api-complete-after-publication",
+        "R14.api-published-month-unchanged",
+        "R14.api-no-reconciliation-left",
+        "R14.api-correction-posted-in-open-month",
+        "R14.api-never-payment",
+        "R14.published-month-kept",
+        "R14.no-reconciliation-in-published-month",
+        "R14.correction-in-posting-month"
+      ],
+      "api": {
+        "R14.complete-unrecorded-before": ["GET /report/employee-statement"],
+        "R14.api-document-from-the-server": ["proxy GET /requests"],
+        "R14.api-commission-recorded-with-calculation": [
+          "GET /report/employee-statement",
+          "GET /people/pay-item",
+          "GET /people/special-draw-allocation"
+        ],
+        "R14.api-pay-item-count": [
+          "GET /report/employee-statement",
+          "GET /people/pay-item",
+          "GET /people/special-draw-allocation"
+        ],
+        "R14.api-allocation-revision-chained": [
+          "GET /report/employee-statement",
+          "GET /people/pay-item",
+          "GET /people/special-draw-allocation"
+        ],
+        "R14.api-divergence-blocks-commission": [
+          "GET /report/employee-statement",
+          "GET /people/pay-item",
+          "GET /people/special-draw-allocation"
+        ],
+        "R14.api-complete-after-publication": ["GET /report/employee-statement"],
+        "R14.api-published-month-unchanged": ["GET /report/employee-statement"],
+        "R14.api-no-reconciliation-left": ["GET /report/employee-statement"],
+        "R14.api-correction-posted-in-open-month": ["GET /report/employee-statement"],
+        "R14.api-never-payment": ["GET /report/employee-statement"]
+      },
+      "fields": {
+        "R14.complete-unrecorded-before": ["proposal", "completeness"],
+        "R14.api-document-from-the-server": [
+          "documents[].path",
+          "documents[].query",
+          "documents[].status"
+        ],
+        "R14.api-commission-recorded-with-calculation": [
+          "recordedPayItem",
+          "payItemIds",
+          "allocationHead",
+          "missing"
+        ],
+        "R14.api-pay-item-count": ["recordedPayItem", "payItemIds", "allocationHead", "missing"],
+        "R14.api-allocation-revision-chained": [
+          "recordedPayItem",
+          "payItemIds",
+          "allocationHead",
+          "missing"
+        ],
+        "R14.api-divergence-blocks-commission": [
+          "recordedPayItem",
+          "payItemIds",
+          "allocationHead",
+          "missing"
+        ],
+        "R14.api-complete-after-publication": [
+          "october.proposal",
+          "october.recorded",
+          "openMonth.proposal",
+          "openMonth.correction"
+        ],
+        "R14.api-published-month-unchanged": [
+          "october.proposal",
+          "october.recorded",
+          "openMonth.proposal",
+          "openMonth.correction"
+        ],
+        "R14.api-no-reconciliation-left": [
+          "october.proposal",
+          "october.recorded",
+          "openMonth.proposal",
+          "openMonth.correction"
+        ],
+        "R14.api-correction-posted-in-open-month": [
+          "october.proposal",
+          "october.recorded",
+          "openMonth.proposal",
+          "openMonth.correction"
+        ],
+        "R14.api-never-payment": [
+          "october.proposal",
+          "october.recorded",
+          "openMonth.proposal",
+          "openMonth.correction"
+        ]
+      },
+      "checks": {
+        "R14.print-dialog-with-the-document": ["visible pattern .*Page 1 of [0-9]+.*"],
+        "R14.print-outcome-said": [
+          "visible pattern .*Diálogo de impressão (aberto com o demonstrativo do servidor|fechado sem imprimir)[.].*"
+        ],
+        "R14.share-sheet-with-the-pdf": ["visible pattern .*(PDF Document|[.]pdf).*"],
+        "R14.share-outcome-said": [
+          "visible text PDF do demonstrativo gerado a partir do servidor."
+        ],
+        "R14.statement-opened": ["visible id statement-commission"],
+        "R14.complete-commission-proposal": ["visible text Proposta: {}"],
+        "R14.rule-anchor": ["visible text Regra {} a 31/12/2026"],
+        "R14.pay-item-recorded": ["visible text Item registrado no servidor."],
+        "R14.allocation-listed": ["visible id draws-allocation-{}"],
+        "R14.allocation-revised": ["visible text Distribuição corrigida no servidor."],
+        "R14.return-to-statement": ["visible id statement-commission"],
+        "R14.recorded-source-month-amount": ["visible text Registrado no mês de origem: {}"],
+        "R14.incomplete-commission-shown": ["visible id statement-commission-missing"],
+        "R14.no-proposal-while-divergent": [
+          "visible text Proposta não calculada enquanto faltam dados."
+        ],
+        "R14.no-revision-while-divergent": ["absent id statement-commission-revise"],
+        "R14.resubmit-link-opens-session": ["visible id review-reopen"],
+        "R14.session-reopened": ["visible text Fechamento reaberto para correção no servidor."],
+        "R14.correction-opened": ["visible id close-context"],
+        "R14.conferred-count-current": ["visible text Resultado da conferência"],
+        "R14.manager-resubmitted": ["absent id close-submit-button"],
+        "R14.resubmission-approved": ["visible text Fechamento aprovado no servidor."],
+        "R14.published-month-kept": ["visible text Registrado no mês de origem: {}"],
+        "R14.no-reconciliation-in-published-month": ["absent id statement-commission-revise"],
+        "R14.correction-in-posting-month": ["visible text Proposta: {}"]
+      }
+    },
+    "R15": {
+      "assertions": [
+        "R15.hour-bank-opened",
+        "R15.attendance-shown-apart",
+        "R15.lifetime-vs-attendance-explained",
+        "R15.payment-preview-exact",
+        "R15.payment-recorded",
+        "R15.adjustment-preview-exact",
+        "R15.adjustment-recorded",
+        "R15.api-payment-negative",
+        "R15.api-adjustment-recorded",
+        "R15.api-closing-moves-by-entries",
+        "R15.api-attendance-untouched",
+        "R15.stale-version-refused",
+        "R15.locked-source-correction-recorded",
+        "R15.api-opening-correction-chained",
+        "R15.api-attendance-entries-unchanged"
+      ],
+      "api": {
+        "R15.api-payment-negative": ["GET /people/hour-bank-entry", "GET /report/hour-bank"],
+        "R15.api-adjustment-recorded": ["GET /people/hour-bank-entry", "GET /report/hour-bank"],
+        "R15.api-closing-moves-by-entries": [
+          "GET /people/hour-bank-entry",
+          "GET /report/hour-bank"
+        ],
+        "R15.api-attendance-untouched": ["GET /people/hour-bank-entry", "GET /report/hour-bank"],
+        "R15.api-opening-correction-chained": ["GET /people/hour-bank-entry", "GET /timeentry"],
+        "R15.api-attendance-entries-unchanged": ["GET /people/hour-bank-entry", "GET /timeentry"]
+      },
+      "fields": {
+        "R15.api-payment-negative": ["payment", "adjustment", "closing"],
+        "R15.api-adjustment-recorded": ["payment", "adjustment", "closing"],
+        "R15.api-closing-moves-by-entries": ["payment", "adjustment", "closing"],
+        "R15.api-attendance-untouched": ["payment", "adjustment", "closing"],
+        "R15.api-opening-correction-chained": ["correction", "timeEntries"],
+        "R15.api-attendance-entries-unchanged": ["correction", "timeEntries"]
+      },
+      "checks": {
+        "R15.hour-bank-opened": ["visible id hours-summary"],
+        "R15.attendance-shown-apart": ["visible text Frequência do período"],
+        "R15.lifetime-vs-attendance-explained": [
+          "visible text o saldo da frequência do período é outro número"
+        ],
+        "R15.payment-preview-exact": ["visible text Será registrado: −1h 30min"],
+        "R15.payment-recorded": ["visible text registrad"],
+        "R15.adjustment-preview-exact": ["visible text Será registrado: +0h 45min"],
+        "R15.adjustment-recorded": ["visible text registrad"],
+        "R15.stale-version-refused": ["visible id hours-form-command-error"],
+        "R15.locked-source-correction-recorded": ["visible text registrad"]
+      }
+    },
+    "R16": {
+      "assertions": [
+        "R16.report-open",
+        "R16.api-renewal-unanswered-while-typing",
+        "R16.typed-editor-survives-renewal",
+        "R16.typed-during-renewal-kept",
+        "R16.api-renewed-while-typed",
+        "R16.api-renewal-unanswered-while-typing-in-a-dialog",
+        "R16.typed-in-a-dialog-during-renewal-kept",
+        "R16.sheet-closed",
+        "R16.write-receipt",
+        "R16.failed-reread-shown-not-old-data",
+        "R16.api-one-entry-after-failed-reread",
+        "R16.reread-recovers",
+        "R16.lost-response-unknown",
+        "R16.buffer-retained-while-unknown",
+        "R16.api-written-before-retry",
+        "R16.failed-reread-shown",
+        "R16.unknown-stays-while-the-reread-fails",
+        "R16.reread-failed",
+        "R16.failed-reread-keeps-unknown",
+        "R16.buffer-kept-after-failed-reread",
+        "R16.recreated-screen-finds-unknown",
+        "R16.reconciled-by-identical-retry",
+        "R16.api-no-duplicate-after-retry",
+        "R16.only-explicit-retry-resent",
+        "R16.retry-same-key-and-body",
+        "R16.registered-text-not-offered",
+        "R16.typed-text-offered-after-restart",
+        "R16.kept-text-fills-nothing-by-itself",
+        "R16.kept-text-restored-for-review",
+        "R16.given-up-text-not-offered",
+        "R16.api-kept-text-never-sent",
+        "R16.api-read-in-flight-at-role-change",
+        "R16.fence-after-role-change",
+        "R16.held-report-not-shown",
+        "R16.api-held-read-cancelled-on-new-access",
+        "R16.role-restored"
+      ],
+      "api": {
+        "R16.api-renewal-unanswered-while-typing": ["proxy GET /requests"],
+        "R16.api-renewed-while-typed": ["proxy GET /requests"],
+        "R16.api-renewal-unanswered-while-typing-in-a-dialog": ["proxy GET /requests"],
+        "R16.api-one-entry-after-failed-reread": ["GET /people/hour-bank-entry"],
+        "R16.api-written-before-retry": ["GET /people/hour-bank-entry"],
+        "R16.reread-failed": ["proxy GET /requests"],
+        "R16.api-no-duplicate-after-retry": ["GET /people/hour-bank-entry", "proxy GET /requests"],
+        "R16.only-explicit-retry-resent": ["GET /people/hour-bank-entry", "proxy GET /requests"],
+        "R16.retry-same-key-and-body": ["GET /people/hour-bank-entry", "proxy GET /requests"],
+        "R16.api-kept-text-never-sent": ["GET /people/hour-bank-entry"],
+        "R16.api-read-in-flight-at-role-change": ["proxy GET /requests"],
+        "R16.api-held-read-cancelled-on-new-access": ["proxy GET /requests"],
+        "R16.role-restored": ["GET /branch/users"]
+      },
+      "fields": {
+        "R16.api-renewal-unanswered-while-typing": ["renewal[].at", "renewal[].releasedAt"],
+        "R16.api-renewed-while-typed": ["renewals[].path", "renewals[].status", "renewals[].at"],
+        "R16.api-renewal-unanswered-while-typing-in-a-dialog": [
+          "renewal[].at",
+          "renewal[].releasedAt"
+        ],
+        "R16.api-one-entry-after-failed-reread": ["entries"],
+        "R16.api-written-before-retry": ["lostIds"],
+        "R16.reread-failed": ["failedPaths"],
+        "R16.api-no-duplicate-after-retry": ["postPaths", "lostIds"],
+        "R16.only-explicit-retry-resent": ["postPaths", "lostIds"],
+        "R16.retry-same-key-and-body": ["postPaths", "lostIds"],
+        "R16.api-kept-text-never-sent": ["entries"],
+        "R16.api-read-in-flight-at-role-change": ["heldPaths"],
+        "R16.api-held-read-cancelled-on-new-access": [
+          "accessAnsweredAt",
+          "heldDroppedAt",
+          "heldReleasedAt"
+        ],
+        "R16.role-restored": ["role"]
+      },
+      "checks": {
+        "R16.report-open": ["visible id hours-summary"],
+        "R16.typed-editor-survives-renewal": ["visible text Ajuste digitado antes da renovação"],
+        "R16.typed-during-renewal-kept": ["visible text Conferência do banco (sintética)"],
+        "R16.typed-in-a-dialog-during-renewal-kept": ["visible text 27/10/2026"],
+        "R16.sheet-closed": ["absent id hours-cutoff"],
+        "R16.write-receipt": ["visible id hours-receipt"],
+        "R16.failed-reread-shown-not-old-data": ["visible id hours-error"],
+        "R16.reread-recovers": ["visible id hours-summary"],
+        "R16.lost-response-unknown": ["visible id hours-form-command-uncertain"],
+        "R16.buffer-retained-while-unknown": ["visible text Ajuste com resposta perdida"],
+        "R16.failed-reread-shown": ["visible id hours-error"],
+        "R16.unknown-stays-while-the-reread-fails": ["visible id hours-form-command-retry"],
+        "R16.failed-reread-keeps-unknown": ["visible id hours-form-command-uncertain"],
+        "R16.buffer-kept-after-failed-reread": ["visible text Ajuste com resposta perdida"],
+        "R16.recreated-screen-finds-unknown": ["visible id hours-pending-uncertain"],
+        "R16.reconciled-by-identical-retry": ["visible id hours-receipt"],
+        "R16.registered-text-not-offered": ["absent id hours-kept"],
+        "R16.typed-text-offered-after-restart": ["visible id hours-kept"],
+        "R16.kept-text-fills-nothing-by-itself": ["absent id hours-form"],
+        "R16.kept-text-restored-for-review": ["visible text Texto guardado no aparelho"],
+        "R16.given-up-text-not-offered": ["absent id hours-kept"],
+        "R16.fence-after-role-change": [
+          "visible pattern .*(Entendi a mudança de acesso|Seu acesso nesta filial mudou|Seu perfil não tem acesso).*"
+        ],
+        "R16.held-report-not-shown": ["absent id hours-summary"]
+      }
+    },
+    "R17": {
+      "assertions": [
+        "R17.cold-deep-link",
+        "R17.deep-link-filter-retained",
+        "R17.unresolved-id-honest",
+        "R17.import-id-malformed-refused",
+        "R17.import-id-unknown-honest",
+        "R17.import-reopened-by-id",
+        "R17.api-unresolved-id-absent",
+        "R17.api-unknown-import-absent",
+        "R17.api-import-readable"
+      ],
+      "api": {
+        "R17.api-unresolved-id-absent": [
+          "GET /bank-receipt/{id} 404",
+          "GET /bank-statement/{id} 404",
+          "GET /bank-statement/{id}"
+        ],
+        "R17.api-unknown-import-absent": [
+          "GET /bank-receipt/{id} 404",
+          "GET /bank-statement/{id} 404",
+          "GET /bank-statement/{id}"
+        ],
+        "R17.api-import-readable": [
+          "GET /bank-receipt/{id} 404",
+          "GET /bank-statement/{id} 404",
+          "GET /bank-statement/{id}"
+        ]
+      },
+      "fields": {
+        "R17.api-unresolved-id-absent": ["unresolvedStatus", "unknownImportStatus", "importId"],
+        "R17.api-unknown-import-absent": ["unresolvedStatus", "unknownImportStatus", "importId"],
+        "R17.api-import-readable": ["unresolvedStatus", "unknownImportStatus", "importId"]
+      },
+      "checks": {
+        "R17.cold-deep-link": ["visible id cheques-scope"],
+        "R17.deep-link-filter-retained": ["visible text Por data do evento"],
+        "R17.unresolved-id-honest": ["visible id receipt-error"],
+        "R17.import-id-malformed-refused": ["visible text Este não é um identificador válido."],
+        "R17.import-id-unknown-honest": ["visible id statement-read-error"],
+        "R17.import-reopened-by-id": ["visible id statement-title"]
+      }
+    },
+    "R18": {
+      "assertions": [
+        "R18.ready-month-for-dialog",
+        "R18.api-statement-to-compare",
+        "R18.compact-width",
+        "R18.long-report",
+        "R18.ofx-comparison",
+        "R18.employee-screen",
+        "R18.editor-with-keyboard-open",
+        "R18.month-ready",
+        "R18.lock-dialog",
+        "R18.lock-acknowledgement-reachable",
+        "R18.lock-confirm-reachable",
+        "R18.dialog-dismissed",
+        "R18.api-no-lock-sent",
+        "R18.settings-restored"
+      ],
+      "api": {
+        "R18.ready-month-for-dialog": [
+          "GET /report/monthly-reconciliation/{year}/{month}",
+          "GET /setting",
+          "GET /bank-statement/{id}"
+        ],
+        "R18.api-statement-to-compare": [
+          "GET /report/monthly-reconciliation/{year}/{month}",
+          "GET /setting",
+          "GET /bank-statement/{id}"
+        ],
+        "R18.api-no-lock-sent": ["GET /setting"]
+      },
+      "fields": {
+        "R18.ready-month-for-dialog": ["line", "reportMonth", "lockDate"],
+        "R18.api-statement-to-compare": ["line", "reportMonth", "lockDate"],
+        "R18.api-no-lock-sent": ["lockDate"]
+      },
+      "checks": {
+        "R18.long-report": ["visible id ledger-summary"],
+        "R18.ofx-comparison": ["visible id statement-line-{}"],
+        "R18.employee-screen": ["visible id hours-summary"],
+        "R18.editor-with-keyboard-open": ["visible text Texto com o teclado aberto"],
+        "R18.month-ready": ["visible text Pronto para bloquear."],
+        "R18.lock-dialog": ["visible id month-lock-evidence"],
+        "R18.lock-acknowledgement-reachable": ["visible id month-lock-acknowledge"],
+        "R18.lock-confirm-reachable": ["visible id month-lock-dialog-confirm"],
+        "R18.dialog-dismissed": ["absent id month-lock-evidence"]
+      }
+    },
+    "G02": {
+      "assertions": [
+        "G02.api-single-active-manager",
+        "G02.api-single-manager-offered",
+        "G02.reason-required",
+        "G02.single-manager-action",
+        "G02.reason-survives-renewal",
+        "G02.api-renewed-while-typed",
+        "G02.changed-authority-refuses-dispatch",
+        "G02.api-not-approved-while-two-managers",
+        "G02.single-manager-approved",
+        "G02.api-approved",
+        "G02.manager-review",
+        "G02.role-reduction-detected",
+        "G02.api-reject-not-dispatched-after-reduction"
+      ],
+      "api": {
+        "G02.api-single-active-manager": ["GET /branch/users", "GET /session/{id}/review"],
+        "G02.api-single-manager-offered": ["GET /branch/users", "GET /session/{id}/review"],
+        "G02.api-renewed-while-typed": ["proxy GET /requests"],
+        "G02.api-not-approved-while-two-managers": ["GET /session/{id}"],
+        "G02.api-approved": ["GET /session/{id}"],
+        "G02.api-reject-not-dispatched-after-reduction": ["GET /session/{id}"]
+      },
+      "fields": {
+        "G02.api-single-active-manager": ["session", "adminRole", "reviewed"],
+        "G02.api-single-manager-offered": ["session", "adminRole", "reviewed"],
+        "G02.api-renewed-while-typed": ["renewals[].path", "renewals[].status", "renewals[].at"],
+        "G02.api-not-approved-while-two-managers": ["status"],
+        "G02.api-approved": ["status"],
+        "G02.api-reject-not-dispatched-after-reduction": ["status"]
+      },
+      "checks": {
+        "G02.reason-required": ["visible id approve-reason"],
+        "G02.single-manager-action": ["visible text Aprovar como gestor único"],
+        "G02.reason-survives-renewal": ["visible text Sou a única gestora ativa nesta filial"],
+        "G02.changed-authority-refuses-dispatch": [
+          "visible pattern .*(O servidor não aceitou a ação|não pode ser aprovad|não está disponível).*"
+        ],
+        "G02.single-manager-approved": ["visible text Fechamento aprovado no servidor."],
+        "G02.manager-review": ["visible id review-reject"],
+        "G02.role-reduction-detected": [
+          "visible pattern .*(Entendi a mudança de acesso|Seu acesso nesta filial mudou|Seu perfil não tem acesso).*"
+        ]
+      }
+    },
+    "G03": {
+      "assertions": [
+        "G03.review-opened",
+        "G03.unknown-outcome-shown",
+        "G03.api-applied-before-retry",
+        "G03.identical-retry-confirms",
+        "G03.receipt-survives-failed-reread",
+        "G03.only-explicit-retry-sent",
+        "G03.retry-same-key-body-and-if-match",
+        "G03.api-no-second-approval",
+        "G03.batch-offered",
+        "G03.batch-dialog",
+        "G03.stale-batch-refused-whole",
+        "G03.api-batch-other-still-submitted",
+        "G03.api-more-than-one-page",
+        "G03.older-adjustments-offered",
+        "G03.older-page-read",
+        "G03.api-attempt-opening-product",
+        "G03.identity-omission-warned",
+        "G03.omitted-opening-named",
+        "G03.api-row-omitted-from-review"
+      ],
+      "api": {
+        "G03.api-applied-before-retry": ["GET /session/{id}"],
+        "G03.only-explicit-retry-sent": ["proxy GET /requests", "GET /session/{id}"],
+        "G03.retry-same-key-body-and-if-match": ["proxy GET /requests", "GET /session/{id}"],
+        "G03.api-no-second-approval": ["proxy GET /requests", "GET /session/{id}"],
+        "G03.api-batch-other-still-submitted": [
+          "GET /session/{id}",
+          "GET /session/opening-discrepancy/{id}/responsibility"
+        ],
+        "G03.api-more-than-one-page": [
+          "GET /session/{id}",
+          "GET /session/opening-discrepancy/{id}/responsibility"
+        ],
+        "G03.api-attempt-opening-product": ["GET /session/{id}/history"],
+        "G03.api-row-omitted-from-review": ["proxy GET /requests"]
+      },
+      "fields": {
+        "G03.api-applied-before-retry": ["status", "approvedAt"],
+        "G03.only-explicit-retry-sent": ["approvePaths", "approvedAt"],
+        "G03.retry-same-key-body-and-if-match": ["approvePaths", "approvedAt"],
+        "G03.api-no-second-approval": ["approvePaths", "approvedAt"],
+        "G03.api-batch-other-still-submitted": ["nextAfterSequence", "batchStatus"],
+        "G03.api-more-than-one-page": ["nextAfterSequence", "batchStatus"],
+        "G03.api-attempt-opening-product": ["omitted"],
+        "G03.api-row-omitted-from-review": ["omittedPaths"]
+      },
+      "checks": {
+        "G03.review-opened": ["visible id review-approve"],
+        "G03.unknown-outcome-shown": ["visible id approve-uncertain"],
+        "G03.identical-retry-confirms": ["visible text Fechamento aprovado no servidor."],
+        "G03.receipt-survives-failed-reread": ["visible id review-receipt"],
+        "G03.batch-offered": ["visible id batch-open-{}"],
+        "G03.batch-dialog": ["visible id batch-dialog-confirm"],
+        "G03.stale-batch-refused-whole": ["visible text não pode ser aprovado"],
+        "G03.older-adjustments-offered": ["visible id adjustments-more"],
+        "G03.older-page-read": ["visible text Ajuste 1 ·"],
+        "G03.identity-omission-warned": ["visible id review-explanation-differs"],
+        "G03.omitted-opening-named": ["visible text Abertura não exibida: {}"]
+      }
+    },
+    "G05": {
+      "assertions": [
+        "G05.live-session-listed",
+        "G05.queue",
+        "G05.queue-date",
+        "G05.custody-row",
+        "G05.m5-resolver",
+        "G05.no-blind-difference-leak",
+        "G05.back-to-same-row",
+        "G05.same-date-after-return",
+        "G05.m6-draft-resolver",
+        "G05.back-to-drafts-group",
+        "G05.api-same-counts"
+      ],
+      "api": {
+        "G05.live-session-listed": ["GET /report/manager-queue"],
+        "G05.api-same-counts": ["GET /report/manager-queue"]
+      },
+      "fields": {
+        "G05.live-session-listed": ["drafts", "listed"],
+        "G05.api-same-counts": ["listed", "drafts"]
+      },
+      "checks": {
+        "G05.queue": ["visible id queue-group-not-submitted"],
+        "G05.queue-date": ["visible text {}"],
+        "G05.custody-row": ["visible id queue-missing-{}"],
+        "G05.m5-resolver": ["visible id close-context"],
+        "G05.no-blind-difference-leak": ["absent text Diferença calculada pelo servidor"],
+        "G05.back-to-same-row": ["visible id queue-missing-{}"],
+        "G05.same-date-after-return": ["visible text {}"],
+        "G05.m6-draft-resolver": ["visible id list-row-{}"],
+        "G05.back-to-drafts-group": ["visible id queue-group-drafts"]
+      }
+    },
+    "G06": {
+      "assertions": [
+        "G06.fiado-sale-with-inline-client",
+        "G06.pix-and-cash-repayments",
+        "G06.plan-schedule-draft-finalize-and-cheque-lifecycle",
+        "G06.api-balance-after-repayments",
+        "G06.api-two-repayment-kinds"
+      ],
+      "api": {
+        "G06.api-balance-after-repayments": ["GET /client", "GET /client/{id}/fiado-statement"],
+        "G06.api-two-repayment-kinds": ["GET /client", "GET /client/{id}/fiado-statement"]
+      },
+      "fields": {
+        "G06.api-balance-after-repayments": ["client", "outstanding", "legs"],
+        "G06.api-two-repayment-kinds": ["client", "outstanding", "legs"]
+      },
+      "checks": {}
+    },
+    "G07": {
+      "assertions": [
+        "G07.api-second-cashbox-past-first-page",
+        "G07.retired-product-locks-whole-count",
+        "G07.lock-explained",
+        "G07.cockpit-reads-every-page",
+        "G07.second-cashbox-from-a-later-page",
+        "G07.today-count",
+        "G07.signed-paste-saved",
+        "G07.api-signed-paste-negative",
+        "G07.api-cockpit-read-page-2",
+        "G07.conferir-unknown",
+        "G07.identical-retry-confirms",
+        "G07.retry-same-key-body-and-if-match",
+        "G07.unconfirmed-after-movement",
+        "G07.stale-confirmation-refused",
+        "G07.new-revisions-read",
+        "G07.api-confirmation-reset-sends-nothing",
+        "G07.api-still-unconfirmed",
+        "G07.still-observed-confirmed",
+        "G07.api-still-observed-current",
+        "G07.calculator-open",
+        "G07.open-arithmetic-blocks-conferir-and-save",
+        "G07.failed-history-read-is-unknown-custody",
+        "G07.no-custody-action-while-unknown",
+        "G07.api-locked-count-unchanged",
+        "G07.api-open-calculation-not-saved",
+        "G07.api-history-read-failed",
+        "G07.cheque-open",
+        "G07.cheque-receipt",
+        "G07.cheque-receipt-survives-failed-reread",
+        "G07.no-cheque-action-without-a-read",
+        "G07.api-one-custody-command",
+        "G07.api-cheque-in-safe"
+      ],
+      "api": {
+        "G07.api-second-cashbox-past-first-page": ["GET /session"],
+        "G07.api-signed-paste-negative": ["GET /session/{id}", "proxy GET /requests"],
+        "G07.api-cockpit-read-page-2": ["GET /session/{id}", "proxy GET /requests"],
+        "G07.retry-same-key-body-and-if-match": ["proxy GET /requests"],
+        "G07.api-confirmation-reset-sends-nothing": ["proxy GET /requests", "GET /session/{id}"],
+        "G07.api-still-unconfirmed": ["proxy GET /requests", "GET /session/{id}"],
+        "G07.api-still-observed-current": ["GET /session/{id}"],
+        "G07.api-locked-count-unchanged": ["proxy GET /requests", "GET /session/{id}"],
+        "G07.api-open-calculation-not-saved": ["proxy GET /requests", "GET /session/{id}"],
+        "G07.api-history-read-failed": ["proxy GET /requests", "GET /session/{id}"],
+        "G07.api-one-custody-command": ["proxy GET /requests", "GET /receivable/{id}"],
+        "G07.api-cheque-in-safe": ["proxy GET /requests", "GET /receivable/{id}"]
+      },
+      "fields": {
+        "G07.api-second-cashbox-past-first-page": ["secondName"],
+        "G07.api-signed-paste-negative": ["terminalReport", "page2Queries"],
+        "G07.api-cockpit-read-page-2": ["terminalReport", "page2Queries"],
+        "G07.retry-same-key-body-and-if-match": ["conferirKeys"],
+        "G07.api-confirmation-reset-sends-nothing": ["conferirAfterChange", "candidate"],
+        "G07.api-still-unconfirmed": ["conferirAfterChange", "candidate"],
+        "G07.api-still-observed-current": ["candidate", "ledgerRevision"],
+        "G07.api-locked-count-unchanged": ["failedPaths", "submitted"],
+        "G07.api-open-calculation-not-saved": ["failedPaths", "submitted"],
+        "G07.api-history-read-failed": ["failedPaths", "submitted"],
+        "G07.api-one-custody-command": ["custodyPaths", "chequeState"],
+        "G07.api-cheque-in-safe": ["custodyPaths", "chequeState"]
+      },
+      "checks": {
+        "G07.retired-product-locks-whole-count": ["visible id close-unsupported"],
+        "G07.lock-explained": ["visible text Esta contagem tem um valor de um produto desativado."],
+        "G07.cockpit-reads-every-page": ["visible id cockpit-others"],
+        "G07.second-cashbox-from-a-later-page": ["visible text {}"],
+        "G07.today-count": ["visible id close-context"],
+        "G07.signed-paste-saved": ["visible text Salvo às"],
+        "G07.conferir-unknown": ["visible id close-conferir-uncertain"],
+        "G07.identical-retry-confirms": ["visible text Resultado da conferência"],
+        "G07.unconfirmed-after-movement": ["visible text Recalculado — não confirmado"],
+        "G07.stale-confirmation-refused": ["visible id close-conferir-error"],
+        "G07.new-revisions-read": ["visible text Recalculado — não confirmado"],
+        "G07.still-observed-confirmed": ["visible text Resultado da conferência"],
+        "G07.calculator-open": ["visible id close-input-{}-expression"],
+        "G07.open-arithmetic-blocks-conferir-and-save": [
+          "visible text Use ou descarte as contas abertas"
+        ],
+        "G07.failed-history-read-is-unknown-custody": ["visible id close-custody-unknown"],
+        "G07.no-custody-action-while-unknown": ["absent id close-finish-button"],
+        "G07.cheque-open": ["visible id cheque-card"],
+        "G07.cheque-receipt": ["visible id cheque-result"],
+        "G07.cheque-receipt-survives-failed-reread": ["visible id cheque-error"],
+        "G07.no-cheque-action-without-a-read": ["absent id cheque-action-deposit"]
+      }
+    }
+  }
+}

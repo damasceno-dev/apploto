@@ -15,6 +15,9 @@ import { statementAllowed } from '@/admin/clients';
 import { secureUuid } from '@/storage/native';
 import { FinancialOperation, type FinancialIntent, type OperationRecord } from '@/data/operations';
 import type { ActionFailure } from '@/data/failures';
+import { flight as formFlight, UnsealedError, type SentText } from '@/data/sent-text';
+import { lineOf } from '@/data/draft-slot';
+import type { ScopedDeviceStore, StorageScope } from '@/storage/scoped';
 import { Button, Checkbox, Notice, RadioGroup, Radio, Skeleton, UncertainNotice } from '@/ui';
 import { errorMessages, useTimeReadsAllowed } from '@/time/common';
 import {
@@ -135,6 +138,40 @@ export type IntentState =
   | { readonly phase: 'storage' }
   | { readonly phase: 'retained'; readonly record: OperationRecord };
 
+type Outcome = Awaited<ReturnType<FinancialOperation['submit']>>;
+/**
+ * What becomes of the text a command was sent from: registered, it goes; refused or never sent, it is
+ * unsent again; unknown (or another command of the form on the way, or the session changed after the
+ * request left), it stays marked as sent. The same request as an unknown one stays marked too.
+ */
+function textAfter(text: SentText | undefined, outcome: Outcome) {
+  if (!text) return;
+  if (outcome.kind === 'confirmed') text.forget();
+  else if (outcome.kind === 'failed') {
+    if (outcome.failure.kind !== 'uncertain' && !outcome.record.everUncertain) text.unseal();
+  } else if (!['in-flight', 'cancelled', 'reconcile'].includes(outcome.kind)) text.unseal();
+}
+/**
+ * The commands still on the way, by form and session scope: a screen opened again before the answer
+ * waits for that same answer. Called unknown meanwhile, a command that was then confirmed would leave
+ * what was typed for it to be offered, and sent, once more.
+ */
+const onTheWay = new WeakMap<ScopedDeviceStore, Map<string, Promise<Outcome | null>>>();
+const commandsOf = (store: ScopedDeviceStore) => {
+  const commands = onTheWay.get(store) ?? new Map<string, Promise<Outcome | null>>();
+  onTheWay.set(store, commands);
+  return commands;
+};
+function shared(store: ScopedDeviceStore, owner: string, command: Promise<Outcome>) {
+  const commands = commandsOf(store);
+  const ending = command.catch(() => null);
+  commands.set(owner, ending);
+  void ending.then(() => {
+    if (commands.get(owner) === ending) commands.delete(owner);
+  });
+  return command;
+}
+
 /**
  * One durable, contract-idempotent financial command per form resource (M2 `FinancialOperation`):
  * the exact request bytes, key and scope are persisted before dispatch; an unknown outcome is
@@ -148,13 +185,19 @@ export function useFinancialIntent(
   /** A screen that offers further commands (the cheque card) returns to idle after a confirmation. */
   repeatable = false,
 ) {
-  const { engine, store, snapshot } = useSession();
+  const { engine, store, drafts, snapshot } = useSession();
   const confirmedHandler = useRef(onConfirmed);
   useEffect(() => {
     confirmedHandler.current = onConfirmed;
   }, [onConfirmed]);
   const scope = snapshot.scope;
   const owner = `${resource}:${scope}`;
+  // The resource and scope the screen shows now: an outcome that arrives after it moved on (another
+  // import, another record) is not its own. The device record keeps what its own resource needs.
+  const shown = useRef(owner);
+  useEffect(() => {
+    shown.current = owner;
+  }, [owner]);
   // State belongs to one resource and scope: anything else reads as still checking.
   const [stored, setStored] = useState<{ owner: string; state: IntentState }>({
     owner,
@@ -165,14 +208,39 @@ export function useFinancialIntent(
     [stored, owner],
   );
   const setState = useCallback((next: IntentState) => setStored({ owner, state: next }), [owner]);
-  const [paused, setPaused] = useState(false);
+  /** The resource whose last command was held back: nothing of it left, and another's says nothing. */
+  const [paused, setPaused] = useState<string | null>(null);
   const controller = useRef<FinancialOperation | null>(null);
+  /** The resource whose command is being sent: a second press of the same one sends nothing. */
+  const flight = useRef<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  /** Where the form's operation and its text are kept on the device. */
+  const storageRef = useRef<StorageScope | null>(null);
+  /** What an earlier visit's command, still on the way when this one began, does once it ends. */
+  const settling = useRef<(outcome: Outcome) => Promise<void>>(async () => undefined);
   useEffect(() => {
     let active = true;
     controller.current = null;
     void (async () => {
-      const storage = await store.scope();
+      const storage = await store.scope(scope);
       const operation = new FinancialOperation(engine, store, storage, resource, secureUuid);
+      storageRef.current = storage;
+      const going = commandsOf(store).get(owner);
+      if (going && active) {
+        setState({ phase: 'sending' });
+        // One of this visit's own ends where it was sent.
+        if (flight.current === owner) {
+          controller.current = operation;
+          return;
+        }
+        const outcome = await going;
+        if (!active) return;
+        if (outcome?.kind === 'confirmed' || outcome?.kind === 'failed') {
+          controller.current = operation;
+          await settling.current(outcome);
+          return;
+        }
+      }
       const found = await operation.inspect();
       if (!active) return;
       controller.current = operation;
@@ -190,9 +258,9 @@ export function useFinancialIntent(
     return () => {
       active = false;
     };
-  }, [engine, store, resource, scope, setState]);
+  }, [engine, store, resource, scope, owner, setState, attempt]);
   const apply = useCallback(
-    (outcome: Awaited<ReturnType<FinancialOperation['submit']>>, previous: IntentState) => {
+    (outcome: Outcome, previous: IntentState) => {
       switch (outcome.kind) {
         case 'confirmed':
           return setState({
@@ -201,13 +269,15 @@ export function useFinancialIntent(
             cleared: outcome.deviceRecordCleared,
           });
         case 'failed':
+          // Once its outcome was unknown, a refused verification proves nothing (the server can refuse
+          // a retry, for its rate limit or the session, before it looks the key up): it stays unknown.
           return setState(
-            outcome.failure.kind === 'uncertain'
+            outcome.failure.kind === 'uncertain' || outcome.record.everUncertain
               ? { phase: 'uncertain', failure: outcome.failure }
               : { phase: 'refused', failure: outcome.failure },
           );
         case 'paused':
-          setPaused(true);
+          setPaused(owner);
           return setState(previous);
         case 'in-flight':
           return setState(previous);
@@ -223,44 +293,119 @@ export function useFinancialIntent(
           return setState({ phase: 'idle' });
       }
     },
-    [setState],
+    [setState, owner],
   );
+  const settle = useCallback(
+    async (outcome: Outcome, previous: IntentState) => {
+      apply(outcome, previous);
+      if (outcome.kind !== 'confirmed') return;
+      await confirmedHandler.current?.((outcome.data as { data: unknown }).data);
+      if (repeatable && shown.current === owner) setState({ phase: 'idle' });
+    },
+    [apply, owner, repeatable, setState],
+  );
+  useEffect(() => {
+    settling.current = (outcome) => settle(outcome, { phase: 'idle' });
+  }, [settle]);
   const run = useCallback(
-    async (intent: FinancialIntent | null) => {
+    async (intent: FinancialIntent | null, text?: SentText) => {
       const operation = controller.current;
       if (!operation) return null;
       const previous = state;
       if (previous.phase === 'sending' || previous.phase === 'confirmed') return null;
-      setPaused(false);
+      if (flight.current === owner) return null;
+      flight.current = owner;
+      setPaused(null);
       setState({ phase: 'sending' });
+      /** The text's request left: a later visit of the form waits for it until it comes back. */
+      let departed = false;
+      // Every request of the form, the first one or a verification, from any visit: on the way until
+      // it is answered and the form's text is settled; another visit takes nothing of it back meanwhile.
+      const form = formFlight(engine, resource);
+      form.depart();
       try {
-        const outcome = intent ? await operation.submit(intent) : await operation.verifyAndRetry();
-        if (engine.getSnapshot().scope !== scope) return null;
-        apply(outcome, previous);
-        if (outcome.kind === 'confirmed') {
-          await confirmedHandler.current?.((outcome.data as { data: unknown }).data);
-          if (repeatable) setState({ phase: 'idle' });
+        // On the way from now until it is answered: another visit takes nothing of this form back.
+        if (intent && text) {
+          text.depart();
+          departed = true;
         }
+        // On the way for every other visit from its start, its text's mark included: a visit opened
+        // meanwhile waits for it and sends nothing of its own until it ends.
+        const outcome = await shared(
+          store,
+          owner,
+          (async () => {
+            // Nothing leaves while an unsent copy of what is sent could stay on the device.
+            if (intent && text && !(await text.seal())) throw new UnsealedError();
+            return intent
+              ? operation.submit({ ...intent, textId: text?.id })
+              : operation.verifyAndRetry();
+          })(),
+        );
+        textAfter(intent ? text : undefined, outcome);
+        // Registered, by this attempt or a verification: the form's text marked by this operation's
+        // send goes; a text marked by another send, or not marked, stays.
+        // On the form's line, asked now: a visit opened meanwhile reads the form after it. The answer
+        // is shown without waiting for it, nor for what the line still writes before it.
+        const storage = storageRef.current;
+        const textId = outcome.kind === 'confirmed' ? outcome.textId : null;
+        if (textId && storage)
+          void lineOf(store, resource)
+            .queue(() => drafts.forgetMarked(storage, resource, textId))
+            .catch(() => undefined);
+        if (engine.getSnapshot().scope !== scope || shown.current !== owner) return null;
+        await settle(outcome, previous);
         return outcome;
       } catch (error) {
-        // A request that fails structural/privacy validation is never sent.
+        // Thrown before the request left (its shape, or the device record); after it, only a session
+        // change throws, and then the device keeps it marked.
+        if (intent) text?.unseal();
+        if (shown.current !== owner) return null;
+        const reason = error instanceof Error ? error.message : 'Pedido inválido.';
+        // A verification the device could not make sends nothing and proves nothing: the original
+        // outcome stays unknown, and so does the way to verify it.
+        if (!intent || ['uncertain', 'unresolved', 'reconcile'].includes(previous.phase)) {
+          setState(
+            previous.phase === 'unresolved' || previous.phase === 'reconcile'
+              ? previous
+              : {
+                  phase: 'uncertain',
+                  failure: {
+                    kind: 'not-sent',
+                    messages: [reason],
+                    recovery: 'Nada foi enviado agora.',
+                    retryAfter: null,
+                  },
+                },
+          );
+          return null;
+        }
+        // A request that fails structural/privacy validation, or whose text could not be marked, is
+        // never sent.
         setState({
           phase: 'refused',
           failure: {
             kind: 'not-sent',
-            messages: [error instanceof Error ? error.message : 'Pedido inválido.'],
-            recovery: 'Nada foi enviado.',
+            messages: [reason],
+            recovery:
+              error instanceof UnsealedError
+                ? 'O que você digitou continua na tela.'
+                : 'Nada foi enviado.',
             retryAfter: null,
           },
         });
         return null;
+      } finally {
+        if (departed) text?.land();
+        form.land();
+        if (flight.current === owner) flight.current = null;
       }
     },
-    [apply, engine, scope, state, setState, repeatable],
+    [engine, store, drafts, resource, scope, owner, state, setState, settle],
   );
   return {
     state,
-    paused,
+    paused: paused === owner,
     /** True while nothing may be sent: in flight, confirmed, unknown or awaiting reconciliation. */
     blocked:
       snapshot.writesPaused ||
@@ -273,9 +418,15 @@ export function useFinancialIntent(
         'unresolved',
         'storage',
       ].includes(state.phase),
-    submit: (intent: FinancialIntent) => run(intent),
+    /** Sends `intent`, typed as `text` (marked as sent on the device first, see `SentText`). */
+    submit: (intent: FinancialIntent, text?: SentText) => run(intent, text),
     /** Explicit verification of an unknown outcome: the identical bytes and key, once. */
     retry: () => run(null),
+    /** Reads the kept operation again after the device could not read it. */
+    recheck: () => {
+      setState({ phase: 'checking' });
+      setAttempt((n) => n + 1);
+    },
     /** Start a new operation after a confirmed one (the receipt stays with the caller). */
     reset: () => setState({ phase: 'idle' }),
     /**
@@ -285,13 +436,45 @@ export function useFinancialIntent(
     discard: async (outcome: 'confirmed' | 'not-executed') => {
       const operation = controller.current;
       if (!operation) return 'unresolved' as const;
-      const result = await operation.discardAfterReconciliation(async () => outcome, true);
+      const form = formFlight(engine, resource);
+      form.depart();
+      let result: Awaited<ReturnType<typeof operation.discardAfterReconciliation>>;
+      try {
+        // The send whose mark the form's text carries, for the operation being discarded.
+        const kept = await operation.inspect().catch(() => null);
+        const textId = kept?.status === 'found' ? (kept.record.textId ?? null) : null;
+        result = await operation.discardAfterReconciliation(async () => outcome, true);
+        // What the person found decides the text marked by that send: registered, it goes; not
+        // registered, it is unsent again.
+        // On the form's line: a visit opened meanwhile reads the form after it.
+        const storage = storageRef.current;
+        if (result === 'discarded' && storage && textId)
+          await lineOf(store, resource)
+            .queue<unknown>(() =>
+              outcome === 'confirmed'
+                ? drafts.forgetMarked(storage, resource, textId)
+                : drafts.unmarkMarked(storage, resource, textId),
+            )
+            .catch(() => undefined);
+      } finally {
+        form.land();
+      }
+      if (shown.current !== owner) return result;
       if (result === 'discarded' || result === 'nothing-to-discard') setState({ phase: 'idle' });
       return result;
     },
   };
 }
 export type Intent = ReturnType<typeof useFinancialIntent>;
+/** True while a durable intent still owns the form (sent, unknown or awaiting reconciliation). */
+export const intentBusy = (intent: Intent) =>
+  intent.state.phase === 'sending' || intent.state.phase === 'checking';
+/**
+ * What closes the form's own fields: its command is on the way, or its outcome is not known. What
+ * was typed meanwhile would be dropped with the form once the command is confirmed.
+ */
+export const intentLocked = (intent: Intent) =>
+  intentBusy(intent) || ['uncertain', 'unresolved', 'reconcile'].includes(intent.state.phase);
 
 /**
  * Verbatim refusal, unknown outcome, replay-window expiry and changed-input blocks for one durable
@@ -301,9 +484,18 @@ export function IntentNotices({
   intent,
   testID,
   verify,
+  onDiscarded,
+  blocked = false,
 }: {
   intent: Intent;
   testID: string;
+  /**
+   * Nothing may be sent from where this operation belongs (its transaction's cancellation is on its
+   * way or unknown, say): its verification, which sends it again, is closed too.
+   */
+  blocked?: boolean;
+  /** The kept operation was discarded: what the person found on the server. */
+  onDiscarded?: (found: 'confirmed' | 'not-executed') => void;
   /** Where the person can check the supported resource (list, statement, plan) themselves. */
   verify?: ReactNode;
 }) {
@@ -322,7 +514,15 @@ export function IntentNotices({
         kind="danger"
         testID={`${testID}-storage`}
         title="Não foi possível ler a operação guardada neste dispositivo."
-        body="Nada será enviado até a leitura funcionar. Tente novamente mais tarde."
+        body="Nada será enviado até a leitura funcionar."
+        actions={
+          <Button
+            label="Ler de novo"
+            variant="secondary"
+            testID={`${testID}-storage-retry`}
+            onPress={intent.recheck}
+          />
+        }
       />
     );
   if (state.phase === 'refused')
@@ -350,12 +550,27 @@ export function IntentNotices({
         {paused}
         <UncertainNotice
           testID={`${testID}-uncertain`}
-          messages={state.failure?.messages ?? []}
+          messages={[
+            ...(state.failure?.kind === 'not-sent'
+              ? [
+                  'A verificação não saiu deste dispositivo: nada foi enviado agora, e o resultado da operação original continua desconhecido.',
+                ]
+              : state.failure && state.failure.kind !== 'uncertain'
+                ? [
+                    'A verificação foi recusada; o resultado da operação original continua desconhecido.',
+                  ]
+                : []),
+            ...(state.failure?.messages ?? []),
+            ...(state.failure?.retryAfter
+              ? [`Verifique de novo depois de ${state.failure.retryAfter} s.`]
+              : []),
+          ]}
           recovery={
             <>
               <Button
                 label="Verificar e tentar novamente"
                 testID={`${testID}-retry`}
+                disabled={blocked}
                 onPress={() => void intent.retry()}
               />
               {verify}
@@ -377,13 +592,14 @@ export function IntentNotices({
         body={
           state.phase === 'unresolved'
             ? 'Os dados mudaram desde o envio sem resposta. Verifique a operação anterior antes de enviar outra; nada novo foi enviado.'
-            : 'Envie os dados corrigidos para substituí-la, ou verifique a anterior.'
+            : 'Nada dela foi registrado. Envie os dados corrigidos para substituí-la.'
         }
         actions={
           state.phase === 'unresolved' ? (
             <Button
               label="Verificar a operação anterior"
               testID={`${testID}-verify-previous`}
+              disabled={blocked}
               onPress={() => void intent.retry()}
             />
           ) : undefined
@@ -419,7 +635,10 @@ export function IntentNotices({
               testID={`${testID}-discard`}
               disabled={!checked || !reconciled}
               onPress={() =>
-                void intent.discard(reconciled!).then((result) => setDiscardState(result))
+                void intent.discard(reconciled!).then((result) => {
+                  setDiscardState(result);
+                  if (result === 'discarded') onDiscarded?.(reconciled!);
+                })
               }
             />
             {discardState && discardState !== 'discarded' ? (

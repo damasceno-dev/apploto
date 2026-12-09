@@ -88,6 +88,10 @@ async function startSession(who, account, operatorId) {
         sourceKind: p.sourceKind,
         sourceId: p.sourceId,
         sourceRevision: p.sourceRevision,
+        // The proposed opening is acknowledged product by product, exactly as proposed.
+        items: (p.items ?? [])
+          .filter((item) => item.value !== null && item.value !== undefined)
+          .map((item) => ({ productId: item.productId, value: item.value })),
       };
   const started = must(
     'start',

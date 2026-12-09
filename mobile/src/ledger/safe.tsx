@@ -61,20 +61,24 @@ export function SafeDepositScreen() {
     [draft],
   );
   const [receipt, setReceipt] = useState<
-    (ResponseCreateTransactionJson & { safeName: string | null }) | null
+    (ResponseCreateTransactionJson & { sourceName: string | null; safeName: string | null }) | null
   >(null);
   const cashboxes = (accounts.data ?? []).filter((a) => a.type === 'Terminal');
   const safes = (accounts.data ?? []).filter((a) => a.type === 'Safe');
   /** The cofre of the request actually sent (a later edit never renames the receipt). */
   const sentSafe = useRef<string | null>(null);
   const intent = useFinancialIntent('ledger/safe-deposit', async (data) => {
-    const sent = sentSafe.current ?? latest.current.safeAccountId;
+    const created = data as ResponseCreateTransactionJson;
+    // The cofre of the request this visit sent; none named for one an earlier visit sent.
+    const sent = sentSafe.current;
     setReceipt({
-      ...(data as ResponseCreateTransactionJson),
-      safeName: safes.find((s) => s.id === sent)?.name ?? null,
+      ...created,
+      // The cashbox the server debited (its answer is that leg), never the one on the form now.
+      sourceName: cashboxes.find((a) => a.id === created.accountId)?.name ?? null,
+      safeName: sent ? (safes.find((s) => s.id === sent)?.name ?? null) : null,
     });
     toast.show('Depósito no cofre registrado.');
-    await draft.discard();
+    // What was sent is gone from the device already; a change made after it stays there.
     void queries.invalidateQueries({ queryKey: ['ledger', engine.getSnapshot().scope] });
     void queries.invalidateQueries({ queryKey: ['day', engine.getSnapshot().scope] });
   });
@@ -92,47 +96,59 @@ export function SafeDepositScreen() {
     if (missing.length || bindingBlocks || intent.blocked) return;
     // What was on screen at the tap is what is sent, never input typed during the turno check.
     const tapped = input;
+    // Taken at the tap: what is typed during the turno check is newer, and stays on the device.
+    const text = draft.sending(tapped, null);
+    sentSafe.current = tapped.safeAccountId;
     const fresh = await binding.prepare();
     if (!fresh) return;
-    sentSafe.current = tapped.safeAccountId;
-    await intent.submit({ operation: 'safe-deposit', payload: safeRequest(tapped, fresh) });
+    await intent.submit({ operation: 'safe-deposit', payload: safeRequest(tapped, fresh) }, text);
   };
-  if (receipt) {
-    return (
-      <Card title="Depósito no cofre registrado no servidor" testID="safe-receipt">
-        <AppText testID="safe-receipt-legs">
-          {`${formatBrlWire(receipt.value)} saíram de ${source?.name ?? 'o caixa'} e entraram em ${receipt.safeName ?? 'o cofre'}, na mesma operação.`}
-        </AppText>
-        <AppText variant="helper">
-          É uma transferência interna: não é receita e o cofre não tem diferença de contagem.
-        </AppText>
-        {receipt.startedSessionId ? (
-          <AppText>O turno do caixa foi iniciado com esta operação.</AppText>
-        ) : null}
+  const receiptView = receipt ? (
+    <Card title="Depósito no cofre registrado no servidor" testID="safe-receipt">
+      <AppText testID="safe-receipt-legs">
+        {`${formatBrlWire(receipt.value)} saíram de ${receipt.sourceName ?? 'o caixa'} e entraram em ${receipt.safeName ?? 'o cofre'}, na mesma operação.`}
+      </AppText>
+      <AppText variant="helper">
+        É uma transferência interna: não é receita e o cofre não tem diferença de contagem.
+      </AppText>
+      {receipt.startedSessionId ? (
+        <AppText>O turno do caixa foi iniciado com esta operação.</AppText>
+      ) : null}
+      <Button
+        label="Abrir saída do caixa"
+        variant="secondary"
+        testID="safe-open-out"
+        onPress={() => void shell.navigate(`/transacoes/${receipt.id}`, true)}
+      />
+      {receipt.generatedTransactionId ? (
         <Button
-          label="Abrir saída do caixa"
+          label="Abrir entrada no cofre"
           variant="secondary"
-          testID="safe-open-out"
-          onPress={() => void shell.navigate(`/transacoes/${receipt.id}`, true)}
+          testID="safe-open-in"
+          onPress={() => void shell.navigate(`/transacoes/${receipt.generatedTransactionId}`, true)}
         />
-        {receipt.generatedTransactionId ? (
-          <Button
-            label="Abrir entrada no cofre"
-            variant="secondary"
-            testID="safe-open-in"
-            onPress={() =>
-              void shell.navigate(`/transacoes/${receipt.generatedTransactionId}`, true)
-            }
-          />
-        ) : null}
-        <Button label="Voltar" variant="link" role="link" onPress={() => void shell.back()} />
-      </Card>
-    );
-  }
+      ) : null}
+      <Button
+        label="Voltar"
+        variant="link"
+        role="link"
+        testID="safe-receipt-back"
+        onPress={() => void shell.back()}
+      />
+    </Card>
+  ) : null;
+  // The receipt takes the form's place only once nothing typed is only on this screen: until then
+  // the form stays under it, with what was typed and its notices.
+  if (receiptView && !draft.aside) return receiptView;
   return (
     <>
+      {receiptView}
       <RetainedNotice
         visible={!!draft.retained}
+        draft={draft}
+        // The fields stay open while the form's request is on the way (what is typed then is a newer
+        // text, held under the receipt): so does restoring.
+        locked={false}
         onRestore={() => {
           const value = draft.retained!.input;
           draft.dismissRetained();

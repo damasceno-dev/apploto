@@ -7,7 +7,8 @@ const storageCopy =
   'Não foi possível guardar as alterações neste dispositivo. Mantenha esta tela aberta.';
 /** In-memory input survives storage failure; a new resource requires fresh authorized restoration. */
 export function useDeviceDraft<T>(resource: string) {
-  const { store, drafts } = useSession();
+  const { store, drafts, snapshot } = useSession();
+  const asked = snapshot.scope;
   const owner = useMemo(() => ({ resource, store, drafts }), [resource, store, drafts]);
   const active = useRef<object | null>(null);
   const current = useRef<{ owner: object; draft: DeviceDraft<T> } | null>(null);
@@ -28,7 +29,7 @@ export function useDeviceDraft<T>(resource: string) {
       current.current = { owner, draft: candidate };
       setState({ owner, memory: candidate, problem: null });
       try {
-        const scope = await store.scope();
+        const scope = await store.scope(asked);
         const value = await drafts.save(scope, resource, input, base);
         if (
           active.current === owner &&
@@ -49,7 +50,7 @@ export function useDeviceDraft<T>(resource: string) {
         return { ok: false as const };
       }
     },
-    [store, drafts, resource, owner],
+    [store, drafts, resource, owner, asked],
   );
   const restore = useCallback(
     async (
@@ -58,7 +59,7 @@ export function useDeviceDraft<T>(resource: string) {
     ): Promise<Stored<DeviceDraft<T>>> => {
       const before = current.current;
       try {
-        const scope = await store.scope();
+        const scope = await store.scope(asked);
         const found = await drafts.restore(scope, resource, validate, recheck);
         if (active.current === owner && current.current === before && found.status === 'found') {
           current.current = { owner, draft: found.value };
@@ -81,7 +82,7 @@ export function useDeviceDraft<T>(resource: string) {
         return { status: 'none' };
       }
     },
-    [store, drafts, resource, owner],
+    [store, drafts, resource, owner, asked],
   );
   const acknowledge = useCallback(
     async (scope: StorageScope, revision: string) => {

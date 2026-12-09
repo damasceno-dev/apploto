@@ -1,5 +1,6 @@
-import { act, configure, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { useEffect as mockEffect } from 'react';
+import { Modal } from 'react-native';
 import { SessionProvider } from '../../src/session/provider';
 import { ShellProvider } from '../../src/shell/provider';
 import { MobileScreen } from '../../src/shell/screen';
@@ -36,7 +37,7 @@ jest.mock('../../src/storage/native', () => ({
   emailPartitionKey: async (email: string) => 'hash:' + email,
 }));
 jest.mock('../../src/probes/entry-tools', () => ({ DevelopmentTools: () => null }));
-configure({ asyncUtilTimeout: 2000 });
+configure({ asyncUtilTimeout: 10000 });
 
 const id = (n: number) => `70000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const account = (n: number, type: string, extra: Record<string, unknown> = {}) => ({
@@ -158,6 +159,47 @@ const choose = async (select: string, value: string) => {
   await press(select);
   await press(`${select}-option-${value}`);
 };
+/** The editor's write waits for `gate`, then is refused: what its fields do meanwhile is seen. */
+const heldWrite = (method: string, at: string) => {
+  const gate = deferred<void>();
+  const handler: Handler = async (path, init) => {
+    if (path !== at || init.method !== method) return undefined;
+    await gate.promise;
+    return response({ errorMessages: ['Recusado.'] }, 422);
+  };
+  return { gate, handler };
+};
+/** Saves, checks the field is closed while the write is on the way, then open again once refused. */
+const closedWhileSaving = async (
+  r: ReturnType<typeof rig>,
+  gate: { resolve: () => void },
+  save: string,
+  field: string,
+  method: string,
+  at: string,
+) => {
+  await act(async () => fireEvent.press(screen.getByTestId(save)));
+  await waitFor(() => expect(writes(r, at, method)).toHaveLength(1));
+  // On the way: what would be typed now would go with the editor once it is answered.
+  expect(screen.getByTestId(field).props.editable).toBe(false);
+  await act(async () => gate.resolve());
+  expect((await screen.findAllByText('Recusado.')).length).toBeGreaterThan(0);
+  await waitFor(() => expect(screen.getByTestId(field).props.editable).toBe(true));
+};
+/** Sends with an unknown outcome (503): the choice is closed until the outcome is checked. */
+const closedWhileUnknown = async (
+  send: string,
+  closed: () => boolean | undefined,
+  reread: string,
+) => {
+  await act(async () => fireEvent.press(screen.getByText(send)));
+  await screen.findByText('Resultado não confirmado');
+  // A retry sends what was sent: nothing is changed meanwhile.
+  expect(closed()).toBe(true);
+  await act(async () => fireEvent.press(screen.getByText(reread)));
+  await waitFor(() => expect(closed()).toBe(false));
+};
+const unavailable = () => response({ errorMessages: ['Indisponível.'] }, 503);
 const accountServer = (r: ReturnType<typeof rig>, extra?: Handler, role = 'Admin') =>
   serve(
     r,
@@ -469,6 +511,38 @@ describe('Accounts', () => {
     await waitFor(() => expect(screen.queryByTestId('account-command-tab')).toBeNull());
     expect(writes(r, '/account/tab', 'POST')).toHaveLength(1);
   });
+  it('the pairing choice is closed while its outcome is unknown, until it is checked', async () => {
+    const r = rig();
+    await r.ready();
+    accountServer(r, (path, init) =>
+      path === '/account/pair-tab' && init.method === 'POST' ? unavailable() : undefined,
+    );
+    await open(r);
+    await press(`account-pair-${lone.id}`);
+    await choose('account-pair-choice', freeTab.id);
+    await closedWhileUnknown(
+      'Parear',
+      () => screen.getByTestId('account-pair-choice').props.accessibilityState?.disabled,
+      'Reler contas para conferir',
+    );
+    expect(writes(r, '/account/pair-tab', 'POST')).toHaveLength(1);
+  });
+  it('the terminal choice is closed while its outcome is unknown, until it is checked', async () => {
+    const r = rig();
+    await r.ready();
+    accountServer(r, (path, init) =>
+      path === `/terminal/cashbox/${caixa.id}` && init.method === 'PUT' ? unavailable() : undefined,
+    );
+    await open(r);
+    await press(`account-terminal-${caixa.id}`);
+    await choose('account-terminal-choice', id(81));
+    await closedWhileUnknown(
+      'Trocar terminal',
+      () => screen.getByTestId('account-terminal-choice').props.accessibilityState?.disabled,
+      'Reler contas para conferir',
+    );
+    expect(writes(r, `/terminal/cashbox/${caixa.id}`, 'PUT')).toHaveLength(1);
+  });
   it('a pairing conflict renders verbatim and blocks until a fresh read', async () => {
     const r = rig();
     await r.ready();
@@ -656,6 +730,25 @@ describe('Account assignment', () => {
         'Este operador ainda não tem contas. Sem um terminal atribuído, ele não consegue registrar transações.',
       ),
     ).toBeTruthy();
+  });
+  it('the account choice is closed while the assignment outcome is unknown, until it is checked', async () => {
+    mockPath = '/gestao/contas-dos-operadores';
+    mockParams = { operatorId: id(31) };
+    const r = rig();
+    await r.ready();
+    const held: Record<string, ReturnType<typeof link>[]> = { [id(31)]: [] };
+    assignmentServer(r, held, (path, init) =>
+      path === `/operator/${id(31)}/accounts` && init.method === 'POST' ? unavailable() : undefined,
+    );
+    await open(r);
+    await press('assignment-add');
+    await choose('assignment-account-choice', caixa.id);
+    await closedWhileUnknown(
+      'Atribuir conta',
+      () => screen.getByTestId('assignment-account-choice').props.accessibilityState?.disabled,
+      'Reler contas para conferir',
+    );
+    expect(writes(r, `/operator/${id(31)}/accounts`, 'POST')).toHaveLength(1);
   });
   it('assigning a paired caixa does not grant its Tab; the Tab is a separate explicit command', async () => {
     mockPath = '/gestao/contas-dos-operadores';
@@ -868,6 +961,34 @@ describe('Categories and transaction types', () => {
     });
   beforeEach(() => {
     mockPath = '/gestao/categorias';
+  });
+  it('a category editor cannot be typed in while its save is on the way', async () => {
+    const r = rig();
+    await r.ready();
+    const { gate, handler } = heldWrite('POST', '/category');
+    typeServer(r, handler);
+    await open(r);
+    await press('category-new');
+    fireEvent.changeText(await screen.findByTestId('category-name'), 'Nova');
+    await press('category-direction-Out');
+    await closedWhileSaving(r, gate, 'category-save', 'category-name', 'POST', '/category');
+  });
+  it('a type editor cannot be typed in while its save is on the way', async () => {
+    mockParams = { tab: 'tipos' };
+    const r = rig();
+    await r.ready();
+    const { gate, handler } = heldWrite('POST', '/transaction-type');
+    typeServer(r, handler);
+    await open(r);
+    await press('type-new');
+    await press('type-category');
+    await press(`type-category-option-${id(40)}`);
+    fireEvent.changeText(screen.getByTestId('type-name'), 'Cartão fiado');
+    await choose('type-settlement', 'NextBusinessDay');
+    await act(async () => fireEvent(screen.getByTestId('type-requires-tab'), 'valueChange', true));
+    await press('type-fiado-NonCash');
+    await choose('type-instrument', 'CreditCard');
+    await closedWhileSaving(r, gate, 'type-save', 'type-name', 'POST', '/transaction-type');
   });
   it('a new category has no default direction; rename sends the name only', async () => {
     const r = rig();
@@ -1281,6 +1402,24 @@ describe('Branch members and invitations', () => {
   beforeEach(() => {
     mockPath = '/gestao/membros';
   });
+  it('an invitation editor cannot be typed in while its invitation is on the way', async () => {
+    mockParams = { section: 'convites' };
+    const r = rig();
+    r.role('Manager');
+    await r.ready();
+    const { gate, handler } = heldWrite('POST', '/invitation');
+    memberServer(r, [{ ...me, role: 'Manager' }], handler, 'Manager');
+    await open(r);
+    await press('invitation-new');
+    fireEvent.changeText(
+      await until(() => screen.getByTestId('invitation-email')),
+      'novo@x.invalid',
+    );
+    await press('invitation-role-Member');
+    await press('invitation-operator');
+    await press(`invitation-operator-option-${id(32)}`);
+    await closedWhileSaving(r, gate, 'invitation-send', 'invitation-email', 'POST', '/invitation');
+  });
   it('own row carries você with a reason; Remover acesso opens the guided destination only', async () => {
     const r = rig();
     await r.ready();
@@ -1547,6 +1686,49 @@ describe('Branch members and invitations', () => {
     expect(screen.queryByTestId('invitation-reconciled')).toBeNull();
     expect(writes(r, '/invitation', 'POST')).toHaveLength(1);
   });
+  it('the new role is closed while the change outcome is unknown, until it is checked', async () => {
+    const r = rig();
+    await r.ready();
+    memberServer(r, [me, admin2, member], (path, init) =>
+      path === `/branch/users/${member.id}/role` && init.method === 'PUT'
+        ? unavailable()
+        : undefined,
+    );
+    await open(r);
+    await press(`member-role-change-${member.id}`);
+    await press('member-role-Manager');
+    await closedWhileUnknown(
+      'Salvar função',
+      () => screen.getByTestId('member-role-Manager').props.accessibilityState?.disabled,
+      'Reler membros para conferir',
+    );
+    expect(writes(r, `/branch/users/${member.id}/role`, 'PUT')).toHaveLength(1);
+  });
+  it('the reissue operator is closed while its outcome is unknown, until it is checked', async () => {
+    mockParams = { section: 'convites' };
+    const r = rig();
+    await r.ready();
+    const pending = invitation(75, { operatorId: id(31) });
+    memberServer(
+      r,
+      [me],
+      (path, init) =>
+        path === `/invitation/${id(75)}/reissue` && init.method === 'POST'
+          ? unavailable()
+          : undefined,
+      'Admin',
+      [pending],
+    );
+    await open(r);
+    await press(`invitation-reissue-${id(75)}`);
+    await choose('invitation-reissue-operator', 'none');
+    await closedWhileUnknown(
+      'Reenviar convite',
+      () => screen.getByTestId('invitation-reissue-operator').props.accessibilityState?.disabled,
+      'Reler convites para conferir',
+    );
+    expect(writes(r, `/invitation/${id(75)}/reissue`, 'POST')).toHaveLength(1);
+  });
   it('reissue keeps the operator by omitting the body and clears it with an explicit null', async () => {
     mockParams = { section: 'convites' };
     const r = rig();
@@ -1635,6 +1817,74 @@ describe('renewal, retention and late responses', () => {
     );
     expect(writes(r, '/transaction-type', 'POST')).toHaveLength(0);
   });
+  it.each([
+    ['/gestao/contas', {}, 'account-new-BankAccount', 'account-name'],
+    ['/gestao/categorias', {}, 'category-new', 'category-name'],
+    ['/gestao/categorias', { tab: 'tipos' }, 'type-new', 'type-name'],
+    ['/gestao/membros', {}, 'invitation-new', 'invitation-email'],
+  ] as const)(
+    '%s %o: what is typed while the session is renewed arrives in the field',
+    async (path, params, opener, name) => {
+      mockPath = path;
+      mockParams = params;
+      const r = rig();
+      await r.ready();
+      const entered = deferred<void>();
+      const release = deferred<void>();
+      let holding = false;
+      serve(r, async (at) => {
+        if (at === '/user/renew-token' && holding) {
+          entered.resolve();
+          await release.promise;
+          return undefined;
+        }
+        if (at === '/account') return response({ accounts });
+        if (at === '/terminal') return response(terminals);
+        if (at === '/category')
+          return response({
+            items: [
+              {
+                id: id(40),
+                name: 'Receita',
+                defaultDirection: 'In',
+                branchId,
+                createdAt: 'x',
+                active: true,
+              },
+            ],
+          });
+        if (at === '/transaction-type') return response({ items: [] });
+        if (at === '/branch/users') return response({ branchUsers: [] });
+        if (at === '/operator') return response({ operators: [] });
+        return undefined;
+      });
+      await open(r);
+      await press(opener);
+      fireEvent.changeText(await until(() => screen.getByTestId(name)), 'Antes');
+      const typed = () => screen.getByTestId(name, { includeHiddenElements: true });
+      const before = typed();
+      holding = true;
+      let refreshing: Promise<void> | undefined;
+      await act(async () => {
+        r.expire();
+        refreshing = r.engine.refresh();
+        await entered.promise;
+      });
+      expect(screen.queryByTestId(name)).toBeNull();
+      expect(
+        screen.getAllByTestId('surface-session-pause', { includeHiddenElements: true }),
+      ).toHaveLength(1);
+      expect(typed()).toBe(before);
+      expect(typed().props.editable ?? true).toBe(true);
+      await act(async () => fireEvent.changeText(typed(), 'Antes e durante'));
+      await act(async () => {
+        release.resolve();
+        await refreshing;
+      });
+      holding = false;
+      expect((await until(() => screen.getByTestId(name))).props.value).toBe('Antes e durante');
+    },
+  );
   it('retained account input is offered after a fresh check and restoring never submits', async () => {
     const r = rig();
     await r.ready();
@@ -1690,4 +1940,208 @@ describe('renewal, retention and late responses', () => {
     await act(async () => late.resolve(response({ accounts })));
     expect(screen.queryByText('Caixa 1')).toBeNull();
   });
+});
+
+describe('an account editor cannot be typed in while its save is on the way', () => {
+  it('a new cashbox', async () => {
+    const r = rig();
+    await r.ready();
+    const { gate, handler } = heldWrite('POST', '/account/terminal');
+    accountServer(r, handler);
+    await open(r);
+    await press('account-new-Terminal');
+    fireEvent.changeText(await until(() => screen.getByTestId('account-name')), 'Caixa 3');
+    await closedWhileSaving(r, gate, 'account-save', 'account-name', 'POST', '/account/terminal');
+  });
+  it('an account', async () => {
+    const r = rig();
+    await r.ready();
+    const { gate, handler } = heldWrite('PUT', `/account/${safe.id}`);
+    accountServer(r, handler);
+    await open(r);
+    await press(`account-edit-${safe.id}`);
+    fireEvent.changeText(screen.getByTestId('account-institution'), 'Banco');
+    await closedWhileSaving(
+      r,
+      gate,
+      'account-save',
+      'account-institution',
+      'PUT',
+      `/account/${safe.id}`,
+    );
+  });
+});
+
+describe('closing an editor without Cancelar (its backdrop, Android back) is leaving it', () => {
+  const ASKED = 'Fechar sem o texto digitado?';
+  const wait = (ms: number) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+  const copies = async () =>
+    (await nativeDeviceStore.getAllKeys()).filter((key) => key.startsWith('loto.draft.'));
+  /** The device's draft writes fail until restored. */
+  const failDrafts = () => {
+    const write = nativeDeviceStore.setItem as jest.Mock;
+    const writing = write.getMockImplementation()!;
+    let attempts = 0;
+    write.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      if (!key.startsWith('loto.draft.')) return writing(key, ...rest);
+      attempts += 1;
+      throw new Error('device full');
+    });
+    return { attempts: () => attempts, restore: () => write.mockImplementation(writing) };
+  };
+  const backdrop = (editor: string) =>
+    fireEvent.press(screen.getByTestId(`${editor}-backdrop`, { includeHiddenElements: true }));
+  const androidBack = (editor: string) => {
+    const modal = screen
+      .UNSAFE_getAllByType(Modal)
+      .find(
+        (m) => m.props.visible && within(m).queryByTestId(editor, { includeHiddenElements: true }),
+      );
+    act(() => modal!.props.onRequestClose());
+  };
+  const category = {
+    id: id(40),
+    name: 'Recebimentos',
+    defaultDirection: 'In',
+    branchId,
+    createdAt: 'x',
+    active: true,
+  };
+  const me = {
+    id: id(60),
+    userId,
+    name: 'Eu',
+    email: 'eu@x.invalid',
+    role: 'Manager',
+    active: true,
+  };
+  async function openEditor(
+    path: string,
+    params: Record<string, string>,
+    opener: string,
+    field: string,
+    role: 'Admin' | 'Manager',
+  ) {
+    mockPath = path;
+    mockParams = params;
+    const r = rig();
+    if (role !== 'Admin') r.role(role);
+    await r.ready();
+    serve(
+      r,
+      (at, init) => {
+        if (init.method !== 'GET') return undefined;
+        if (at === '/account') return response({ accounts });
+        if (at === '/terminal') return response(terminals);
+        if (at === `/account/${safe.id}`) return response(safe);
+        if (at === '/category') return response({ items: [category] });
+        if (at === '/transaction-type') return response({ items: [] });
+        if (at === '/branch/users') return response({ branchUsers: [me] });
+        if (at === '/operator') return response({ operators: [] });
+        if (at === '/invitation')
+          return response({ items: [], totalCount: 0, page: 1, pageSize: 50 });
+        return undefined;
+      },
+      role,
+    );
+    await open(r);
+    await press(opener);
+    await until(() => screen.getByTestId(field));
+    return r;
+  }
+  const editors = [
+    [
+      'a new account',
+      '/gestao/contas',
+      {},
+      'account-new-Terminal',
+      'account-editor',
+      'account-name',
+      'Admin',
+    ],
+    [
+      'an account',
+      '/gestao/contas',
+      {},
+      `account-edit-${safe.id}`,
+      'account-editor',
+      'account-name',
+      'Admin',
+    ],
+    [
+      'a category',
+      '/gestao/categorias',
+      {},
+      'category-new',
+      'category-editor',
+      'category-name',
+      'Admin',
+    ],
+    [
+      'a type',
+      '/gestao/categorias',
+      { tab: 'tipos' },
+      'type-new',
+      'type-editor',
+      'type-name',
+      'Admin',
+    ],
+    [
+      'an invitation',
+      '/gestao/membros',
+      { section: 'convites' },
+      'invitation-new',
+      'invitation-editor',
+      'invitation-email',
+      'Manager',
+    ],
+  ] as const;
+
+  it.each(editors)(
+    '%s: what is typed and not kept is asked about inside it; staying keeps it, giving it up closes it with nothing kept',
+    async (_name, path, params, opener, editor, field, role) => {
+      await openEditor(path, params, opener, field, role);
+      fireEvent.changeText(screen.getByTestId(field), 'primeiro@x.invalid');
+      await waitFor(async () => expect(await copies()).toHaveLength(1));
+      const failing = failDrafts();
+      try {
+        fireEvent.changeText(screen.getByTestId(field), 'segundo@x.invalid');
+        await waitFor(() => expect(failing.attempts()).toBeGreaterThan(0));
+        await wait(50);
+        backdrop(editor);
+        await screen.findByText(ASKED);
+        fireEvent.press(screen.getByTestId('leave-stay'));
+        await waitFor(() => expect(screen.queryByText(ASKED)).toBeNull());
+        expect(screen.getByTestId(field).props.value).toBe('segundo@x.invalid');
+        androidBack(editor);
+        await screen.findByText(ASKED);
+        fireEvent.press(screen.getByTestId('leave-discard'));
+        await waitFor(() =>
+          expect(screen.queryByTestId(editor, { includeHiddenElements: true })).toBeNull(),
+        );
+      } finally {
+        failing.restore();
+      }
+      // Given up: not even the text this visit kept before stays on the device.
+      await waitFor(async () => expect(await copies()).toHaveLength(0));
+    },
+  );
+
+  it.each(editors)(
+    '%s: what is typed and kept closes it at once, and is offered when it opens again',
+    async (_name, path, params, opener, editor, field, role) => {
+      await openEditor(path, params, opener, field, role);
+      fireEvent.changeText(screen.getByTestId(field), 'primeiro@x.invalid');
+      await waitFor(async () => expect(await copies()).toHaveLength(1));
+      backdrop(editor);
+      await waitFor(() =>
+        expect(screen.queryByTestId(editor, { includeHiddenElements: true })).toBeNull(),
+      );
+      expect(screen.queryByText(ASKED)).toBeNull();
+      await wait(200);
+      expect(await copies()).toHaveLength(1);
+      await press(opener);
+      await screen.findByText('Restaurar para revisão');
+    },
+  );
 });

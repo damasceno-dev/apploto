@@ -178,7 +178,7 @@ function Payment() {
     setReceipt(data as ResponseCreateTransactionJson);
     void readAfter();
     toast.show('Pagamento registrado.');
-    await draft.discard();
+    // What was sent is gone from the device already; a change made after it stays there.
     void queries.invalidateQueries({ queryKey: ['ledger', engine.getSnapshot().scope] });
     void queries.invalidateQueries({ queryKey: ['day', engine.getSnapshot().scope] });
   });
@@ -208,59 +208,69 @@ function Payment() {
     if (missing.length || bindingBlocks || cashbox.kind === 'unpaired' || intent.blocked) return;
     // What was on screen at the tap is what is sent, never input typed during the turno check.
     const tapped = input;
+    // Taken at the tap: what is typed during the turno check is newer, and stays on the device.
+    const text = draft.sending(tapped, null);
     const fresh = await binding.prepare();
     if (!fresh) return;
-    await intent.submit({
-      operation: 'fiado-payment',
-      payload: paymentRequest(tapped, id, fresh),
-    });
+    await intent.submit(
+      { operation: 'fiado-payment', payload: paymentRequest(tapped, id, fresh) },
+      text,
+    );
   };
   const current = balance.data ? presentFiadoBalanceWire(balance.data.outstandingTotal) : null;
-  if (receipt)
-    return (
-      <>
-        <TransactionReceipt
-          receipt={receipt}
-          title="Pagamento registrado no servidor"
-          onOpen={() => void shell.navigate(`/transacoes/${receipt.id}`, true)}
-          onBack={() => void shell.back()}
-        />
-        <Card title="Saldo depois do pagamento" testID="payment-after">
-          {after.status === 'pending' ? (
-            <Skeleton label="Relendo o saldo no servidor…" />
-          ) : after.status === 'ok' ? (
-            <AppText testID="payment-after-balance">
-              {presentFiadoBalanceWire(after.total).text}
-            </AppText>
-          ) : (
-            <Notice
-              kind="warning"
-              testID="payment-after-error"
-              title="O pagamento foi registrado, mas o saldo não pôde ser relido."
-              body="Nada será enviado de novo. O saldo mostrado antes do pagamento não vale mais."
-              messages={errorMessages(after.error)}
-              actions={<Button label="Reler saldo" onPress={() => void readAfter()} />}
-            />
-          )}
-          <Button
-            label="Ver extrato"
-            variant="link"
-            role="link"
-            onPress={() => void shell.navigate(`/clientes/${id}/extrato`, true)}
+  const receiptView = receipt ? (
+    <>
+      <TransactionReceipt
+        receipt={receipt}
+        title="Pagamento registrado no servidor"
+        onOpen={() => void shell.navigate(`/transacoes/${receipt.id}`, true)}
+        onBack={() => void shell.back()}
+      />
+      <Card title="Saldo depois do pagamento" testID="payment-after">
+        {after.status === 'pending' ? (
+          <Skeleton label="Relendo o saldo no servidor…" />
+        ) : after.status === 'ok' ? (
+          <AppText testID="payment-after-balance">
+            {presentFiadoBalanceWire(after.total).text}
+          </AppText>
+        ) : (
+          <Notice
+            kind="warning"
+            testID="payment-after-error"
+            title="O pagamento foi registrado, mas o saldo não pôde ser relido."
+            body="Nada será enviado de novo. O saldo mostrado antes do pagamento não vale mais."
+            messages={errorMessages(after.error)}
+            actions={<Button label="Reler saldo" onPress={() => void readAfter()} />}
           />
-        </Card>
-      </>
-    );
+        )}
+        <Button
+          label="Ver extrato"
+          variant="link"
+          role="link"
+          onPress={() => void shell.navigate(`/clientes/${id}/extrato`, true)}
+        />
+      </Card>
+    </>
+  ) : null;
+  // The receipt takes the form's place only once nothing typed is only on this screen: until then
+  // the form stays under it, with what was typed and its notices.
+  if (receiptView && !draft.aside) return receiptView;
   return (
     <>
+      {receiptView}
       <RetainedNotice
         visible={!!draft.retained}
+        draft={draft}
+        // The fields stay open while the form's request is on the way (what is typed then is a newer
+        // text, held under the receipt): so does restoring.
+        locked={false}
         onRestore={() => {
           const value = draft.retained!.input;
           draft.dismissRetained();
           setInput(() => value);
         }}
       />
+      {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
       <Card title={person.data?.name ?? 'Cliente'} testID="payment-client">
         {balance.status === 'pending' ? (
           <Skeleton label="Carregando o saldo…" />

@@ -86,19 +86,27 @@ export function ClockScreen() {
     list.isFetching ||
     !!list.error ||
     (!!current && (detail.isFetching || !!detail.error || !detail.data));
-  const tap = (date: typeof today, action: 'Open' | 'Close') =>
-    void command.run(
-      async () => {
-        const holding = await attempt.begin(date, action);
-        await mutation.mutateAsync({ data: memberTap(linked!, date, action) });
-        return holding;
-      },
-      async (holding) => {
-        await attempt.confirmed(holding);
-        await list.refetch();
-        if (current) await detail.refetch();
-      },
-    );
+  const tap = (date: typeof today, action: 'Open' | 'Close') => {
+    // On the way for every visit until it is answered and its attempt settled: none taps again meanwhile.
+    const leaving = attempt.depart();
+    if (!leaving) return;
+    void command
+      .run(
+        async () => {
+          const holding = await attempt.begin(date, action);
+          await mutation.mutateAsync({ data: memberTap(linked!, date, action) });
+          return holding;
+        },
+        async (holding) => {
+          // Answered: another visit now says its records are being read again, not that it is sent.
+          leaving.answered();
+          await attempt.confirmed(holding);
+          await list.refetch();
+          if (current) await detail.refetch();
+        },
+      )
+      .finally(leaving.land);
+  };
   return (
     <>
       <AppText>{`${formatDate(today)} · ${snapshot.selfContext?.operatorName ?? 'Operador sem vínculo'}`}</AppText>
@@ -120,7 +128,21 @@ export function ClockScreen() {
           actions={<Button label="Conferir novamente" onPress={attempt.retryCheck} />}
         />
       ) : null}
-      {attempt.held && !command.pending ? (
+      {attempt.away && !command.pending ? (
+        attempt.sending ? (
+          <Notice
+            kind="info"
+            title="Um toque seu ainda está sendo enviado."
+            body="Aguarde a resposta. Nenhum outro toque é enviado até lá."
+          />
+        ) : (
+          <Notice
+            kind="info"
+            title="Atualizando seus registros."
+            body="O envio do toque anterior terminou. Nenhum outro toque é enviado até lá."
+          />
+        )
+      ) : attempt.held && !command.pending ? (
         <AttemptReviewNotice
           uncertain={!command.postWriteError && (command.uncertain || !command.error)}
           messages={errorMessages(command.postWriteError ?? command.error)}

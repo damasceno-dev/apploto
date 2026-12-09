@@ -1,4 +1,8 @@
 import {
+  postBankMovement,
+  postBankStatementConfirm,
+  postCardSettlement,
+  postCardSettlementFeeEvidence,
   postChequeCustody,
   postChequeDeposit,
   postChequeTransactionIdConvertToFiado,
@@ -8,6 +12,10 @@ import {
   postTransactionInstallment,
   postTransactionFiadoPayment,
   postTransactionSafeDeposit,
+  type RequestBankMatchConfirmJson,
+  type RequestBankMovementJson,
+  type RequestCardFeeEvidenceJson,
+  type RequestCardSettlementJson,
   type RequestChequeConvertToFiadoJson,
   type RequestChequeCustodyJson,
   type RequestChequeDepositJson,
@@ -25,6 +33,7 @@ import type { ScopedDeviceStore, StorageScope } from '../storage/scoped';
 import { validFinancialPayload } from './request-shape';
 import { assertDeviceSafe } from '../storage/privacy';
 import { actionFailure, type ActionFailure } from './failures';
+import { readableReceipt, UnreadableReceiptError } from './sent-text';
 
 /**
  * Every contract-idempotent financial command (`Idempotency-Key`, deterministic replay). Cheque
@@ -39,7 +48,15 @@ export type FinancialIntent =
   | { operation: 'cheque-deposit'; payload: RequestChequeDepositJson; target?: null }
   | { operation: 'cheque-return'; payload: RequestChequeReturnJson; target: string }
   | { operation: 'cheque-represent'; payload: RequestChequeRepresentJson; target: string }
-  | { operation: 'cheque-convert'; payload: RequestChequeConvertToFiadoJson; target: string };
+  | { operation: 'cheque-convert'; payload: RequestChequeConvertToFiadoJson; target: string }
+  // Mobile M8 banking commands: same durable, contract-idempotent protocol (body-level versions are
+  // part of the idempotent request; a replay returns the stored response).
+  | { operation: 'bank-movement'; payload: RequestBankMovementJson; target?: null }
+  | { operation: 'card-settlement'; payload: RequestCardSettlementJson; target?: null }
+  | { operation: 'card-fee-evidence'; payload: RequestCardFeeEvidenceJson; target?: null }
+  | { operation: 'bank-match-confirm'; payload: RequestBankMatchConfirmJson; target?: null };
+/** What is sent, and the id of the send whose mark its form's text carries (none: no text kept). */
+export type SentIntent = FinancialIntent & { readonly textId?: string };
 const targeted = new Set(['cheque-return', 'cheque-represent', 'cheque-convert']);
 export interface OperationRecord {
   readonly operation: FinancialIntent['operation'];
@@ -51,9 +68,11 @@ export interface OperationRecord {
   readonly dispatches: number;
   readonly everUncertain: boolean;
   readonly firstServerMs: number | null;
+  /** The send whose mark the form's text carries (absent or null: none). */
+  readonly textId?: string | null;
 }
 export type OperationOutcome =
-  | { kind: 'confirmed'; data: unknown; deviceRecordCleared: boolean }
+  | { kind: 'confirmed'; data: unknown; deviceRecordCleared: boolean; textId: string | null }
   | { kind: 'failed'; failure: ActionFailure; record: OperationRecord }
   | {
       kind:
@@ -76,6 +95,10 @@ const operations = new Set([
   'cheque-return',
   'cheque-represent',
   'cheque-convert',
+  'bank-movement',
+  'card-settlement',
+  'card-fee-evidence',
+  'bank-match-confirm',
 ]);
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function isOperationRecord(value: unknown): value is OperationRecord {
@@ -101,6 +124,11 @@ export function isOperationRecord(value: unknown): value is OperationRecord {
     !(
       record.firstServerMs === null ||
       (typeof record.firstServerMs === 'number' && Number.isFinite(record.firstServerMs))
+    ) ||
+    !(
+      record.textId === undefined ||
+      record.textId === null ||
+      (typeof record.textId === 'string' && uuidPattern.test(record.textId))
     ) ||
     (targeted.has(record.operation)
       ? typeof record.target !== 'string' || !uuidPattern.test(record.target)
@@ -176,6 +204,30 @@ function send(record: OperationRecord, options: ApiRequestOptions) {
         headers,
         options,
       );
+    case 'bank-movement':
+      return postBankMovement(
+        JSON.parse(record.payloadJson) as RequestBankMovementJson,
+        headers,
+        options,
+      );
+    case 'card-settlement':
+      return postCardSettlement(
+        JSON.parse(record.payloadJson) as RequestCardSettlementJson,
+        headers,
+        options,
+      );
+    case 'card-fee-evidence':
+      return postCardSettlementFeeEvidence(
+        JSON.parse(record.payloadJson) as RequestCardFeeEvidenceJson,
+        headers,
+        options,
+      );
+    case 'bank-match-confirm':
+      return postBankStatementConfirm(
+        JSON.parse(record.payloadJson) as RequestBankMatchConfirmJson,
+        headers,
+        options,
+      );
   }
 }
 /** Explicit user continuation only: there is no reconnect flush, automatic mutation retry or queue. */
@@ -192,7 +244,7 @@ export class FinancialOperation {
   ) {
     this.client = engine.client();
   }
-  async submit(intent: FinancialIntent): Promise<OperationOutcome> {
+  async submit(intent: SentIntent): Promise<OperationOutcome> {
     return this.execute(intent);
   }
   async verifyAndRetry(): Promise<OperationOutcome> {
@@ -268,7 +320,25 @@ export class FinancialOperation {
       release();
     }
   }
-  private async execute(intent: FinancialIntent | null): Promise<OperationOutcome> {
+  /**
+   * Nothing left the device: its record goes back to what it was before this attempt, whatever the
+   * session is now. Left as it is, it would read as a request whose outcome is unknown. A device that
+   * cannot put it back keeps that reading, the safe one.
+   */
+  private async putBack(key: string, before: string | null | undefined) {
+    // What the record held before could not be read: it is left as it is (the safe reading).
+    if (before === undefined) return;
+    try {
+      await this.store.exclusive(() =>
+        before === null
+          ? this.store.storage.removeItem(key)
+          : this.store.storage.setItem(key, before),
+      );
+    } catch {
+      // Verified with its own key next time: a replay, never a second write.
+    }
+  }
+  private async execute(intent: SentIntent | null): Promise<OperationOutcome> {
     if (this.active) return { kind: 'in-flight' };
     if (this.engine.getSnapshot().writesPaused) return { kind: 'paused' };
     try {
@@ -327,7 +397,10 @@ export class FinancialOperation {
                 dispatches: 0,
                 everUncertain: false,
                 firstServerMs: null,
+                textId: intent.textId ?? null,
               };
+            // The same request sent again from a text marked now: that mark is the one it carries.
+            else if (intent.textId) record = { ...record, textId: intent.textId };
           }
           return record ?? { kind: 'nothing-to-retry' };
         },
@@ -352,14 +425,29 @@ export class FinancialOperation {
         firstServerMs: prepared.dispatches === 0 ? now : prepared.firstServerMs,
       };
       if (!isOperationRecord(pending)) throw new RangeError('Invalid operation record');
-      await this.store.exclusive(() =>
-        this.store.write('operation', this.scope, this.resource, pending),
-      );
-      this.store.assert(this.scope);
-      if (this.engine.getSnapshot().writesPaused) return { kind: 'paused' };
+      const key = this.store.key('operation', this.scope, this.resource);
+      // What the record held before this attempt; undefined while it has not been read. A record the
+      // device could not read is never taken for an empty one: that would remove its original key.
+      let before: string | null | undefined = undefined;
+      try {
+        await this.store.exclusive(async () => {
+          before = await this.store.storage.getItem(key);
+          await this.store.write('operation', this.scope, this.resource, pending);
+        });
+        this.store.assert(this.scope);
+      } catch (error) {
+        await this.putBack(key, before);
+        throw error;
+      }
+      if (this.engine.getSnapshot().writesPaused) {
+        await this.putBack(key, before);
+        return { kind: 'paused' };
+      }
       let response: Awaited<ReturnType<typeof send>>;
       try {
         response = await this.dispatch(pending, { client: this.client });
+        // A 2xx without what it registered is not a receipt: unknown, and verified with its key.
+        if (!readableReceipt(response)) throw new UnreadableReceiptError();
       } catch (error) {
         const failure = actionFailure(error);
         const failed: OperationRecord = {
@@ -372,13 +460,14 @@ export class FinancialOperation {
           await this.store.exclusive(() =>
             this.store.write('operation', this.scope, this.resource, failed),
           );
-        } catch (storageError) {
+        } catch {
           if (
             error instanceof SessionSupersededError ||
             this.engine.getSnapshot().scope !== this.scope.generation
           )
             return { kind: 'cancelled' };
-          throw storageError;
+          // The request left: its outcome is what it is, whatever the device could write after it.
+          // The record kept before the dispatch is still there and reads as unknown next time.
         }
         return { kind: 'failed', failure, record: failed };
       }
@@ -390,10 +479,20 @@ export class FinancialOperation {
           this.store.storage.removeItem(this.store.key('operation', this.scope, this.resource)),
         );
       } catch {
-        return { kind: 'confirmed', data: response, deviceRecordCleared: false };
+        return {
+          kind: 'confirmed',
+          data: response,
+          deviceRecordCleared: false,
+          textId: pending.textId ?? null,
+        };
       }
       this.store.assert(this.scope);
-      return { kind: 'confirmed', data: response, deviceRecordCleared: true };
+      return {
+        kind: 'confirmed',
+        data: response,
+        deviceRecordCleared: true,
+        textId: pending.textId ?? null,
+      };
     } finally {
       this.active = false;
       release();

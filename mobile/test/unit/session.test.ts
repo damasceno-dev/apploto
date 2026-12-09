@@ -1,5 +1,5 @@
 import { getBranchCurrent, getUserProfile, postTransaction, isApiError } from '@loto/api';
-import { SessionEngine } from '../../src/session/engine';
+import { clockRefreshMs, clockStaleMs, SessionEngine } from '../../src/session/engine';
 import { branchId, otherBranch, rig, response, deferred, profile } from './support';
 
 it('fails closed when secure credential reads fail', async () => {
@@ -555,4 +555,41 @@ it('API connectivity failure requires a fresh branch clock before writes can res
   held.resolve(response(current));
   await recovery;
   expect(r.engine.getSnapshot()).toMatchObject({ status: 'branch', writesPaused: false });
+});
+it('a clock check slower than the one before it does not pause writes while it is read', async () => {
+  const write = (r: ReturnType<typeof rig>) =>
+    postTransaction(
+      { date: '2026-10-27', value: 1, accountId: branchId, transactionTypeId: branchId },
+      { 'Idempotency-Key': '40000000-0000-4000-8000-000000000009' },
+      { client: r.engine.client() },
+    );
+  /** A check that starts `after` ms from the last verified clock and takes 12 seconds to answer. */
+  const during = async (after: number) => {
+    const r = rig();
+    await r.ready();
+    r.advance(after);
+    const slow = deferred<void>();
+    let reading = false;
+    r.intercept(async (path) => {
+      if (path === '/branch/current') {
+        reading = true;
+        await slow.promise;
+      }
+      return undefined;
+    });
+    const check = r.engine.refresh();
+    while (!reading) await Promise.resolve();
+    r.advance(12000);
+    const sent = await write(r).then(
+      () => true,
+      () => false,
+    );
+    slow.resolve();
+    await check;
+    expect(r.engine.getSnapshot()).toMatchObject({ status: 'branch', writesPaused: false });
+    return sent;
+  };
+  expect(await during(clockRefreshMs)).toBe(true);
+  // Starting only when the clock is already at its limit leaves it stale until the answer arrives.
+  expect(await during(clockStaleMs)).toBe(false);
 });

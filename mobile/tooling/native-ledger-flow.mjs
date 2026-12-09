@@ -207,10 +207,36 @@ const press = (id) => [
   tap(id),
   { waitForAnimationToEnd: { timeout: 3000 } },
 ];
+// A cheque action opens its sheet; a press swallowed by a settling page is pressed once more.
+const openSheet = (action) => [
+  ...press(`cheque-action-${action}`),
+  {
+    runFlow: {
+      when: { notVisible: { id: `cheque-sheet-${action}` } },
+      commands: press(`cheque-action-${action}`),
+    },
+  },
+];
 const choose = (select, value) => [
   reach(select),
   { waitForAnimationToEnd: { timeout: 3000 } },
   tap(select),
+  // iOS: a tap that landed under the sticky header opens nothing; bring the field down, tap again.
+  ...(os === 'ios'
+    ? [
+        { waitForAnimationToEnd: { timeout: 2000 } },
+        {
+          runFlow: {
+            when: { notVisible: { id: `${select}-sheet` } },
+            commands: [
+              { swipe: { start: '50%, 40%', end: '50%, 65%', duration: 400 } },
+              { waitForAnimationToEnd: { timeout: 2000 } },
+              tap(select),
+            ],
+          },
+        },
+      ]
+    : []),
   // The option itself, not the sheet wrapper (which a platform may flatten away).
   { extendedWaitUntil: { visible: { id: `${select}-option-${value}` }, timeout: 10000 } },
   { waitForAnimationToEnd: { timeout: 3000 } },
@@ -229,6 +255,15 @@ const login = (user, home = 'cockpit') => [
   { extendedWaitUntil: { visible: { id: 'login-email|session-menu' }, timeout: 60000 } },
   { waitForAnimationToEnd: { timeout: 5000 } },
   { extendedWaitUntil: { visible: { id: 'login-email|session-menu' }, timeout: 60000 } },
+  // A stored session the app could not renew at launch must be verified before anything else.
+  optional('Verificar sessão', [
+    text('Verificar sessão'),
+    { waitForAnimationToEnd: { timeout: 5000 } },
+    { waitForAnimationToEnd: { timeout: 5000 } },
+  ]),
+  // A restored client editor (an unsent draft from an interrupted run) covers the menu and Conta:
+  // discard it with its own Cancelar.
+  optional('Novo cliente', [text('Cancelar'), { waitForAnimationToEnd: { timeout: 2500 } }]),
   optional({ id: 'session-menu' }, [
     wait('navigation-menu'),
     { waitForAnimationToEnd: { timeout: 5000 } },
@@ -259,6 +294,10 @@ const login = (user, home = 'cockpit') => [
   optional('Save Password\\?', [text('Not Now')]),
   optional({ id: 'login-submit' }, [tap('login-submit')]),
   optional('Save Password\\?', [text('Not Now')]),
+  { waitForAnimationToEnd: { timeout: 5000 } },
+  // A restored client editor (an unsent draft from an interrupted run) covers the menu and Conta:
+  // discard it with its own Cancelar.
+  optional('Novo cliente', [text('Cancelar'), { waitForAnimationToEnd: { timeout: 2500 } }]),
   wait('navigation-menu'),
   ...(home === 'cockpit'
     ? [
@@ -433,9 +472,9 @@ if (journey === 'ledger-convert') {
     link(`transacoes/${target}`),
     wait('cheque-card', 60000),
     see('Reapresentado'),
-    ...press('cheque-action-convert'),
+    ...openSheet('convert'),
     ...choose('cheque-sheet-account', o.tab),
-    ...press('cheque-sheet-confirm'),
+    ...inSheet('cheque-sheet-confirm'),
     see('Convertido em fiado', 60000),
     shot('cheque-converted'),
   );
@@ -553,12 +592,44 @@ if (journey === 'ledger-fiado') {
     // Inside the editor dialog: no dismiss drag (a downward drag closes the sheet).
     ...type('client-name', name),
     ...type('client-phone', '11988887777'),
+    // Android: the keypad can cover the editor's footer; close it (Back only while it is shown).
+    ...(os === 'android'
+      ? [{ pressKey: 'Back' }, { waitForAnimationToEnd: { timeout: 1500 } }]
+      : []),
     ...press('client-save'),
-    ...press('client-return'),
+    // A save that meets a credential renewal is refused once and never replayed; the editor keeps
+    // the text and the user saves again.
+    {
+      runFlow: {
+        when: { visible: 'Não foi possível salvar\\.' },
+        commands: [{ waitForAnimationToEnd: { timeout: 3000 } }, tap('client-save')],
+      },
+    },
+    // iOS: the field searches above scrolled the list behind the editor sheet; the saved notice
+    // (and its return action) sits at the top, under the sticky header until the list is back
+    // there. A centring search would scroll it back under the header, so tap it directly.
+    ...(os === 'ios'
+      ? [
+          ...Array.from({ length: 4 }, () => ({
+            swipe: { start: '50%, 35%', end: '50%, 85%', duration: 400 },
+          })),
+          { waitForAnimationToEnd: { timeout: 3000 } },
+          tap('client-return'),
+          { waitForAnimationToEnd: { timeout: 3000 } },
+        ]
+      : press('client-return')),
     wait('create-type', 60000),
-    ...below(see(name)),
+    // The returned client and the typed amount sit below the fold on iOS: scroll to each first.
+    ...(os === 'ios' ? [find('.*' + esc(name) + '.*')] : []),
+    see(name),
     shot('create-fiado-client-returned'),
-    see('40,00'),
+    // iOS exposes a money field's value in its spoken form ("quarenta reais"), not as "40,00".
+    ...(os === 'ios'
+      ? [
+          find('.*(40,00|quarenta reais).*'),
+          { extendedWaitUntil: { visible: '.*(40,00|quarenta reais).*', timeout: 30000 } },
+        ]
+      : [see('40,00')]),
     ...atBottom('create-save', 'Salvar'),
     wait('ledger-receipt-generated', 60000),
     shot('create-fiado-receipt'),
@@ -641,6 +712,8 @@ if (journey === 'ledger-cheque') {
     text('Gerar mensais'),
     ...fill('plan-first-due', due(1)),
     ...fill('plan-count', '3'),
+    // The accepted schedule and its confirmation sit below the fold on iOS: scroll to them.
+    ...(os === 'ios' ? [find({ id: 'plan-accept' })] : []),
     wait('plan-accept', 60000),
     ...below(see('CH PRE (3/3)')),
     shot('plan-schedule'),
@@ -655,27 +728,32 @@ if (journey === 'ledger-cheque') {
     shot('plan-finalized'),
     scrollTo('Abrir parcela'),
     text('Abrir parcela'),
+    // The installment's transaction card can fill the screen: the cheque card is below it (iOS
+    // centres it, so its state line is on screen too).
+    find({ id: 'cheque-card' }),
+    ...(os === 'ios' ? [center('cheque-card', true)] : []),
     wait('cheque-card', 60000),
     see('No caixa'),
-    ...press('cheque-action-custody'),
+    ...openSheet('custody'),
     ...choose('cheque-sheet-account', d.safe),
-    ...press('cheque-sheet-confirm'),
+    // The confirm sits in the sheet's pinned footer: no centring drag (it would move the sheet).
+    ...inSheet('cheque-sheet-confirm'),
     see('No cofre', 60000),
     shot('cheque-in-safe'),
-    ...press('cheque-action-deposit'),
+    ...openSheet('deposit'),
     ...choose('cheque-sheet-account', s.ledger.bank),
-    ...press('cheque-sheet-confirm'),
+    ...inSheet('cheque-sheet-confirm'),
     see('pendente de confirmação', 60000),
     shot('cheque-deposited'),
-    ...press('cheque-action-return'),
+    ...openSheet('return'),
     ...search('cheque-sheet-client', 'E2E', d.client),
     ...fill('cheque-sheet-next', due(2)),
     ...fill('cheque-sheet-reason', '11'),
-    ...press('cheque-sheet-confirm'),
+    ...inSheet('cheque-sheet-confirm'),
     see('Devolvido', 60000),
     shot('cheque-returned'),
-    ...press('cheque-action-represent'),
-    ...press('cheque-sheet-confirm'),
+    ...openSheet('represent'),
+    ...inSheet('cheque-sheet-confirm'),
     see('Reapresentado (aguardando depósito)', 60000),
     shot('cheque-represented'),
     scrollTo('Voltar para Plano de cheque pré-datado'),
@@ -683,11 +761,13 @@ if (journey === 'ledger-cheque') {
     see('Plano de cheques · Ativo', 60000),
     scrollTo('2. '),
     { tapOn: { text: 'Abrir parcela', index: 1 } },
+    find({ id: 'cheque-card' }),
+    ...(os === 'ios' ? [center('cheque-card', true)] : []),
     wait('cheque-card', 60000),
-    ...press('cheque-action-convert'),
+    ...openSheet('convert'),
     ...search('cheque-sheet-client', 'E2E', d.client),
     ...choose('cheque-sheet-account', o.tab),
-    ...press('cheque-sheet-confirm'),
+    ...inSheet('cheque-sheet-confirm'),
     see('Convertido em fiado', 60000),
     shot('cheque-converted'),
   );

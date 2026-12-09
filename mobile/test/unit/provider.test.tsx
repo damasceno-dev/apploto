@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { useGetBranchCurrent, usePutTimeentry } from '@loto/api/queries';
 import { SessionProvider, useSession, useScopedApiClient } from '../../src/session/provider';
 import { sessionGate, platformGate } from '../../src/session/gate';
+import { clockRefreshMs, clockStaleMs } from '../../src/session/engine';
 import { branchId, otherBranch, rig, response, profile } from './support';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { configureApiClient } from '@loto/api';
@@ -154,5 +155,22 @@ it('destroys mutation GC timers when a scope unmounts without changing their def
     scheduled.mockRestore();
     cleared.mockRestore();
     dispose.mockRestore();
+  }
+});
+it('verifies the session again well before the verified clock goes stale', async () => {
+  const r = rig();
+  const timers = jest.spyOn(globalThis, 'setInterval');
+  try {
+    const view = render(
+      <SessionProvider engine={r.engine}>
+        <Text>app</Text>
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(r.engine.getSnapshot().status).toBe('anonymous'));
+    expect(timers.mock.calls.filter(([, delay]) => delay === clockRefreshMs)).toHaveLength(1);
+    expect(clockRefreshMs).toBeLessThanOrEqual(clockStaleMs - 15000);
+    view.unmount();
+  } finally {
+    timers.mockRestore();
   }
 });

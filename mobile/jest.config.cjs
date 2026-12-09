@@ -1,7 +1,11 @@
 module.exports = {
   preset: 'jest-expo',
   setupFiles: ['<rootDir>/test/unit/setup.ts'],
+  setupFilesAfterEnv: ['<rootDir>/test/unit/setup-after-env.ts'],
   testMatch: ['<rootDir>/test/unit/**/*.test.ts', '<rootDir>/test/unit/**/*.test.tsx'],
+  // A file's first test also loads the screens it renders: several seconds on a slow or busy machine,
+  // past Jest's default of 5 seconds.
+  testTimeout: 20000,
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
     '^@loto/api$': '<rootDir>/../shared/api/src/index.ts',

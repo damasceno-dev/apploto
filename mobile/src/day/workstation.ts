@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSession } from '@/session/provider';
 import type { StorageScope } from '@/storage/scoped';
+import { inOrder } from '@/storage/in-order';
 import { isWorkstationChoice, type WorkstationChoice } from './contracts';
 
 /**
@@ -21,8 +22,12 @@ export function useWorkstationChoice(today: string) {
   }>({ status: 'loading', choice: null, problem: null, scope: snapshot.scope, today });
   useEffect(() => {
     let active = true;
-    void (async () => {
-      const scope = await store.scope();
+    // Reads, choices and clears run in the order asked: an earlier choice never lands after a later
+    // one, and a read sees the last one asked. Each acts only in the session scope it was asked in
+    // (`store.scope`): one that waited while the branch changed touches nothing of the new branch.
+    const asked = snapshot.scope;
+    void inOrder(store.storage, 'loto.workstation', async () => {
+      const scope = await store.scope(asked);
       const raw = await store.storage.getItem(keyOf(scope));
       store.assert(scope);
       let choice: WorkstationChoice | null = null;
@@ -36,7 +41,7 @@ export function useWorkstationChoice(today: string) {
       if (raw !== null && !choice) await store.storage.removeItem(keyOf(scope));
       if (active)
         setState({ status: 'ready', choice, problem: null, scope: scope.generation, today });
-    })().catch(() => {
+    }).catch(() => {
       if (active)
         setState({
           status: 'ready',
@@ -53,11 +58,14 @@ export function useWorkstationChoice(today: string) {
   const choose = useCallback(
     async (accountId: string) => {
       const choice: WorkstationChoice = { v: 1, date: today, accountId };
+      const asked = snapshot.scope;
       setState((s) => ({ ...s, choice, problem: null }));
       try {
-        const scope = await store.scope();
-        await store.storage.setItem(keyOf(scope), JSON.stringify(choice));
-        store.assert(scope);
+        await inOrder(store.storage, 'loto.workstation', async () => {
+          const scope = await store.scope(asked);
+          await store.storage.setItem(keyOf(scope), JSON.stringify(choice));
+          store.assert(scope);
+        });
       } catch {
         setState((s) => ({
           ...s,
@@ -65,17 +73,20 @@ export function useWorkstationChoice(today: string) {
         }));
       }
     },
-    [store, today],
+    [store, today, snapshot.scope],
   );
   const clear = useCallback(async () => {
+    const asked = snapshot.scope;
     setState((s) => ({ ...s, choice: null }));
     try {
-      const scope = await store.scope();
-      await store.storage.removeItem(keyOf(scope));
+      await inOrder(store.storage, 'loto.workstation', async () => {
+        const scope = await store.scope(asked);
+        await store.storage.removeItem(keyOf(scope));
+      });
     } catch {
       /* The in-memory choice is already cleared; a stale device copy is ignored by date. */
     }
-  }, [store]);
+  }, [store, snapshot.scope]);
   const current = state.scope === snapshot.scope && state.today === today;
   return {
     status: current ? state.status : ('loading' as const),

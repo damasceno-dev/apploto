@@ -25,6 +25,27 @@ interface FieldContextValue {
 }
 
 const FieldContext = createContext<FieldContextValue | null>(null);
+/** Every field control (`useFieldControl`) inside a `FieldsLocked` that holds is closed. */
+const FieldsLockedContext = createContext(false);
+
+/**
+ * Closes every field control inside while `locked` (each control built on `useFieldControl`; not
+ * buttons): a command's fields follow its `locked` (on the way, or its outcome unknown), so nothing
+ * is typed that its answer would take away with the form. A button that changes the form's content
+ * follows `locked` itself.
+ */
+export function FieldsLocked({
+  locked,
+  children,
+}: {
+  readonly locked: boolean;
+  readonly children: ReactNode;
+}) {
+  const outer = useContext(FieldsLockedContext);
+  return (
+    <FieldsLockedContext.Provider value={outer || locked}>{children}</FieldsLockedContext.Provider>
+  );
+}
 
 export interface OwnFieldState {
   readonly disabled?: boolean;
@@ -42,7 +63,8 @@ export interface OwnFieldState {
  */
 export function useFieldControl(own: OwnFieldState) {
   const field = useContext(FieldContext);
-  const disabled = Boolean(own.disabled) || Boolean(field?.disabled);
+  const locked = useContext(FieldsLockedContext);
+  const disabled = Boolean(own.disabled) || Boolean(field?.disabled) || locked;
   const readOnly = Boolean(own.readOnly) || Boolean(field?.readOnly);
   const required = Boolean(own.required) || Boolean(field?.required);
   const invalid = Boolean(own.invalid) || Boolean(field?.error);
@@ -104,9 +126,20 @@ export function FormField({
   const registerFocus = useCallback((focus: (() => void) | null) => {
     focusRef.current = focus;
   }, []);
+  const locked = useContext(FieldsLockedContext);
+  const off = disabled || locked;
   const value = useMemo<FieldContextValue>(
-    () => ({ label, helper, error, required, disabled, disabledReason, readOnly, registerFocus }),
-    [label, helper, error, required, disabled, disabledReason, readOnly, registerFocus],
+    () => ({
+      label,
+      helper,
+      error,
+      required,
+      disabled: off,
+      disabledReason,
+      readOnly,
+      registerFocus,
+    }),
+    [label, helper, error, required, off, disabledReason, readOnly, registerFocus],
   );
   return (
     <FieldContext.Provider value={value}>
@@ -123,7 +156,7 @@ export function FormField({
         >
           <AppText
             variant="label"
-            tone={disabled ? 'disabled' : 'primary'}
+            tone={off ? 'disabled' : 'primary'}
             importantForAccessibility="no"
             accessibilityElementsHidden
           >

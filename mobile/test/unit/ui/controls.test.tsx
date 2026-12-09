@@ -7,6 +7,7 @@ import {
   Checkbox,
   DateField,
   DayStepper,
+  FieldsLocked,
   FormField,
   MonthField,
   MoneyInput,
@@ -124,6 +125,43 @@ describe('FormField state inheritance', () => {
     expect(fromField.props.accessibilityLabel).toBe('Campo indisponível');
     expect(fromField.props.accessibilityHint).toContain('Erro: Obrigatório');
     expect(fromField.props.accessibilityHint).toContain('Escolha a filial primeiro');
+  });
+
+  test('FieldsLocked closes every control inside it, in a field or not, and dims the field label', async () => {
+    const ui = (locked: boolean, inner: boolean) => (
+      <FieldsLocked locked={locked}>
+        <TextField
+          value=""
+          onChangeText={() => undefined}
+          accessibilityLabel="Solto"
+          testID="loose"
+        />
+        <FormField label="Rótulo">
+          <TextField value="" onChangeText={() => undefined} testID="framed" />
+        </FormField>
+        <FieldsLocked locked={inner}>
+          <TextField
+            value=""
+            onChangeText={() => undefined}
+            accessibilityLabel="Aninhado"
+            testID="nested"
+          />
+        </FieldsLocked>
+      </FieldsLocked>
+    );
+    const label = () => screen.getByText('Rótulo', { includeHiddenElements: true });
+    const view = renderThemed(ui(true, false));
+    // An inner lock that does not hold never opens what an outer one closes.
+    for (const id of ['loose', 'framed', 'nested'])
+      expect((await screen.findByTestId(id)).props.editable).toBe(false);
+    expect(styleOf(label()).color).toBe(light.sem.text.disabled);
+    view.rerenderThemed(ui(false, false));
+    for (const id of ['loose', 'framed', 'nested'])
+      expect(screen.getByTestId(id).props.editable).toBe(true);
+    expect(styleOf(label()).color).toBe(light.sem.text.primary);
+    view.rerenderThemed(ui(false, true));
+    expect(screen.getByTestId('loose').props.editable).toBe(true);
+    expect(screen.getByTestId('nested').props.editable).toBe(false);
   });
 
   test('an explicit invalid=false cannot remove the field error state', async () => {

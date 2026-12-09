@@ -9,7 +9,12 @@ const config: ExpoConfig = {
   userInterfaceStyle: 'automatic',
   ios: { bundleIdentifier: 'com.example.lotero.development' },
   android: { package: 'com.example.lotero.development' },
-  plugins: ['expo-router', ['expo-secure-store', { configureAndroidBackup: true }]],
+  plugins: [
+    'expo-router',
+    ['expo-secure-store', { configureAndroidBackup: true }],
+    './plugins/android-one-shot-writes',
+    './plugins/native-build-identity',
+  ],
   experiments: { typedRoutes: true },
 };
 

@@ -76,6 +76,7 @@ import {
   AccountField,
   AmountField,
   ClientField,
+  useClientReturn,
   DateTimeFields,
   DescriptionField,
   OperatorField,
@@ -136,11 +137,19 @@ export function NewPlanScreen() {
     client: null,
     restored: false,
   });
-  if (
-    returnedClient &&
-    (adopted.client !== returnedClient || (!adopted.restored && draft.retained))
-  ) {
-    const restoring = !adopted.restored && !!draft.retained;
+  // A text that was sent is never restored on its own: it waits for the person's check. Nor is one
+  // while a send of this form is on the way or its outcome is not read here yet (`held`): what is
+  // offered then may be what that send registers. What was typed here meanwhile is never replaced:
+  // the copy stays offered.
+  const clientReturn = useClientReturn('plan-new', draft.mine);
+  const restorable =
+    !!draft.retained &&
+    clientReturn.owns(draft.retained.revision, returnedClient) &&
+    !draft.retained.sent &&
+    !draft.held &&
+    !touched;
+  if (returnedClient && (adopted.client !== returnedClient || (!adopted.restored && restorable))) {
+    const restoring = !adopted.restored && restorable;
     const base = restoring ? draft.retained!.input : input;
     if (restoring) {
       draft.dismissRetained();
@@ -160,7 +169,7 @@ export function NewPlanScreen() {
         ? 'Plano registrado em rascunho.'
         : 'Plano registrado.',
     );
-    await draft.discard();
+    // What was sent is gone from the device already; a change made after it stays there.
     void queries.invalidateQueries({ queryKey: ['ledger', engine.getSnapshot().scope] });
     void queries.invalidateQueries({ queryKey: ['day', engine.getSnapshot().scope] });
   });
@@ -214,6 +223,8 @@ export function NewPlanScreen() {
     if (!accepted || bindingBlocks || intent.blocked) return;
     // Bind the send to the exact schedule the person accepted: the input and signature at the tap.
     const acceptedInput = input;
+    // Taken at the tap: what is typed during the turno check is newer, and stays on the device.
+    const text = draft.sending(acceptedInput, null);
     const acceptedSignature = signature;
     setChangedWhileChecking(false);
     const fresh = await binding.prepare();
@@ -222,37 +233,49 @@ export function NewPlanScreen() {
       setChangedWhileChecking(true);
       return;
     }
-    await intent.submit({
-      operation: 'installment',
-      payload: planRequest(acceptedInput, fresh, saveAsDraft),
-    });
-  };
-  if (receipt) {
-    const origin = receipt.installments[0]?.id;
-    return (
-      <Card title="Plano registrado no servidor" testID="plan-receipt">
-        <AppText>{`${formatCount(receipt.installments.length)} parcelas · ${receipt.installments[0]?.status === 'Draft' ? 'em rascunho' : 'ativas'}`}</AppText>
-        {receipt.installments.map((row) => (
-          <AppText
-            key={row.id}
-            variant="helper"
-          >{`${businessDay(row.dueDate)} · ${formatBrlWire(row.value)}`}</AppText>
-        ))}
-        {origin ? (
-          <Button
-            label="Abrir o plano"
-            testID="plan-receipt-open"
-            onPress={() => void shell.navigate(`/transacoes/cheque-pre-datado/${origin}`, true)}
-          />
-        ) : null}
-        <Button label="Voltar" variant="link" role="link" onPress={() => void shell.back()} />
-      </Card>
+    await intent.submit(
+      { operation: 'installment', payload: planRequest(acceptedInput, fresh, saveAsDraft) },
+      text,
     );
-  }
+  };
+  const origin = receipt?.installments[0]?.id;
+  const receiptView = receipt ? (
+    <Card title="Plano registrado no servidor" testID="plan-receipt">
+      <AppText>{`${formatCount(receipt.installments.length)} parcelas · ${receipt.installments[0]?.status === 'Draft' ? 'em rascunho' : 'ativas'}`}</AppText>
+      {receipt.installments.map((row) => (
+        <AppText
+          key={row.id}
+          variant="helper"
+        >{`${businessDay(row.dueDate)} · ${formatBrlWire(row.value)}`}</AppText>
+      ))}
+      {origin ? (
+        <Button
+          label="Abrir o plano"
+          testID="plan-receipt-open"
+          onPress={() => void shell.navigate(`/transacoes/cheque-pre-datado/${origin}`, true)}
+        />
+      ) : null}
+      <Button
+        label="Voltar"
+        variant="link"
+        role="link"
+        testID="plan-receipt-back"
+        onPress={() => void shell.back()}
+      />
+    </Card>
+  ) : null;
+  // The receipt takes the form's place only once nothing typed is only on this screen: until then
+  // the form stays under it, with what was typed and its notices.
+  if (receiptView && !draft.aside) return receiptView;
   return (
     <>
+      {receiptView}
       <RetainedNotice
         visible={!!draft.retained}
+        draft={draft}
+        // The fields stay open while the form's request is on the way (what is typed then is a newer
+        // text, held under the receipt): so does restoring.
+        locked={false}
         onRestore={() => {
           const value = draft.retained!.input;
           draft.dismissRetained();
@@ -325,6 +348,7 @@ export function NewPlanScreen() {
           onTime={(time) => setInput((p) => ({ ...p, time }))}
         />
         <ClientField
+          newClient={clientReturn.open}
           testID="plan-client"
           clients={clients.data}
           status={clients.status}

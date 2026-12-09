@@ -29,16 +29,17 @@ const metrics = {
 };
 afterEach(() => jest.useRealTimers());
 
-async function journey() {
+type Barrier = {
+  entered: ReturnType<typeof deferred<void>>;
+  release: ReturnType<typeof deferred<void>>;
+};
+/** `dayWrite`: the new day's save is sent and its answer held; the journey stops there. */
+async function journey(dayWrite: Barrier | null = null) {
   for (const key of await nativeDeviceStore.getAllKeys()) await nativeDeviceStore.removeItem(key);
   const r = rig();
   r.role('Manager');
   await r.ready();
   let saved: ResponseTimeEntryJson | null = null;
-  type Barrier = {
-    entered: ReturnType<typeof deferred<void>>;
-    release: ReturnType<typeof deferred<void>>;
-  };
   let renewal: Barrier | null = null;
   let segmentWrite: Barrier | null = null;
   r.intercept(async (path, init) => {
@@ -59,6 +60,10 @@ async function journey() {
         totalPages: 1,
       });
     if (path === '/timeentry' && init.method === 'PUT') {
+      if (dayWrite) {
+        dayWrite.entered.resolve();
+        await dayWrite.release.promise;
+      }
       const input = JSON.parse(String(init.body));
       saved = {
         ...input,
@@ -141,6 +146,10 @@ async function journey() {
   fireEvent.changeText(screen.getByTestId('segment-in'), '27/10/2026 06:00');
   fireEvent.changeText(screen.getByTestId('segment-out'), '27/10/2026 07:00');
   fireEvent.press(screen.getByTestId('time-save-day'));
+  if (dayWrite) {
+    await act(async () => dayWrite.entered.promise);
+    return { r, mounted, renewWhileEditing, holdWrite };
+  }
   await waitFor(() => expect(mounted.getPathname()).toBe('/gestao/ponto/' + id));
   await screen.findByTestId('time-resource-ready');
   await waitFor(() =>
@@ -148,7 +157,8 @@ async function journey() {
   );
   fireEvent.press(screen.getByTestId('time-edit-segment-1'));
   fireEvent.changeText(screen.getByTestId('segment-edit-in'), '27/10/2026 05:45');
-  async function renewWhileEditing(waitForWriteReady = true) {
+  /** `surfaces`: the pickers or confirmations open when the renewal starts; they wait under it. */
+  async function renewWhileEditing(waitForWriteReady = true, surfaces = 0) {
     renewal = { entered: deferred<void>(), release: deferred<void>() };
     let refreshing: Promise<void> | undefined;
     await act(async () => {
@@ -159,9 +169,13 @@ async function journey() {
     try {
       expect(r.engine.getSnapshot().status).toBe('recovering');
       expect(screen.getByTestId('time-session-pause')).toBeTruthy();
+      // None is added to the native modals, and the open one shows nothing of itself.
       expect(
         screen.UNSAFE_queryAllByType(Modal).filter((modal) => modal.props.visible),
-      ).toHaveLength(0);
+      ).toHaveLength(surfaces);
+      expect(
+        screen.queryAllByTestId('surface-session-pause', { includeHiddenElements: true }),
+      ).toHaveLength(surfaces);
       expect(
         screen.getByTestId('branch-content', { includeHiddenElements: true }).props.style,
       ).toMatchObject({ opacity: 0 });
@@ -173,6 +187,12 @@ async function journey() {
         screen.getByTestId('time-save-segment', { includeHiddenElements: true }).props
           .accessibilityState.disabled,
       ).toBe(true);
+      // A field that stopped being editable would lose the keyboard, and what is typed meanwhile.
+      // Only a write in flight closes it.
+      expect(
+        screen.getByTestId('segment-edit-in', { includeHiddenElements: true }).props.editable ??
+          true,
+      ).toBe(waitForWriteReady);
     } finally {
       await act(async () => {
         renewal!.release.resolve();
@@ -188,16 +208,12 @@ async function journey() {
         ).toBe(false),
       );
   }
-  return {
-    r,
-    mounted,
-    renewWhileEditing,
-    holdWrite: () => {
-      const barrier: Barrier = { entered: deferred<void>(), release: deferred<void>() };
-      segmentWrite = barrier;
-      return barrier;
-    },
-  };
+  function holdWrite() {
+    const barrier: Barrier = { entered: deferred<void>(), release: deferred<void>() };
+    segmentWrite = barrier;
+    return barrier;
+  }
+  return { r, mounted, renewWhileEditing, holdWrite };
 }
 
 it('keeps post-create editing and a confirmed write across renewal and real Router presentation updates', async () => {
@@ -240,6 +256,21 @@ it('keeps post-create editing and a confirmed write across renewal and real Rout
   j.mounted.unmount();
 });
 
+it('a new day saved after its screen was left takes no other screen’s place', async () => {
+  const write: Barrier = { entered: deferred<void>(), release: deferred<void>() };
+  const j = await journey(write);
+  await act(async () => router.push('/turno/hoje'));
+  await waitFor(() => expect(j.mounted.getPathname()).toBe('/turno/hoje'));
+  await act(async () => write.release.resolve());
+  await act(async () => jest.advanceTimersByTimeAsync(200));
+  // It was saved, once; the person stays where they went.
+  expect(
+    j.r.calls.filter((call) => call.path === '/timeentry' && call.method === 'PUT'),
+  ).toHaveLength(1);
+  expect(j.mounted.getPathname()).toBe('/turno/hoje');
+  j.mounted.unmount();
+});
+
 it('does not retain the verified view for a different branch claim or a revoked role', async () => {
   const j = await journey();
   const reads = j.r.calls.filter((call) => call.path.startsWith('/timeentry')).length;
@@ -262,20 +293,20 @@ it('does not retain the verified view for a different branch claim or a revoked 
   j.mounted.unmount();
 });
 
-it('suspends and restores a picker and confirmation without stacking native modals during renewal', async () => {
+it('a picker and a confirmation wait under the renewal, without stacking native modals', async () => {
   const j = await journey();
   fireEvent.press(screen.getByTestId('time-status'));
   expect(screen.UNSAFE_queryAllByType(Modal).filter((modal) => modal.props.visible)).toHaveLength(
     1,
   );
-  await j.renewWhileEditing();
+  await j.renewWhileEditing(true, 1);
   expect(screen.UNSAFE_queryAllByType(Modal).filter((modal) => modal.props.visible)).toHaveLength(
     1,
   );
   fireEvent.press(screen.getByTestId('time-status-option-Present'));
   fireEvent.press(screen.getByTestId('time-remove-segment-1'));
   await screen.findByText('Remover segmento');
-  await j.renewWhileEditing();
+  await j.renewWhileEditing(true, 1);
   await screen.findByText('Remover segmento');
   fireEvent.press(screen.getByRole('button', { name: 'Voltar' }));
   expect(screen.getByTestId('segment-edit-in').props.value).toBe('27/10/2026 05:45');

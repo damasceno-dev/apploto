@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react';
 import { parseCalendarDate, accountTypeLabels, type CalendarDate } from '@loto/core';
 import type { ResponseClientJson, ResponseOperatorJson } from '@loto/api';
 import { useSession } from '@/session/provider';
 import { useShell } from '@/shell/provider';
+import { CLIENT_DELIVERY, type ClientDelivery } from '@/data/navigation';
 import { Button, DateField, FormField, Select, TimeField, TextField } from '@/ui';
 import { CountMoneyField } from '@/day/arithmetic';
 import type { Digits } from '@/day/contracts';
@@ -107,6 +109,7 @@ export function ClientField({
   testID,
   locked,
   lockedReason,
+  newClient,
 }: {
   clients: readonly ResponseClientJson[] | undefined;
   status: string;
@@ -117,8 +120,11 @@ export function ClientField({
   testID: string;
   locked?: boolean;
   lockedReason?: string;
+  /** Opens Clientes to create one (`/clientes?section=new` from the shell by default). */
+  newClient?: () => void;
 }) {
   const shell = useShell();
+  const create = newClient ?? (() => void shell.navigate('/clientes?section=new', true));
   return (
     <FormField
       label="Cliente"
@@ -138,7 +144,7 @@ export function ClientField({
         emptyText="Nenhum cliente cadastrado."
         emptyAction={{
           label: 'Cadastrar cliente',
-          onPress: () => void shell.navigate('/clientes?section=new', true),
+          onPress: create,
         }}
         options={(clients ?? []).map((client) => ({ value: client.id, label: client.name }))}
       />
@@ -147,7 +153,7 @@ export function ClientField({
           label="Cadastrar cliente"
           variant="link"
           testID={`${testID}-new`}
-          onPress={() => void shell.navigate('/clientes?section=new', true)}
+          onPress={create}
         />
       )}
     </FormField>
@@ -290,4 +296,39 @@ export function DescriptionField({
       />
     </FormField>
   );
+}
+
+/**
+ * Clientes opened from a form to create a client. On the way back with that client, the one text
+ * restored on its own is the text kept by the visit that opened Clientes (its revision on the device,
+ * read as it is then: a send of it marks it again, or not), and only on the return Clientes made with
+ * the client it created (`CLIENT_DELIVERY`), taken once by the form's next visit: a trip given up
+ * (Back, the drawer) delivers nothing, so a later link with a client restores nothing on its own. Any
+ * other text keeps the explicit Restaurar offer. Both are kept for the session scope (`scoped`).
+ */
+export function useClientReturn(form: 'create' | 'plan-new', mine: () => string | null) {
+  const shell = useShell();
+  const key = `ledger/client-return/${form}`;
+  // The return that ended here, if any, is this visit's alone: taken once.
+  const [trip] = useState(() => ({
+    opener: shell.scoped.get(key) as (() => string | null) | undefined,
+    delivery: shell.scoped.get(CLIENT_DELIVERY) as ClientDelivery | undefined,
+  }));
+  useEffect(() => {
+    if (trip.delivery && shell.scoped.get(CLIENT_DELIVERY) === trip.delivery)
+      shell.scoped.delete(CLIENT_DELIVERY);
+  }, [shell.scoped, trip]);
+  return {
+    open: () =>
+      void shell.navigate('/clientes?section=new', true).then((opened) => {
+        if (opened) shell.scoped.set(key, mine);
+      }),
+    /** The text `revision` is the one the visit that opened Clientes kept, back with `clientId`. */
+    owns: (revision: string, clientId: string | null) =>
+      !!trip.opener &&
+      !!clientId &&
+      trip.delivery?.origin === form &&
+      trip.delivery.clientId === clientId &&
+      trip.opener() === revision,
+  };
 }

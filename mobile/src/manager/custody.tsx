@@ -278,6 +278,9 @@ export function DiscrepancyPanel({
   };
   const busy = attribute.pending || adjust.pending;
   const done = !!receipt;
+  // Its fields close while the attribution or the adjustment is on the way or its outcome is unknown
+  // (`locked`): a retry sends what was sent, and its receipt closes the form.
+  const closed = done || attribute.locked || adjust.locked;
   return (
     <Card title="Divergência de abertura" testID="discrepancy-panel">
       <AppText variant="helper">
@@ -337,7 +340,7 @@ export function DiscrepancyPanel({
             <RadioGroup
               value={target}
               onValueChange={(v) => setTarget(v as AttributionTarget)}
-              disabled={done || busy}
+              disabled={closed}
               testID="discrepancy-target"
             >
               {options.map((o: AttributionTarget) => (
@@ -361,7 +364,7 @@ export function DiscrepancyPanel({
                 max={parseCalendarDate(today) ?? undefined}
                 today={parseCalendarDate(today) ?? undefined}
                 onValueChange={(d) => setPosted(d ? String(d) : '')}
-                disabled={done || busy}
+                disabled={closed}
               />
             </FormField>
           ) : null}
@@ -372,7 +375,7 @@ export function DiscrepancyPanel({
               value={reason}
               maxLength={500}
               onChangeText={setReason}
-              disabled={done || busy}
+              disabled={closed}
             />
           </FormField>
           <Button

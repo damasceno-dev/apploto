@@ -18,7 +18,7 @@ import {
   onlineManager,
 } from '@tanstack/react-query';
 import { configureApiClient, clearApiClientConfiguration, type ApiClient } from '@loto/api';
-import { SessionEngine } from './engine';
+import { clockRefreshMs, SessionEngine } from './engine';
 import { readApiConfiguration } from '../config/api';
 import {
   nativeCredentials,
@@ -112,7 +112,7 @@ export function SessionProvider({
     });
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') void engine.refresh().catch(() => undefined);
-    }, 60000);
+    }, clockRefreshMs);
     return () => {
       active.remove();
       unsubscribe();

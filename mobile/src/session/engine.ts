@@ -39,6 +39,15 @@ const storageCopy =
 const messagesOf = (error: unknown) => (isApiError(error) ? error.errorMessages : []);
 
 /** One mobile identity and at most one branch. No credential is exposed in snapshots/cache. */
+/** A branch write needs a server clock verified within this time. */
+export const clockStaleMs = 60_000;
+/**
+ * How often the session is verified again. Well inside `clockStaleMs`: a check that answers later
+ * than the one before it would otherwise find the clock already stale, and writes paused, until it
+ * answers.
+ */
+export const clockRefreshMs = 45_000;
+
 export class SessionEngine {
   private envelope: CredentialEnvelope | null = null;
   private profile: ResponseUserProfileJson | null = null;
@@ -113,7 +122,7 @@ export class SessionEngine {
       !next.foreground ||
       !next.clock ||
       this.lastClockAt === null ||
-      this.options.monotonicNow() - this.lastClockAt > 60000 ||
+      this.options.monotonicNow() - this.lastClockAt > clockStaleMs ||
       this.closing ||
       !!this.renewal;
     this.snapshot = next;
@@ -387,7 +396,7 @@ export class SessionEngine {
         this.snapshot.branch?.id !== id ||
         this.snapshot.clock?.branch.id !== id ||
         this.lastClockAt === null ||
-        this.options.monotonicNow() - this.lastClockAt > 60000
+        this.options.monotonicNow() - this.lastClockAt > clockStaleMs
       )
         throw error;
     }
@@ -879,7 +888,7 @@ export class SessionEngine {
         method !== 'GET' &&
         (this.snapshot.writesPaused ||
           this.lastClockAt === null ||
-          this.options.monotonicNow() - this.lastClockAt > 60000)
+          this.options.monotonicNow() - this.lastClockAt > clockStaleMs)
       )
         throw new SessionGateError();
     };

@@ -50,6 +50,10 @@ const names = [
   'RequestChequeReturnJson',
   'RequestChequeRepresentJson',
   'RequestChequeConvertToFiadoJson',
+  'RequestBankMovementJson',
+  'RequestCardSettlementJson',
+  'RequestCardFeeEvidenceJson',
+  'RequestBankMatchConfirmJson',
 ];
 const schemas = {};
 function collect(name) {

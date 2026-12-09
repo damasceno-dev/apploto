@@ -42,7 +42,9 @@ import {
   ConfirmDialog,
   Disclosure,
   EmptyState,
+  FieldsLocked,
   FormField,
+  moveFocusTo,
   Notice,
   Overlay,
   Radio,
@@ -51,7 +53,6 @@ import {
   Switch,
   Tabs,
   TextField,
-  moveFocusTo,
   useToast,
 } from '@/ui';
 import {
@@ -330,7 +331,7 @@ export function CategoriesScreen() {
           <CategoryEditor
             key={dialog.kind === 'category-new' ? 'new' : dialog.category.id}
             category={dialog.kind === 'category-edit' ? dialog.category : null}
-            visible={reads}
+            visible
             returnFocus={trigger}
             onClose={() => setDialog(null)}
             refetch={refetch}
@@ -341,18 +342,13 @@ export function CategoriesScreen() {
             type={dialog.kind === 'type-edit' ? dialog.type : null}
             categories={categoryList}
             types={typeList}
-            visible={reads}
+            visible
             returnFocus={trigger}
             onClose={() => setDialog(null)}
             refetch={refetch}
           />
         ) : (
-          <Deactivation
-            dialog={dialog}
-            visible={reads}
-            onClose={() => setDialog(null)}
-            refetch={refetch}
-          />
+          <Deactivation dialog={dialog} visible onClose={() => setDialog(null)} refetch={refetch} />
         )
       ) : null}
     </>
@@ -410,7 +406,6 @@ function CategoryEditor({
     const candidate = inputRef.current;
     void command.run(
       async () => {
-        const kept = await draft.keep(candidate, base);
         const result = category
           ? await update.mutateAsync({ categoryId: category.id, data: { name: candidate.name } })
           : await create.mutateAsync({
@@ -419,17 +414,17 @@ function CategoryEditor({
                 defaultDirection: candidate.defaultDirection as Direction,
               },
             });
-        return { kept, result };
+        return { result };
       },
-      async ({ kept }) => {
+      async () => {
         // Recorded before anything else can fail: recovery never makes a create sendable again.
         setSaved(true);
         if (!category) written.confirm();
-        await draft.acknowledge(kept);
         toast.show('Categoria salva no servidor.');
         await refetch();
         if (!category) written.settle();
       },
+      draft.sending(candidate, base),
     );
   };
   const blocked =
@@ -443,7 +438,8 @@ function CategoryEditor({
       title={category ? `Editar nome de ${category.name}` : 'Nova categoria'}
       busy={command.pending}
       returnFocus={returnFocus}
-      onDismiss={cancel}
+      // Closed without Cancelar: leaving it, its text is kept, or the person is asked.
+      onDismiss={() => draft.leave(onClose)}
       testID="category-editor"
       footer={
         <>
@@ -466,59 +462,64 @@ function CategoryEditor({
         </>
       }
     >
-      <RetainedNotice
-        visible={!!draft.retained}
-        onRestore={() => {
-          const value = draft.retained!.input;
-          inputRef.current = value;
-          setInput(value);
-          draft.dismissRetained();
-        }}
-      />
-      {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
-      {saved && !command.postWriteError ? (
-        <Notice kind="success" title="Categoria salva no servidor." />
-      ) : null}
-      <CommandNotices
-        command={command}
-        receipt="Categoria salva no servidor."
-        reconcile={() =>
-          void refetch()
-            .then(() => {
-              command.clear();
-              written.recovered();
-            })
-            .catch(() => undefined)
-        }
-      />
-      <FormField label="Nome" required>
-        <TextField
-          testID="category-name"
-          value={input.name}
-          maxLength={255}
-          onChangeText={(name) => change({ ...input, name })}
+      {draft.leaveQuestion}
+      <FieldsLocked locked={command.locked}>
+        <RetainedNotice
+          visible={!!draft.retained}
+          draft={draft}
+          locked={command.locked}
+          onRestore={() => {
+            const value = draft.retained!.input;
+            inputRef.current = value;
+            setInput(value);
+            draft.dismissRetained();
+          }}
         />
-      </FormField>
-      {category ? (
-        <AppText testID="category-direction-readonly">
-          {`Direção padrão: ${directionLabels[category.defaultDirection]} (não muda depois de criada; os movimentos guardam a direção de quando foram registrados)`}
-        </AppText>
-      ) : (
-        <FormField
-          label="Direção padrão"
-          required
-          helper="Não pode ser mudada depois. Os tipos desta categoria serão de entrada ou de saída."
-        >
-          <RadioGroup
-            testID="category-direction"
-            value={input.defaultDirection || null}
-            onValueChange={(value) => change({ ...input, defaultDirection: value as Direction })}
-          >
-            <Radio value="In" label={directionLabels.In} testID="category-direction-In" />
-            <Radio value="Out" label={directionLabels.Out} testID="category-direction-Out" />
-          </RadioGroup>
+        {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
+        {saved && !command.postWriteError ? (
+          <Notice kind="success" title="Categoria salva no servidor." />
+        ) : null}
+        <CommandNotices
+          command={command}
+          receipt="Categoria salva no servidor."
+          reconcile={() =>
+            void refetch()
+              .then(() => {
+                command.clear();
+                written.recovered();
+              })
+              .catch(() => undefined)
+          }
+        />
+        <FormField label="Nome" required>
+          <TextField
+            testID="category-name"
+            value={input.name}
+            maxLength={255}
+            onChangeText={(name) => change({ ...input, name })}
+          />
         </FormField>
-      )}
+        {category ? (
+          <AppText testID="category-direction-readonly">
+            {`Direção padrão: ${directionLabels[category.defaultDirection]} (não muda depois de criada; os movimentos guardam a direção de quando foram registrados)`}
+          </AppText>
+        ) : (
+          <FormField
+            label="Direção padrão"
+            required
+            helper="Não pode ser mudada depois. Os tipos desta categoria serão de entrada ou de saída."
+          >
+            <RadioGroup
+              testID="category-direction"
+              value={input.defaultDirection || null}
+              onValueChange={(value) => change({ ...input, defaultDirection: value as Direction })}
+            >
+              <Radio value="In" label={directionLabels.In} testID="category-direction-In" />
+              <Radio value="Out" label={directionLabels.Out} testID="category-direction-Out" />
+            </RadioGroup>
+          </FormField>
+        )}
+      </FieldsLocked>
     </Overlay>
   );
 }
@@ -591,23 +592,22 @@ function TypeEditor({
     const candidate = inputRef.current;
     void command.run(
       async () => {
-        const kept = await draft.keep(candidate, base);
         const result = type
           ? await update.mutateAsync({ transactionTypeId: type.id, data: typePayload(candidate) })
           : await create.mutateAsync({ data: typeCreatePayload(candidate) });
-        return { kept, result };
+        return { result };
       },
-      async ({ kept, result }) => {
+      async ({ result }) => {
         // Recorded before anything else can fail: the saved values become the accepted
         // reference and a confirmed create is never sendable again.
         setSaved(true);
         if (type) setBase(typeInput(result.data));
         else written.confirm();
-        await draft.acknowledge(kept);
         toast.show('Tipo de transação salvo no servidor.');
         await refetch();
         if (!type) written.settle();
       },
+      draft.sending(candidate, base),
     );
   };
   /**
@@ -641,7 +641,8 @@ function TypeEditor({
       title={type ? `Editar ${type.name}` : 'Novo tipo de transação'}
       busy={busy}
       returnFocus={returnFocus}
-      onDismiss={cancel}
+      // Closed without Cancelar: leaving it, its text is kept, or the person is asked.
+      onDismiss={() => draft.leave(onClose)}
       testID="type-editor"
       footer={
         <>
@@ -658,224 +659,229 @@ function TypeEditor({
         </>
       }
     >
-      <RetainedNotice
-        visible={!!draft.retained}
-        onRestore={() => {
-          const value = restoredType(draft.retained!.input, base.financialClass);
-          inputRef.current = value;
-          setInput(value);
-          draft.dismissRetained();
-        }}
-      />
-      {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
-      {saved && !command.postWriteError ? (
-        <Notice kind="success" title="Tipo de transação salvo no servidor." testID="type-saved" />
-      ) : null}
-      {checkError ? (
-        <Notice
-          kind="danger"
-          title="Não foi possível conferir o tipo antes de salvar. Nada foi enviado."
-          messages={errorMessages(checkError)}
+      {draft.leaveQuestion}
+      <FieldsLocked locked={command.locked}>
+        <RetainedNotice
+          visible={!!draft.retained}
+          draft={draft}
+          locked={command.locked}
+          onRestore={() => {
+            const value = restoredType(draft.retained!.input, base.financialClass);
+            inputRef.current = value;
+            setInput(value);
+            draft.dismissRetained();
+          }}
         />
-      ) : null}
-      {changed ? (
-        <Notice
-          kind="warning"
-          testID="type-changed"
-          title="Este tipo mudou no servidor desde que o formulário abriu. Nada foi enviado."
-          body={`Agora: ${changed.name} · ${settlementRuleLabels[changed.settlementRule as SettlementRule]} · Recebível: ${settlementInstrumentLabels[changed.settlementInstrument]} · Relatório mensal: ${monthlyFinancialRoleLabels[changed.monthlyFinancialRole]} · Classe financeira: ${financialClassLabels[changed.financialClass]}.`}
-          actions={
-            <>
-              <Button
-                label="Usar os valores atuais"
-                testID="type-adopt-server"
-                onPress={() => {
-                  setBase(changed);
-                  inputRef.current = changed;
-                  setInput(changed);
-                  setChanged(null);
-                }}
-              />
-              <Button
-                label="Manter minhas alterações para revisar"
-                variant="secondary"
-                testID="type-keep-mine"
-                onPress={() => {
-                  setBase(changed);
-                  setChanged(null);
-                }}
-              />
-            </>
+        {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
+        {saved && !command.postWriteError ? (
+          <Notice kind="success" title="Tipo de transação salvo no servidor." testID="type-saved" />
+        ) : null}
+        {checkError ? (
+          <Notice
+            kind="danger"
+            title="Não foi possível conferir o tipo antes de salvar. Nada foi enviado."
+            messages={errorMessages(checkError)}
+          />
+        ) : null}
+        {changed ? (
+          <Notice
+            kind="warning"
+            testID="type-changed"
+            title="Este tipo mudou no servidor desde que o formulário abriu. Nada foi enviado."
+            body={`Agora: ${changed.name} · ${settlementRuleLabels[changed.settlementRule as SettlementRule]} · Recebível: ${settlementInstrumentLabels[changed.settlementInstrument]} · Relatório mensal: ${monthlyFinancialRoleLabels[changed.monthlyFinancialRole]} · Classe financeira: ${financialClassLabels[changed.financialClass]}.`}
+            actions={
+              <>
+                <Button
+                  label="Usar os valores atuais"
+                  testID="type-adopt-server"
+                  onPress={() => {
+                    setBase(changed);
+                    inputRef.current = changed;
+                    setInput(changed);
+                    setChanged(null);
+                  }}
+                />
+                <Button
+                  label="Manter minhas alterações para revisar"
+                  variant="secondary"
+                  testID="type-keep-mine"
+                  onPress={() => {
+                    setBase(changed);
+                    setChanged(null);
+                  }}
+                />
+              </>
+            }
+          />
+        ) : null}
+        <CommandNotices
+          command={command}
+          receipt="Tipo de transação salvo no servidor."
+          reconcile={() =>
+            void refetch()
+              .then(() => {
+                command.clear();
+                written.recovered();
+              })
+              .catch(() => undefined)
           }
         />
-      ) : null}
-      <CommandNotices
-        command={command}
-        receipt="Tipo de transação salvo no servidor."
-        reconcile={() =>
-          void refetch()
-            .then(() => {
-              command.clear();
-              written.recovered();
-            })
-            .catch(() => undefined)
-        }
-      />
-      {type ? (
-        <AppText testID="type-category-readonly">{`Categoria: ${type.categoryName} (${directionLabels[categories.find((c) => c.id === type.categoryId)?.defaultDirection ?? 'In']}) — não muda depois de criado`}</AppText>
-      ) : (
-        <FormField
-          label="Categoria"
-          required
-          helper="A categoria define a direção e não muda depois. As categorias de movimentos automáticos não recebem tipos novos."
-        >
+        {type ? (
+          <AppText testID="type-category-readonly">{`Categoria: ${type.categoryName} (${directionLabels[categories.find((c) => c.id === type.categoryId)?.defaultDirection ?? 'In']}) — não muda depois de criado`}</AppText>
+        ) : (
+          <FormField
+            label="Categoria"
+            required
+            helper="A categoria define a direção e não muda depois. As categorias de movimentos automáticos não recebem tipos novos."
+          >
+            <Select
+              testID="type-category"
+              value={input.categoryId || null}
+              onValueChange={(categoryId) => change({ ...input, categoryId, fiadoPaymentKind: '' })}
+              options={open.map((c) => ({
+                value: c.id,
+                label: `${c.name} · ${directionLabels[c.defaultDirection]}`,
+              }))}
+            />
+          </FormField>
+        )}
+        <FormField label="Nome" required>
+          <TextField
+            testID="type-name"
+            value={input.name}
+            maxLength={255}
+            onChangeText={(name) => change({ ...input, name })}
+          />
+        </FormField>
+        <FormField label="Regra de vencimento" required>
           <Select
-            testID="type-category"
-            value={input.categoryId || null}
-            onValueChange={(categoryId) => change({ ...input, categoryId, fiadoPaymentKind: '' })}
-            options={open.map((c) => ({
-              value: c.id,
-              label: `${c.name} · ${directionLabels[c.defaultDirection]}`,
+            testID="type-settlement"
+            value={input.settlementRule || null}
+            onValueChange={(value) => change({ ...input, settlementRule: value as SettlementRule })}
+            options={Object.values(SettlementRule).map((value) => ({
+              value,
+              label: settlementRuleLabels[value],
             }))}
           />
         </FormField>
-      )}
-      <FormField label="Nome" required>
-        <TextField
-          testID="type-name"
-          value={input.name}
-          maxLength={255}
-          onChangeText={(name) => change({ ...input, name })}
-        />
-      </FormField>
-      <FormField label="Regra de vencimento" required>
-        <Select
-          testID="type-settlement"
-          value={input.settlementRule || null}
-          onValueChange={(value) => change({ ...input, settlementRule: value as SettlementRule })}
-          options={Object.values(SettlementRule).map((value) => ({
-            value,
-            label: settlementRuleLabels[value],
-          }))}
-        />
-      </FormField>
-      <Switch
-        testID="type-requires-tab"
-        label="Exige conta fiado e cliente"
-        value={input.requiresTabAccountAndClient}
-        onValueChange={(requiresTabAccountAndClient) =>
-          change({
-            ...input,
-            requiresTabAccountAndClient,
-            fiadoPaymentKind: fiadoKindAllowed(direction, requiresTabAccountAndClient)
-              ? ''
-              : 'none',
-          })
-        }
-      />
-      <FormField
-        label="Forma de recebimento de fiado"
-        required={kindAllowed}
-        helper={kindAllowed ? 'Sem padrão: escolha uma opção.' : FIADO_KIND_CONDITION}
-        error={problems.includes('fiado-condition') ? FIADO_KIND_CONDITION : undefined}
-      >
-        <RadioGroup
-          testID="type-fiado-kind"
-          value={input.fiadoPaymentKind || null}
-          onValueChange={(value) =>
-            change({ ...input, fiadoPaymentKind: value as TypeInput['fiadoPaymentKind'] })
+        <Switch
+          testID="type-requires-tab"
+          label="Exige conta fiado e cliente"
+          value={input.requiresTabAccountAndClient}
+          onValueChange={(requiresTabAccountAndClient) =>
+            change({
+              ...input,
+              requiresTabAccountAndClient,
+              fiadoPaymentKind: fiadoKindAllowed(direction, requiresTabAccountAndClient)
+                ? ''
+                : 'none',
+            })
           }
-          disabled={!kindAllowed}
+        />
+        <FormField
+          label="Forma de recebimento de fiado"
+          required={kindAllowed}
+          helper={kindAllowed ? 'Sem padrão: escolha uma opção.' : FIADO_KIND_CONDITION}
+          error={problems.includes('fiado-condition') ? FIADO_KIND_CONDITION : undefined}
         >
-          <Radio
-            value="none"
-            label="Não é forma de recebimento de fiado"
-            testID="type-fiado-none"
-          />
-          {Object.values(FiadoPaymentKind).map((value) => (
+          <RadioGroup
+            testID="type-fiado-kind"
+            value={input.fiadoPaymentKind || null}
+            onValueChange={(value) =>
+              change({ ...input, fiadoPaymentKind: value as TypeInput['fiadoPaymentKind'] })
+            }
+            disabled={!kindAllowed}
+          >
             <Radio
-              key={value}
-              value={value}
-              label={fiadoPaymentKindLabels[value]}
-              testID={`type-fiado-${value}`}
+              value="none"
+              label="Não é forma de recebimento de fiado"
+              testID="type-fiado-none"
             />
-          ))}
-        </RadioGroup>
-      </FormField>
-      <FormField
-        label="Recebível"
-        helper="Independe da regra de vencimento. Sem classificação limpa a marcação."
-      >
-        <Select
-          testID="type-instrument"
-          value={input.settlementInstrument}
-          onValueChange={(value) =>
-            change({ ...input, settlementInstrument: value as SettlementInstrument })
-          }
-          options={Object.values(SettlementInstrument).map((value) => ({
-            value,
-            label: settlementInstrumentLabels[value],
-          }))}
+            {Object.values(FiadoPaymentKind).map((value) => (
+              <Radio
+                key={value}
+                value={value}
+                label={fiadoPaymentKindLabels[value]}
+                testID={`type-fiado-${value}`}
+              />
+            ))}
+          </RadioGroup>
+        </FormField>
+        <FormField
+          label="Recebível"
+          helper="Independe da regra de vencimento. Sem classificação limpa a marcação."
+        >
+          <Select
+            testID="type-instrument"
+            value={input.settlementInstrument}
+            onValueChange={(value) =>
+              change({ ...input, settlementInstrument: value as SettlementInstrument })
+            }
+            options={Object.values(SettlementInstrument).map((value) => ({
+              value,
+              label: settlementInstrumentLabels[value],
+            }))}
+          />
+        </FormField>
+        <FormField
+          label="Relatório financeiro mensal"
+          helper={`${MONTHLY_ROLE_CONDITION} Nenhuma limpa a marcação.`}
+          error={problems.includes('monthly-direction') ? MONTHLY_ROLE_CONDITION : undefined}
+        >
+          <Select
+            testID="type-monthly"
+            value={input.monthlyFinancialRole}
+            onValueChange={(value) =>
+              change({ ...input, monthlyFinancialRole: value as MonthlyFinancialRole })
+            }
+            options={Object.values(MonthlyFinancialRole).map((value) => ({
+              value,
+              label: monthlyFinancialRoleLabels[value],
+              description: monthlyRoleAllowed(value, direction)
+                ? undefined
+                : direction
+                  ? `Indisponível em categoria de ${directionLabels[direction].toLowerCase()}.`
+                  : 'Escolha a categoria primeiro.',
+            }))}
+          />
+        </FormField>
+        <FormField
+          label="Classe financeira"
+          helper="Gravada em cada movimento quando ele é lançado. Sem classificação mantém o tipo fora das classes."
+        >
+          <Select
+            testID="type-financial-class"
+            value={input.financialClass}
+            onValueChange={(value) => change({ ...input, financialClass: value as FinancialClass })}
+            options={Object.values(FinancialClass).map((value) => ({
+              value,
+              label: financialClassLabels[value],
+            }))}
+          />
+        </FormField>
+        <AppText variant="helper">{RECLASSIFICATION_POLICY}</AppText>
+        {problems.filter((p) => p !== 'name').length && (input.name !== '' || type) ? (
+          <Notice
+            kind="info"
+            testID="type-problems"
+            title="Antes de salvar:"
+            messages={problems.filter((p) => p !== 'name').map((p) => problemText[p])}
+          />
+        ) : null}
+        <ConfirmDialog
+          visible={visible && confirming}
+          title="Mudar a classificação dos próximos lançamentos?"
+          consequence={`${RECLASSIFICATION_POLICY} ${OPEN_PERIOD_RECLASSIFICATION}`}
+          confirmLabel="Confirmar e salvar"
+          busy={command.pending}
+          onDismiss={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            dispatch();
+          }}
+          testID="type-reclassify-confirm"
         />
-      </FormField>
-      <FormField
-        label="Relatório financeiro mensal"
-        helper={`${MONTHLY_ROLE_CONDITION} Nenhuma limpa a marcação.`}
-        error={problems.includes('monthly-direction') ? MONTHLY_ROLE_CONDITION : undefined}
-      >
-        <Select
-          testID="type-monthly"
-          value={input.monthlyFinancialRole}
-          onValueChange={(value) =>
-            change({ ...input, monthlyFinancialRole: value as MonthlyFinancialRole })
-          }
-          options={Object.values(MonthlyFinancialRole).map((value) => ({
-            value,
-            label: monthlyFinancialRoleLabels[value],
-            description: monthlyRoleAllowed(value, direction)
-              ? undefined
-              : direction
-                ? `Indisponível em categoria de ${directionLabels[direction].toLowerCase()}.`
-                : 'Escolha a categoria primeiro.',
-          }))}
-        />
-      </FormField>
-      <FormField
-        label="Classe financeira"
-        helper="Gravada em cada movimento quando ele é lançado. Sem classificação mantém o tipo fora das classes."
-      >
-        <Select
-          testID="type-financial-class"
-          value={input.financialClass}
-          onValueChange={(value) => change({ ...input, financialClass: value as FinancialClass })}
-          options={Object.values(FinancialClass).map((value) => ({
-            value,
-            label: financialClassLabels[value],
-          }))}
-        />
-      </FormField>
-      <AppText variant="helper">{RECLASSIFICATION_POLICY}</AppText>
-      {problems.filter((p) => p !== 'name').length && (input.name !== '' || type) ? (
-        <Notice
-          kind="info"
-          testID="type-problems"
-          title="Antes de salvar:"
-          messages={problems.filter((p) => p !== 'name').map((p) => problemText[p])}
-        />
-      ) : null}
-      <ConfirmDialog
-        visible={visible && confirming}
-        title="Mudar a classificação dos próximos lançamentos?"
-        consequence={`${RECLASSIFICATION_POLICY} ${OPEN_PERIOD_RECLASSIFICATION}`}
-        confirmLabel="Confirmar e salvar"
-        busy={command.pending}
-        onDismiss={() => setConfirming(false)}
-        onConfirm={() => {
-          setConfirming(false);
-          dispatch();
-        }}
-        testID="type-reclassify-confirm"
-      />
+      </FieldsLocked>
     </Overlay>
   );
 }

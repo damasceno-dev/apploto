@@ -37,6 +37,19 @@ const catalogRoutes: readonly Href[] = [
   },
   '/gestao/funcionarios/novo',
   {
+    pathname: '/gestao/funcionarios/[id]/demonstrativo',
+    params: { id: '20000000-0000-4000-8000-000000000001' },
+  },
+  {
+    pathname: '/gestao/funcionarios/[id]/banco-de-horas',
+    params: { id: '20000000-0000-4000-8000-000000000001' },
+  },
+  {
+    pathname: '/gestao/funcionarios/[id]/remuneracao',
+    params: { id: '20000000-0000-4000-8000-000000000001' },
+  },
+  '/gestao/sorteios-especiais',
+  {
     pathname: '/gestao/membros/[id]/desligar',
     params: { id: '20000000-0000-4000-8000-000000000001' },
   },
@@ -53,6 +66,15 @@ const catalogRoutes: readonly Href[] = [
   '/invitation',
   '/plataforma',
   '/relatorios/a-receber',
+  '/relatorios/conciliacao',
+  '/relatorios/diferencas-por-pessoa',
+  '/relatorios/lotes',
+  '/relatorios/movimentos-bancarios',
+  {
+    pathname: '/relatorios/recebimentos/[id]',
+    params: { id: '20000000-0000-4000-8000-000000000001' },
+  },
+  '/relatorios/resultado',
   '/relatorios/cheques',
   '/relatorios/dashboard',
   '/relatorios/diferencas',

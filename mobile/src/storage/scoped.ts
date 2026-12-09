@@ -98,8 +98,14 @@ export class ScopedDeviceStore {
       }
     });
   }
-  async scope(): Promise<StorageScope> {
+  /**
+   * The device scope of the session scope `asked` names: the one current when the job was asked.
+   * Refused (`SessionSupersededError`) once the session moved on from it, however long the job waited
+   * to run: a job asked in one branch never reads or writes another branch's records.
+   */
+  async scope(asked: number): Promise<StorageScope> {
     const snapshot = this.engine.getSnapshot();
+    if (snapshot.scope !== asked) throw new SessionSupersededError();
     if (
       !['branch', 'offline', 'recovering', 'renewal-unconfirmed', 'storage-error'].includes(
         snapshot.status,
@@ -200,7 +206,17 @@ export interface DeviceDraft<T> {
   readonly revision: string;
   readonly input: T;
   readonly base: unknown;
+  /**
+   * The text was sent and is not known to be refused: whether the server registered it is known
+   * there, not here, so it is never offered as unsent. Absent: never sent, or refused, or never left.
+   */
+  readonly sent?: string;
 }
+const isDeviceDraft = (value: unknown): value is DeviceDraft<unknown> =>
+  typeof value === 'object' &&
+  value !== null &&
+  typeof (value as DeviceDraft<unknown>).revision === 'string' &&
+  ['undefined', 'string'].includes(typeof (value as DeviceDraft<unknown>).sent);
 export class DeviceDraftStore {
   constructor(
     private readonly store: ScopedDeviceStore,
@@ -211,12 +227,175 @@ export class DeviceDraftStore {
     resource: string,
     input: T,
     base: unknown,
+    sent?: string,
   ): Promise<DeviceDraft<T>> {
-    const draft = { revision: this.uuid(), input: JSON.parse(JSON.stringify(input)) as T, base };
+    const draft: DeviceDraft<T> = {
+      revision: this.uuid(),
+      input: JSON.parse(JSON.stringify(input)) as T,
+      base,
+      ...(sent ? { sent } : {}),
+    };
     assertDeviceSafe(input);
     assertDeviceSafe(base);
     await this.store.exclusive(() => this.store.write('draft', scope, resource, draft));
     return draft;
+  }
+  /**
+   * Right before a write leaves: its text is kept marked as sent by the send `sent` names or, when the
+   * device may not keep it or could not write it, nothing of this form stays (null). Either way no
+   * unsent copy of what is sent is left to be offered and sent again. It throws, and nothing may be
+   * sent, when neither held.
+   */
+  async seal<T>(
+    scope: StorageScope,
+    resource: string,
+    input: T,
+    base: unknown,
+    sent: string,
+  ): Promise<DeviceDraft<T> | null> {
+    try {
+      return await this.save(scope, resource, input, base, sent);
+    } catch {
+      await this.store.exclusive(async () => {
+        this.store.assert(scope);
+        await this.store.storage.removeItem(this.store.key('draft', scope, resource));
+        this.store.assert(scope);
+      });
+      return null;
+    }
+  }
+  /**
+   * A visit's text, written only over nothing or over `over` (what this visit itself wrote last):
+   * another visit's text found in its place, or a copy that cannot be read or validated, stays as it is
+   * ('taken'), until the person restores, reads again or discards it.
+   */
+  async keepOver<T>(
+    scope: StorageScope,
+    resource: string,
+    input: T,
+    base: unknown,
+    over: string | null,
+    sent?: string,
+  ): Promise<{ status: 'kept'; draft: DeviceDraft<T> } | { status: 'taken' }> {
+    const draft: DeviceDraft<T> = {
+      revision: this.uuid(),
+      input: JSON.parse(JSON.stringify(input)) as T,
+      base,
+      ...(sent ? { sent } : {}),
+    };
+    assertDeviceSafe(input);
+    assertDeviceSafe(base);
+    return this.store.exclusive(async () => {
+      if (await this.another(scope, resource, over)) return { status: 'taken' as const };
+      await this.store.write('draft', scope, resource, draft);
+      return { status: 'kept' as const, draft };
+    });
+  }
+  /**
+   * `seal`, for a visit that writes only over its own text (`keepOver`): another visit's text in its
+   * place stays as it is, and what is sent is kept on the screen only ('taken').
+   */
+  async sealOver<T>(
+    scope: StorageScope,
+    resource: string,
+    input: T,
+    base: unknown,
+    over: string | null,
+    sent: string,
+  ): Promise<{ status: 'kept'; draft: DeviceDraft<T> | null } | { status: 'taken' }> {
+    try {
+      return await this.keepOver(scope, resource, input, base, over, sent);
+    } catch {
+      return this.store.exclusive(async () => {
+        if (await this.another(scope, resource, over)) return { status: 'taken' as const };
+        this.store.assert(scope);
+        await this.store.storage.removeItem(this.store.key('draft', scope, resource));
+        this.store.assert(scope);
+        return { status: 'kept' as const, draft: null };
+      });
+    }
+  }
+  /**
+   * Whether the device holds, for this form, a text this visit did not write (`over`). One that cannot
+   * be read or validated counts: what is there is not known, so it is not written over.
+   */
+  private async another(scope: StorageScope, resource: string, over: string | null) {
+    const found = await this.store.read('draft', scope, resource, isDeviceDraft);
+    if (found.status === 'none') return false;
+    return found.status === 'corrupt' || found.value.revision !== over;
+  }
+  /**
+   * The person gave up a copy of this form's text that could not be read or validated: it goes, unless
+   * what is there now reads as a text of this form ('readable', to be offered instead).
+   */
+  discardUnreadable(
+    scope: StorageScope,
+    resource: string,
+    readable: (value: unknown) => boolean,
+  ): Promise<'gone' | 'readable'> {
+    return this.store.exclusive(async () => {
+      const found = await this.store.read('draft', scope, resource, isDeviceDraft);
+      if (found.status === 'none') return 'gone' as const;
+      if (found.status === 'found' && readable(found.value.input) && 'base' in found.value)
+        return 'readable' as const;
+      this.store.assert(scope);
+      await this.store.storage.removeItem(this.store.key('draft', scope, resource));
+      this.store.assert(scope);
+      return 'gone' as const;
+    });
+  }
+  /**
+   * The write was registered: its text goes, whether the device holds the revision marked as sent or a
+   * copy with the same values (typed back after another change). True: it was there and is gone.
+   */
+  forgetSent(
+    scope: StorageScope,
+    resource: string,
+    sent: { revision: string | null; input: string },
+  ) {
+    return this.store.exclusive(async () => {
+      const found = await this.store.read('draft', scope, resource, isDeviceDraft);
+      if (found.status !== 'found') return false;
+      const { revision, input } = found.value;
+      if (revision !== sent.revision && JSON.stringify(input) !== sent.input) return false;
+      this.store.assert(scope);
+      await this.store.storage.removeItem(this.store.key('draft', scope, resource));
+      this.store.assert(scope);
+      return true;
+    });
+  }
+  /**
+   * A form's operation was registered (by any attempt, from any visit): the text marked as sent by
+   * that operation's send (`sent`) goes. A text marked by another send, or not marked, stays.
+   */
+  forgetMarked(scope: StorageScope, resource: string, sent: string) {
+    return this.store.exclusive(async () => {
+      const found = await this.store.read('draft', scope, resource, isDeviceDraft);
+      if (found.status !== 'found' || found.value.sent !== sent) return false;
+      this.store.assert(scope);
+      await this.store.storage.removeItem(this.store.key('draft', scope, resource));
+      this.store.assert(scope);
+      return true;
+    });
+  }
+  /** A form's operation was found not registered: the text its send marked is unsent again. */
+  unmarkMarked(scope: StorageScope, resource: string, sent: string) {
+    return this.store.exclusive(async () => {
+      const found = await this.store.read('draft', scope, resource, isDeviceDraft);
+      if (found.status !== 'found' || found.value.sent !== sent) return;
+      const { revision, input, base } = found.value;
+      await this.store.write('draft', scope, resource, { revision, input, base });
+    });
+  }
+  /** The write was refused, or never left: its text is unsent again, unless another one took its place. */
+  unseal(scope: StorageScope, resource: string, revision: string) {
+    return this.store.exclusive(async () => {
+      const found = await this.store.read('draft', scope, resource, isDeviceDraft);
+      if (found.status !== 'found' || found.value.revision !== revision || !found.value.sent)
+        return;
+      const { revision: same, input, base } = found.value;
+      await this.store.write('draft', scope, resource, { revision: same, input, base });
+    });
   }
   async restore<T>(
     scope: StorageScope,
@@ -228,29 +407,26 @@ export class DeviceDraftStore {
     if (!(await recheck()))
       throw new SessionGateError('Seu acesso a este registro precisa ser verificado novamente.');
     this.store.assert(scope);
-    return this.store.read('draft', scope, resource, (value): value is DeviceDraft<T> => {
-      if (typeof value !== 'object' || value === null) return false;
-      const record = value as Partial<DeviceDraft<T>>;
-      return typeof record.revision === 'string' && validate(record.input) && 'base' in record;
-    });
+    return this.store.read(
+      'draft',
+      scope,
+      resource,
+      (value): value is DeviceDraft<T> =>
+        isDeviceDraft(value) && validate(value.input) && 'base' in value,
+    );
   }
-  /** A saved older snapshot cannot delete input edited while that save was in flight. */
+  /**
+   * A saved older snapshot cannot delete input edited while that save was in flight. True: this
+   * revision was on the device and is gone now.
+   */
   acknowledge(scope: StorageScope, resource: string, revision: string) {
     return this.store.exclusive(async () => {
-      const found = await this.store.read(
-        'draft',
-        scope,
-        resource,
-        (value): value is DeviceDraft<unknown> =>
-          typeof value === 'object' &&
-          value !== null &&
-          typeof (value as DeviceDraft<unknown>).revision === 'string',
-      );
-      if (found.status === 'found' && found.value.revision === revision) {
-        this.store.assert(scope);
-        await this.store.storage.removeItem(this.store.key('draft', scope, resource));
-        this.store.assert(scope);
-      }
+      const found = await this.store.read('draft', scope, resource, isDeviceDraft);
+      if (found.status !== 'found' || found.value.revision !== revision) return false;
+      this.store.assert(scope);
+      await this.store.storage.removeItem(this.store.key('draft', scope, resource));
+      this.store.assert(scope);
+      return true;
     });
   }
 }

@@ -3,6 +3,7 @@ import { ActivityIndicator, View, type ViewStyle } from 'react-native';
 import { useTheme } from '@/theme/provider';
 import { radius, spacing } from '@/theme/style';
 import type { SemanticColors } from '@/theme/theme';
+import { useSurfaceAnswers } from './answers';
 import { FocusRing, useFocusState, PressableBox } from './focus';
 import { AppText } from './text';
 
@@ -48,7 +49,7 @@ export const Button = forwardRef<View, ButtonProps>(function Button(
     onPress,
     variant = 'primary',
     role = 'button',
-    disabled = false,
+    disabled: unusable = false,
     disabledReason,
     loading = false,
     loadingLabel,
@@ -65,6 +66,10 @@ export const Button = forwardRef<View, ButtonProps>(function Button(
   // The idle width, measured into a ref and applied only while loading: feeding every layout back
   // as a minimum can oscillate inside wrapping rows and keep the screen relayouting.
   const idleWidth = useRef<number | undefined>(undefined);
+  // An action of a dialog or sheet: one answer per state it showed (see `useOneAnswer`), none while
+  // its dismissal is under way, when it shows as unavailable.
+  const answers = useSurfaceAnswers();
+  const disabled = unusable || !!answers?.held;
   const unavailable = disabled || loading;
   const tokens = colors.sem.action[actionKey[variant]] as Record<string, string>;
   const off = colors.sem.action.disabled;
@@ -100,11 +105,12 @@ export const Button = forwardRef<View, ButtonProps>(function Button(
         testID={testID}
         accessibilityRole={role}
         accessibilityLabel={loading ? (loadingLabel ?? label) : (accessibilityLabel ?? label)}
-        accessibilityHint={disabled ? disabledReason : undefined}
+        accessibilityHint={unusable ? disabledReason : undefined}
         accessibilityState={{ disabled, busy: loading }}
         // Guarded, not just omitted: nothing above the control can receive the press either.
         onPress={() => {
-          if (!unavailable) onPress?.();
+          if (unavailable || !onPress || (answers && !answers.take())) return;
+          onPress();
         }}
         disabled={unavailable}
         {...focusHandlers}
@@ -128,7 +134,7 @@ export const Button = forwardRef<View, ButtonProps>(function Button(
         </AppText>
         <FocusRing visible={focused} onNavigation={onNavigation} />
       </PressableBox>
-      {disabled && disabledReason ? (
+      {unusable && disabledReason ? (
         <AppText
           variant="helper"
           tone="muted"

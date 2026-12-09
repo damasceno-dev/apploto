@@ -76,6 +76,10 @@ const roots = {
   'cheque-return': 'RequestChequeReturnJson',
   'cheque-represent': 'RequestChequeRepresentJson',
   'cheque-convert': 'RequestChequeConvertToFiadoJson',
+  'bank-movement': 'RequestBankMovementJson',
+  'card-settlement': 'RequestCardSettlementJson',
+  'card-fee-evidence': 'RequestCardFeeEvidenceJson',
+  'bank-match-confirm': 'RequestBankMatchConfirmJson',
 } as const;
 export type FinancialOperationName = keyof typeof roots;
 export function validFinancialPayload(operation: keyof typeof roots, payload: unknown): boolean {

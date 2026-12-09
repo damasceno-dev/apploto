@@ -7,7 +7,7 @@ import { ToastProvider } from '../../src/ui';
 import { DaySurface, type DaySurfaceKey } from '../../src/day/surface';
 import { autosaveTiming } from '../../src/day/count';
 import { nativeDeviceStore } from '../../src/storage/native';
-import { rig, deferred, userId, branchId } from './support';
+import { rig, deferred, userId, branchId, otherBranch } from './support';
 import { renderThemed } from './ui/support';
 import { dayServer, ids } from './day-server';
 
@@ -153,6 +153,151 @@ describe('Hoje (cockpit)', () => {
     view.unmount();
     mount(r, 'today');
     expect(await screen.findAllByTestId('cockpit-choose')).toBeTruthy();
+  });
+  it('a cashbox choice kept late never lands after the person changed it', async () => {
+    const { r } = await setup({ grants: [ids.box, ids.box2] });
+    mount(r, 'today');
+    expect(await screen.findByTestId('cockpit-choose')).toBeTruthy();
+    const key = `loto.workstation.v1:${userId}:hash:fixture@example.invalid:${branchId}`;
+    // The device write of the first choice is held.
+    const write = nativeDeviceStore.setItem as jest.Mock;
+    const writing = write.getMockImplementation()!;
+    const gate = deferred<void>();
+    let held = 0;
+    write.mockImplementation(async (name: string, ...rest: unknown[]) => {
+      if (name === key && ++held === 1) await gate.promise;
+      return writing(name, ...rest);
+    });
+    try {
+      await press(`cockpit-choose-${ids.box2}`);
+      await waitFor(() => expect(held).toBe(1));
+      // The person changes the cashbox while that choice is still being kept.
+      await press('cockpit-switch');
+      expect(await screen.findByTestId('cockpit-choose')).toBeTruthy();
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+      await act(async () => gate.resolve());
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    } finally {
+      write.mockImplementation(writing);
+    }
+    expect(await nativeDeviceStore.getItem(key)).toBeNull();
+    expect(screen.getByTestId('cockpit-choose')).toBeTruthy();
+  });
+  it('cashbox choices asked while an earlier one is still being kept touch nothing of a branch chosen meanwhile', async () => {
+    const { r } = await setup({ grants: [ids.box, ids.box2] });
+    mount(r, 'today');
+    expect(await screen.findByTestId('cockpit-choose')).toBeTruthy();
+    const key = (branch: string) =>
+      `loto.workstation.v1:${userId}:hash:fixture@example.invalid:${branch}`;
+    // The device write of the first choice is held.
+    const write = nativeDeviceStore.setItem as jest.Mock;
+    const writing = write.getMockImplementation()!;
+    const gate = deferred<void>();
+    let held = 0;
+    write.mockImplementation(async (name: string, ...rest: unknown[]) => {
+      if (name === key(branchId) && ++held === 1) await gate.promise;
+      return writing(name, ...rest);
+    });
+    const remove = nativeDeviceStore.removeItem as jest.Mock;
+    const removing = remove.getMockImplementation()!;
+    const removed: string[] = [];
+    remove.mockImplementation(async (name: string, ...rest: unknown[]) => {
+      removed.push(name);
+      return removing(name, ...rest);
+    });
+    try {
+      await press(`cockpit-choose-${ids.box2}`);
+      await waitFor(() => expect(held).toBe(1));
+      // The person changes the cashbox and chooses another while that choice is still being kept.
+      await press('cockpit-switch');
+      await press(`cockpit-choose-${ids.box}`);
+      // Another branch is chosen before those are kept.
+      await act(async () => {
+        await r.engine.selectBranch(otherBranch);
+      });
+      await act(async () => gate.resolve());
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    } finally {
+      write.mockImplementation(writing);
+      remove.mockImplementation(removing);
+    }
+    expect(await nativeDeviceStore.getItem(key(otherBranch))).toBeNull();
+    expect(removed).not.toContain(key(otherBranch));
+  });
+  it('a cashbox read asked while a choice is still being kept removes nothing of a branch chosen meanwhile', async () => {
+    const { r } = await setup({ grants: [ids.box, ids.box2] });
+    let view = mount(r, 'today');
+    expect(await screen.findByTestId('cockpit-choose')).toBeTruthy();
+    const key = (branch: string) =>
+      `loto.workstation.v1:${userId}:hash:fixture@example.invalid:${branch}`;
+    // The other branch keeps a choice for its own day, the next one.
+    const kept = JSON.stringify({ v: 1, date: '2026-10-28', accountId: ids.box });
+    await nativeDeviceStore.setItem(key(otherBranch), kept);
+    // The device write of the first choice here is held.
+    const write = nativeDeviceStore.setItem as jest.Mock;
+    const writing = write.getMockImplementation()!;
+    const gate = deferred<void>();
+    let held = 0;
+    write.mockImplementation(async (name: string, ...rest: unknown[]) => {
+      if (name === key(branchId) && ++held === 1) await gate.promise;
+      return writing(name, ...rest);
+    });
+    const remove = nativeDeviceStore.removeItem as jest.Mock;
+    const removing = remove.getMockImplementation()!;
+    const removed: string[] = [];
+    remove.mockImplementation(async (name: string, ...rest: unknown[]) => {
+      removed.push(name);
+      return removing(name, ...rest);
+    });
+    try {
+      await press(`cockpit-choose-${ids.box2}`);
+      await waitFor(() => expect(held).toBe(1));
+      // The screen is opened again: its read of the choice waits behind that write.
+      view.unmount();
+      view = mount(r, 'today');
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+      // Another branch, already on the next day, is chosen before that read runs.
+      r.date('2026-10-28');
+      await act(async () => {
+        await r.engine.selectBranch(otherBranch);
+      });
+      await act(async () => gate.resolve());
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    } finally {
+      write.mockImplementation(writing);
+      remove.mockImplementation(removing);
+    }
+    // The read asked here, on this day, never takes that branch's choice for an old one.
+    expect(await nativeDeviceStore.getItem(key(otherBranch))).toBe(kept);
+    expect(removed).not.toContain(key(otherBranch));
+  });
+  it('a cashbox chosen while the screen is left and opened again is the one it shows', async () => {
+    const { r } = await setup({ grants: [ids.box, ids.box2] });
+    const view = mount(r, 'today');
+    expect(await screen.findByTestId('cockpit-choose')).toBeTruthy();
+    const key = `loto.workstation.v1:${userId}:hash:fixture@example.invalid:${branchId}`;
+    // The device write of the choice is held.
+    const write = nativeDeviceStore.setItem as jest.Mock;
+    const writing = write.getMockImplementation()!;
+    const gate = deferred<void>();
+    let held = 0;
+    write.mockImplementation(async (name: string, ...rest: unknown[]) => {
+      if (name === key && ++held === 1) await gate.promise;
+      return writing(name, ...rest);
+    });
+    try {
+      await press(`cockpit-choose-${ids.box2}`);
+      await waitFor(() => expect(held).toBe(1));
+      // Left and opened again while that choice is still being kept.
+      view.unmount();
+      mount(r, 'today');
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+      await act(async () => gate.resolve());
+    } finally {
+      write.mockImplementation(writing);
+    }
+    expect(await screen.findByTestId('cockpit-next-not-open')).toBeTruthy();
+    expect(screen.queryByTestId('cockpit-choose')).toBeNull();
   });
   it('an unlinked Member gets the full setup state and no pretended link request', async () => {
     const { r, server } = await setup({ linked: false });
@@ -525,6 +670,57 @@ describe('Fechar dia — blind count, save and Conferir', () => {
     });
     expect(await screen.findByTestId('close-custody')).toBeTruthy();
   });
+  it('a count sent, opened again while its text is still being removed, offers nothing of it', async () => {
+    const { r, server, s, view } = await openClose();
+    fireEvent.changeText(screen.getByTestId(`close-input-${ids.cash}`), '100,00');
+    fireEvent.changeText(screen.getByTestId(`close-input-${ids.raspa}`), '20,00');
+    await waitFor(() =>
+      expect(screen.getByTestId('close-save-status').props.children).toMatch(/^Salvo/),
+    );
+    await press('close-conferir-button');
+    expect(await screen.findByTestId('close-conference-Current')).toBeTruthy();
+    const drafts = async () =>
+      (await nativeDeviceStore.getAllKeys()).filter((key) => key.startsWith('loto.draft.'));
+    // The device's removal of the count's text, once it was sent, waits for the test.
+    const remove = nativeDeviceStore.removeItem as jest.Mock;
+    const removing = remove.getMockImplementation()!;
+    const gate = deferred<void>();
+    let removals = 0;
+    remove.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      if (key.startsWith('loto.draft.')) {
+        removals += 1;
+        await gate.promise;
+      }
+      return removing(key, ...rest);
+    });
+    try {
+      await press('close-submit-button');
+      await waitFor(() => expect(server.state.sessions.get(s.id)!.status).toBe('Submitted'));
+      await waitFor(() => expect(removals).toBe(1));
+      // Opened again while that text is still being removed (the session, and its store, stay).
+      view.rerenderThemed(
+        <Boundary>
+          <ToastProvider>
+            <SessionProvider engine={r.engine} lifecycle={false}>
+              <ShellProvider>
+                <DaySurface key={2} destination="close" />
+              </ShellProvider>
+            </SessionProvider>
+          </ToastProvider>
+        </Boundary>,
+      );
+      expect(await screen.findByTestId('close-day')).toBeTruthy();
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+      expect(screen.queryByText('Há texto guardado neste dispositivo.')).toBeNull();
+      await act(async () => gate.resolve());
+    } finally {
+      remove.mockImplementation(removing);
+    }
+    await waitFor(async () => expect(await drafts()).toHaveLength(0));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(screen.queryByText('Há texto guardado neste dispositivo.')).toBeNull();
+    expect(screen.queryByText('Restaurar para revisão')).toBeNull();
+  });
   it('renders a negative server expected closing (more saídas than opening and entradas) with its sign', async () => {
     const { server, s } = await openClose();
     server.state.sessions.get(s.id)!.ledgerOut = 500;
@@ -711,6 +907,31 @@ describe('Fechar dia — blind count, save and Conferir', () => {
     await act(async () => new Promise((resolve) => setTimeout(resolve, 80)));
     expect(writes(r, '/items')).toHaveLength(1);
   });
+  it('the still-observed confirmation is closed while Conferir is on the way or its outcome is unknown', async () => {
+    const { r, server, s } = await openClose();
+    fireEvent.changeText(screen.getByTestId(`close-input-${ids.cash}`), '100,00');
+    await waitFor(() =>
+      expect(screen.getByTestId('close-save-status').props.children).toMatch(/^Salvo/),
+    );
+    await press('close-conferir-button');
+    expect(await screen.findByTestId('close-conference-Current')).toBeTruthy();
+    server.ledgerChange(s.id, 10);
+    await act(async () => fireEvent.press(screen.getByTestId('close-submit-button')));
+    await act(async () =>
+      fireEvent.press((await screen.findAllByText('Reler e conferir')).at(-1)!),
+    );
+    expect(await screen.findByTestId('close-conference-Unconfirmed')).toBeTruthy();
+    await press('close-still-observed');
+    server.state.fail.set(`POST /session/${s.id}/conferir`, { status: 504, once: true });
+    await press('close-conferir-button');
+    expect(await screen.findByTestId('close-conferir-uncertain')).toBeTruthy();
+    // Part of what the retry sends: it cannot be changed until the outcome is checked.
+    const observed = () => screen.getByTestId('close-still-observed').props.accessibilityState;
+    expect(observed()?.disabled).toBe(true);
+    await press('close-conferir-reread');
+    await waitFor(() => expect(observed()?.disabled).toBe(false));
+    expect(writes(r, '/conferir')).toHaveLength(2);
+  });
 });
 
 describe('retention and rollover', () => {
@@ -868,5 +1089,269 @@ describe('Encerrar turno e Passar o caixa', () => {
     expect(screen.getByTestId('close-withdraw-button').props.accessibilityState?.disabled).toBe(
       true,
     );
+  });
+  it('the reason is closed while the finish is on the way or its outcome is unknown, until it is checked', async () => {
+    const { r, server, s } = await submitted();
+    fireEvent.changeText(screen.getByTestId('close-custody-reason'), 'Fim do expediente');
+    server.state.fail.set(`POST /session/${s.id}/finish`, { status: 503, once: true });
+    await press('close-finish-button');
+    expect(await screen.findByTestId('close-finish-uncertain')).toBeTruthy();
+    // A retry sends what was sent, and its answer changes this panel: nothing is typed meanwhile.
+    expect(screen.getByTestId('close-custody-reason').props.editable).toBe(false);
+    await press('close-finish-reread');
+    await waitFor(() =>
+      expect(screen.getByTestId('close-custody-reason').props.editable).toBe(true),
+    );
+    expect(screen.getByTestId('close-custody-reason').props.value).toBe('Fim do expediente');
+    expect(writes(r, '/finish')).toHaveLength(1);
+  });
+  it('the next operator and the reason are closed while the offer is on the way or its outcome is unknown', async () => {
+    const { r, server, s } = await submitted({ role: 'Manager' });
+    await press('close-offer-start');
+    await act(async () => fireEvent.press(await screen.findByTestId('close-offer-incoming')));
+    await act(async () => fireEvent.press(await screen.findByText('Ana')));
+    server.state.fail.set(`POST /session/${s.id}/handover`, { status: 503, once: true });
+    await press('close-offer-button');
+    expect(await screen.findByTestId('close-offer-uncertain')).toBeTruthy();
+    const incoming = () => screen.getByTestId('close-offer-incoming').props.accessibilityState;
+    expect(incoming()?.disabled).toBe(true);
+    expect(screen.getByTestId('close-custody-reason').props.editable).toBe(false);
+    await press('close-offer-reread');
+    await waitFor(() => expect(incoming()?.disabled).toBe(false));
+    expect(screen.getByTestId('close-custody-reason').props.editable).toBe(true);
+    expect(writes(r, '/handover')).toHaveLength(1);
+  });
+});
+
+describe("a day form's fields while its command's outcome is unknown", () => {
+  /** A field or choice that cannot be changed now. */
+  const closed = (testID: string) => {
+    const { editable, accessibilityState } = screen.getByTestId(testID).props;
+    return editable === false || accessibilityState?.disabled === true;
+  };
+  const expectClosed = (fields: readonly string[], value: boolean) => {
+    for (const field of fields) expect([field, closed(field)]).toEqual([field, value]);
+  };
+  it('the opening: closed until the outcome is checked, then open again with what was typed', async () => {
+    const { r, server } = await setup();
+    const prior = server.start(ids.box, ids.me, {});
+    Object.assign(prior, {
+      items: { [ids.cash]: 100, [ids.raspa]: 5 },
+      firstRecordedAt: 'x',
+      custodyState: 'Finished',
+      date: '2026-10-26T00:00:00',
+      status: 'Approved',
+    });
+    mockPath = '/fechamentos/abrir';
+    mockParams = { accountId: ids.box };
+    mount(r, 'open');
+    await toggle('open-different');
+    fireEvent.changeText(await screen.findByTestId(`open-observed-${ids.cash}`), '95,00');
+    server.state.fail.set('POST /session/start', { status: 503, once: true });
+    await press('open-submit');
+    expect(await screen.findByTestId('open-command-uncertain')).toBeTruthy();
+    // A retry sends what was sent, and its receipt replaces the form: nothing is typed meanwhile.
+    const fields = [`open-observed-${ids.cash}`, 'open-different', 'open-reason'];
+    expectClosed(fields, true);
+    await press('open-command-reread');
+    await waitFor(() => expectClosed(fields, false));
+    expect(screen.getByTestId(`open-observed-${ids.cash}`).props.value).toBe('95,00');
+    expect(writes(r, '/session/start')).toHaveLength(1);
+  });
+  it('the handover acceptance: closed until the outcome is checked, then open again with what was typed', async () => {
+    const { r, server } = await setup();
+    const outgoing = server.start(ids.box, ids.other, {});
+    Object.assign(outgoing, {
+      items: { [ids.cash]: 80, [ids.raspa]: 0 },
+      firstRecordedAt: 'x',
+      status: 'Submitted',
+    });
+    const h = server.offer(outgoing.id, ids.me);
+    mockPath = '/fechamentos/abrir';
+    mockParams = { accountId: ids.box };
+    mount(r, 'open');
+    expect(await screen.findByTestId('handover-receive')).toBeTruthy();
+    await toggle('handover-different');
+    fireEvent.changeText(await screen.findByTestId(`open-observed-${ids.cash}`), '70,00');
+    server.state.fail.set(`POST /session/handover/${h.id}/accept`, { status: 503, once: true });
+    await press('handover-accept-submit');
+    expect(await screen.findByTestId('handover-accept-uncertain')).toBeTruthy();
+    const fields = [`open-observed-${ids.cash}`, 'handover-different', 'handover-reason'];
+    expectClosed(fields, true);
+    await press('handover-accept-reread');
+    await waitFor(() => expectClosed(fields, false));
+    expect(screen.getByTestId(`open-observed-${ids.cash}`).props.value).toBe('70,00');
+    expect(writes(r, '/accept')).toHaveLength(1);
+  });
+  it("a manager's custody exception: closed until the outcome is checked, then open again with what was typed", async () => {
+    const { r, server } = await setup({ role: 'Manager' });
+    const s = server.start(ids.box, ids.other, { [ids.cash]: 100 });
+    mockPath = '/fechamentos/abrir';
+    mockParams = { accountId: ids.box };
+    mount(r, 'open');
+    expect(await screen.findByTestId('custody-exception')).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByTestId('custody-exception-finish')));
+    fireEvent.changeText(screen.getByTestId('custody-exception-reason'), 'Operador ausente');
+    server.state.fail.set(`POST /session/${s.id}/custody-exception`, { status: 503, once: true });
+    await press('custody-exception-submit');
+    expect(await screen.findByTestId('custody-exception-command-uncertain')).toBeTruthy();
+    const fields = ['custody-exception-finish', 'custody-exception-reason'];
+    expectClosed(fields, true);
+    await press('custody-exception-command-reread');
+    await waitFor(() => expectClosed(fields, false));
+    expect(screen.getByTestId('custody-exception-reason').props.value).toBe('Operador ausente');
+    expect(writes(r, '/custody-exception')).toHaveLength(1);
+  });
+  it("a manager's opening: the custodian is closed with the rest until the outcome is checked", async () => {
+    const { r, server } = await setup({ role: 'Manager' });
+    const prior = server.start(ids.box, ids.me, {});
+    Object.assign(prior, {
+      items: { [ids.cash]: 100, [ids.raspa]: 5 },
+      firstRecordedAt: 'x',
+      custodyState: 'Finished',
+      date: '2026-10-26T00:00:00',
+      status: 'Approved',
+    });
+    mockPath = '/fechamentos/abrir';
+    mockParams = { accountId: ids.box };
+    mount(r, 'open');
+    await press('open-custodian');
+    await press(`open-custodian-option-${ids.me}`);
+    server.state.fail.set('POST /session/start', { status: 503, once: true });
+    await press('open-submit');
+    expect(await screen.findByTestId('open-command-uncertain')).toBeTruthy();
+    const fields = ['open-custodian', 'open-different', 'open-reason'];
+    expectClosed(fields, true);
+    await press('open-command-reread');
+    await waitFor(() => expectClosed(fields, false));
+    expect(writes(r, '/session/start')).toHaveLength(1);
+  });
+  it("a manager's custody exception that starts the next turno: closed until the outcome is checked", async () => {
+    const { r, server } = await setup({ role: 'Manager' });
+    const s = server.start(ids.box, ids.other, {});
+    Object.assign(s, {
+      items: { [ids.cash]: 0, [ids.raspa]: 0 },
+      firstRecordedAt: 'x',
+      status: 'Submitted',
+    });
+    mockPath = '/fechamentos/abrir';
+    mockParams = { accountId: ids.box };
+    mount(r, 'open');
+    expect(await screen.findByTestId('custody-exception')).toBeTruthy();
+    await press('custody-exception-accept');
+    await press('custody-exception-incoming');
+    await press(`custody-exception-incoming-option-${ids.me}`);
+    await press('custody-exception-zero');
+    fireEvent.changeText(screen.getByTestId('custody-exception-reason'), 'Operador ausente');
+    server.state.fail.set(`POST /session/${s.id}/custody-exception`, { status: 503, once: true });
+    await press('custody-exception-submit');
+    expect(await screen.findByTestId('custody-exception-command-uncertain')).toBeTruthy();
+    const fields = [
+      'custody-exception-accept',
+      'custody-exception-incoming',
+      'custody-exception-different',
+      'custody-exception-zero',
+      'custody-exception-reason',
+    ];
+    expectClosed(fields, true);
+    await press('custody-exception-command-reread');
+    await waitFor(() => expectClosed(fields, false));
+    expect(writes(r, '/custody-exception')).toHaveLength(1);
+  });
+});
+
+describe('what a device does with a day text while the session moves', () => {
+  it('an opening whose text was still being kept when the branch changed is not sent there', async () => {
+    const { r } = await setup();
+    mockPath = '/fechamentos/abrir';
+    mockParams = { accountId: ids.box };
+    mount(r, 'open');
+    expect(await screen.findByText('Não há abertura registrada para este caixa.')).toBeTruthy();
+    // The device holds this form's writes until they are let go.
+    const write = nativeDeviceStore.setItem as jest.Mock;
+    const original = write.getMockImplementation()!;
+    const gate = deferred<void>();
+    write.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      if (key.startsWith('loto.draft.')) await gate.promise;
+      return original(key, ...rest);
+    });
+    try {
+      await press('open-explicit-zero');
+      await press('open-submit');
+      await act(async () => {
+        await r.engine.selectBranch(otherBranch);
+      });
+      await act(async () => gate.resolve());
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+    } finally {
+      write.mockImplementation(original);
+    }
+    expect(writes(r, '/session/start')).toHaveLength(0);
+    const keys = await nativeDeviceStore.getAllKeys();
+    expect(keys.filter((k) => k.startsWith('loto.draft.') && k.includes(otherBranch))).toEqual([]);
+  });
+
+  it('a count change still waiting to be kept when the branch changed is not written there', async () => {
+    autosaveTiming.delayMs = 60000;
+    const { r } = await openClose();
+    const write = nativeDeviceStore.setItem as jest.Mock;
+    const original = write.getMockImplementation()!;
+    const gate = deferred<void>();
+    write.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      if (key.startsWith('loto.draft.')) await gate.promise;
+      return original(key, ...rest);
+    });
+    try {
+      // The first change is being written; the second waits behind it.
+      fireEvent.changeText(screen.getByTestId(`close-input-${ids.cash}`), '150,00');
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+      fireEvent.changeText(screen.getByTestId(`close-input-${ids.cash}`), '160,00');
+      await act(async () => {
+        await r.engine.selectBranch(otherBranch);
+      });
+      await act(async () => gate.resolve());
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+    } finally {
+      write.mockImplementation(original);
+      autosaveTiming.delayMs = 20;
+    }
+    const keys = await nativeDeviceStore.getAllKeys();
+    expect(keys.filter((k) => k.startsWith('loto.draft.') && k.includes(otherBranch))).toEqual([]);
+    expect(writes(r, '/items')).toHaveLength(0);
+  });
+
+  it('a count the device cannot mark is not saved again until the next change', async () => {
+    const { r } = await openClose();
+    const write = nativeDeviceStore.setItem as jest.Mock;
+    const removal = nativeDeviceStore.removeItem as jest.Mock;
+    const writing = write.getMockImplementation()!;
+    const removing = removal.getMockImplementation()!;
+    let marks = 0;
+    write.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      if (key.startsWith('loto.draft.')) throw new Error('device full');
+      return writing(key, ...rest);
+    });
+    removal.mockImplementation(async (key: string, ...rest: unknown[]) => {
+      // Only a mark that failed falls back to removing the copy.
+      if (key.startsWith('loto.draft.')) {
+        marks += 1;
+        throw new Error('device full');
+      }
+      return removing(key, ...rest);
+    });
+    try {
+      fireEvent.changeText(screen.getByTestId(`close-input-${ids.cash}`), '150,00');
+      await waitFor(() => expect(marks).toBeGreaterThan(0));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+    } finally {
+      write.mockImplementation(writing);
+      removal.mockImplementation(removing);
+    }
+    expect(marks).toBe(1);
+    // The device works again: nothing is sent on its own, only after the next change.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(writes(r, '/items')).toHaveLength(0);
+    fireEvent.changeText(screen.getByTestId(`close-input-${ids.cash}`), '151,00');
+    await waitFor(() => expect(writes(r, '/items')).toHaveLength(1));
   });
 });

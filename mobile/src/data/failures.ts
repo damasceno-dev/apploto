@@ -1,4 +1,5 @@
 import { isApiError, isOutcomeUncertain } from '@loto/api';
+import { UnreadableReceiptError } from './sent-text';
 export interface ActionFailure {
   readonly kind:
     'not-sent' | 'uncertain' | 'auth-refused' | 'rate-limited' | 'conflict' | 'rejected';
@@ -6,16 +7,28 @@ export interface ActionFailure {
   readonly recovery: string;
   readonly retryAfter: string | null;
 }
-export function actionFailure(error: unknown): ActionFailure {
-  const messages = isApiError(error) ? error.errorMessages : [];
-  const retryAfter = isApiError(error) ? (error.headers?.get('retry-after') ?? null) : null;
-  if (
+/**
+ * A write that may have been applied, so its outcome is unknown: sent and not answered, answered with
+ * a server error, or answered 2xx with a body that could not be read or without one.
+ */
+export function outcomeUnknown(error: unknown): boolean {
+  return (
+    error instanceof UnreadableReceiptError ||
     isOutcomeUncertain(error) ||
     (isApiError(error) &&
       error.dispatched &&
       error.method !== 'GET' &&
       error.kind === 'invalid-response')
-  )
+  );
+}
+export function actionFailure(error: unknown): ActionFailure {
+  const messages = isApiError(error)
+    ? error.errorMessages
+    : error instanceof UnreadableReceiptError
+      ? [error.message]
+      : [];
+  const retryAfter = isApiError(error) ? (error.headers?.get('retry-after') ?? null) : null;
+  if (outcomeUnknown(error))
     return {
       kind: 'uncertain',
       messages,

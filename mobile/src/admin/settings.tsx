@@ -4,6 +4,7 @@ import { useGetSetting } from '@loto/api/queries';
 import { formatDate, formatDuration, parseCalendarDate } from '@loto/core';
 import { GuardedResource } from '@/data/guarded';
 import type { ActionFailure } from '@/data/failures';
+import { UNSEALED, type SentText } from '@/data/sent-text';
 import { useSession, useScopedApiClient } from '@/session/provider';
 import { useShell } from '@/shell/provider';
 import {
@@ -137,8 +138,10 @@ export function SettingsScreen() {
   const invalid = values
     ? settingFields.some((f) => ['invalid', 'imprecise'].includes(values[f].kind))
     : true;
-  const blocked =
-    pending || !base || !reads || outcome?.kind === 'stale' || outcome?.kind === 'uncertain';
+  // What closes the fields. A paused session holds the buttons only: a field that stopped being
+  // editable would lose the keyboard, and what is typed meanwhile.
+  const closed = pending || !base || outcome?.kind === 'stale' || outcome?.kind === 'uncertain';
+  const blocked = closed || !reads;
   const update = (field: SettingField, part: keyof DurationText, text: string) => {
     if (!inputRef.current) return;
     const next = { ...inputRef.current, [field]: { ...inputRef.current[field], [part]: text } };
@@ -180,46 +183,68 @@ export function SettingsScreen() {
     flight.current = true;
     setPending(true);
     void (async () => {
-      const kept = await draft.keep(inputRef.current!, base ? valuesOf(base) : null);
       const date = await branchDay();
       if (date !== current.date) {
         // Never confirm yesterday's scope as today's: show the new effective day first.
         setConfirmation({ ...current, date, moved: true });
         return;
       }
-      const payload = Object.fromEntries(current.changes.map((c) => [c.field, c.wire]));
-      const result = await guard.execute((etag, options) =>
-        putSetting(payload, { 'If-Match': etag }, options),
-      );
-      if (result.kind === 'paused') {
-        setOutcome({ kind: 'paused' });
-        return;
+      const text = draft.sending(inputRef.current!, base ? valuesOf(base) : null);
+      // On the way from now until what it left on the device is settled: another visit waits.
+      text.depart();
+      try {
+        await save(text, current, date);
+      } finally {
+        text.land();
       }
-      setConfirmation(null);
-      if (result.kind === 'failed') {
-        const kind = result.failure.kind;
-        setOutcome({
-          kind: kind === 'conflict' ? 'stale' : kind === 'uncertain' ? 'uncertain' : 'rejected',
-          failure: result.failure,
-        });
-        return;
-      }
-      // Confirmed: the returned strong ETag becomes the in-memory base for the next explicit edit.
-      setOutcome({ kind: 'saved', date });
-      toast.show('Configurações salvas no servidor.');
-      guard.acceptFresh(result.data.headers, result.data.data.version);
-      setBase(result.data.data);
-      const next = inputOf(result.data.data);
-      inputRef.current = next;
-      setInput(next);
-      if (kept) await draft.acknowledge(kept);
-      void setting.refetch();
     })()
       .catch(setLocalError)
       .finally(() => {
         flight.current = false;
         setPending(false);
       });
+  };
+  /** Sends the confirmed changes as `text`, and settles what it left on the device. */
+  const save = async (text: SentText, current: Confirmation, date: string) => {
+    // Nothing leaves while an unsent copy of what is sent could stay on the device.
+    if (!(await text.seal())) {
+      setConfirmation(null);
+      setOutcome({
+        kind: 'rejected',
+        failure: { kind: 'not-sent', messages: [UNSEALED], recovery: '', retryAfter: null },
+      });
+      return;
+    }
+    const payload = Object.fromEntries(current.changes.map((c) => [c.field, c.wire]));
+    const result = await guard.execute((etag, options) =>
+      putSetting(payload, { 'If-Match': etag }, options),
+    );
+    if (result.kind === 'paused') {
+      text.unseal();
+      setOutcome({ kind: 'paused' });
+      return;
+    }
+    setConfirmation(null);
+    if (result.kind === 'failed') {
+      const kind = result.failure.kind;
+      // Refused, the values are unsent again; an unknown outcome keeps them marked as sent.
+      if (kind !== 'uncertain') text.unseal();
+      setOutcome({
+        kind: kind === 'conflict' ? 'stale' : kind === 'uncertain' ? 'uncertain' : 'rejected',
+        failure: result.failure,
+      });
+      return;
+    }
+    // Confirmed: the returned strong ETag becomes the in-memory base for the next explicit edit.
+    text.forget();
+    setOutcome({ kind: 'saved', date });
+    toast.show('Configurações salvas no servidor.');
+    guard.acceptFresh(result.data.headers, result.data.data.version);
+    setBase(result.data.data);
+    const next = inputOf(result.data.data);
+    inputRef.current = next;
+    setInput(next);
+    void setting.refetch();
   };
   const reload = () => {
     setLocalError(null);
@@ -295,6 +320,8 @@ export function SettingsScreen() {
           <Card title="Jornada">
             <RetainedNotice
               visible={!!draft.retained}
+              draft={draft}
+              locked={closed}
               onRestore={() => {
                 const value = draft.retained!.input;
                 inputRef.current = value;
@@ -322,7 +349,7 @@ export function SettingsScreen() {
                   <DurationInputs
                     field={field}
                     value={input[field]}
-                    disabled={blocked}
+                    disabled={closed}
                     onChange={(part, text) => update(field, part, text)}
                   />
                 </Fieldset>
@@ -414,7 +441,7 @@ export function SettingsScreen() {
         </>
       ) : null}
       <Overlay
-        visible={!!confirmation && reads}
+        visible={!!confirmation}
         variant="confirmation"
         title={
           confirmation?.kind === 'target'

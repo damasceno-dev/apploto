@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Keyboard } from 'react-native';
 import { Stack, router } from 'expo-router';
 import { renderRouter, screen, fireEvent, waitFor, act } from 'expo-router/testing-library';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -111,6 +112,11 @@ it('renewal while counting keeps the verified close mounted, pauses writes and n
     expect(
       screen.getByTestId(`close-input-${ids.cash}`, { includeHiddenElements: true }).props.value,
     ).toBe('150,00');
+    // The cover takes the touches. On iOS a view that stops accepting them takes the keyboard from
+    // the field being typed in, and the digits typed meanwhile would be lost.
+    expect(
+      screen.getByTestId('branch-content', { includeHiddenElements: true }).props.pointerEvents,
+    ).not.toBe('none');
     await act(async () => new Promise((resolve) => setTimeout(resolve, 120)));
     // Autosave waits for authority: nothing reached the server during renewal.
     expect(saves(j.r)).toHaveLength(0);
@@ -124,6 +130,34 @@ it('renewal while counting keeps the verified close mounted, pauses writes and n
   expect(saves(j.r)[0]!.body).toMatchObject({ items: [{ productId: ids.cash, value: 150 }] });
   expect(saves(j.r)[0]!.headers['if-match']).toBe('"1"');
   expect(screen.getByTestId(`close-input-${ids.cash}`).props.value).toBe('150,00');
+  j.mounted.unmount();
+});
+
+it('keeps the keyboard through a renewal and puts it away when the session waits for the person', async () => {
+  const dismiss = jest.spyOn(Keyboard, 'dismiss');
+  const j = await journey();
+  const renew = async (barrier: ReturnType<typeof j.holdRenewal>, lost: boolean) => {
+    let refreshing: Promise<void> | undefined;
+    dismiss.mockClear();
+    await act(async () => {
+      j.r.expire();
+      refreshing = j.r.engine.refresh();
+      await barrier.entered.promise;
+    });
+    await act(async () => {
+      if (lost) barrier.release.reject(new TypeError('lost response'));
+      else barrier.release.resolve();
+      await refreshing;
+    });
+  };
+  await renew(j.holdRenewal(), false);
+  await waitFor(() => expect(j.r.engine.getSnapshot().writesPaused).toBe(false));
+  expect(dismiss).not.toHaveBeenCalled();
+  await renew(j.holdRenewal(), true);
+  expect(j.r.engine.getSnapshot().status).toBe('renewal-unconfirmed');
+  expect(await screen.findByText('Verificar sessão')).toBeTruthy();
+  // It would hide the button that verifies the session.
+  expect(dismiss).toHaveBeenCalled();
   j.mounted.unmount();
 });
 
