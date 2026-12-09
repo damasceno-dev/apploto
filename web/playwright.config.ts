@@ -15,12 +15,17 @@ export default defineConfig({
   // other's sessions by design.
   workers: 1,
   fullyParallel: false,
+  projects: [
+    { name: 'regressions', testIgnore: 'operations*.spec.ts' },
+    { name: 'operations', testMatch: 'operations*.spec.ts', dependencies: ['regressions'] },
+  ],
   timeout: 180_000,
   expect: { timeout: 15_000 },
-  reporter: [['list']],
+  reporter: process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? [['list'], ['json']] : [['list']],
   use: {
+    actionTimeout: 15_000,
     channel: 'chrome',
     headless: true,
-    trace: 'off',
+    trace: process.env.LOTO_WEB_E2E_CAPTURE === '1' ? 'on' : 'retain-on-failure',
   },
 });

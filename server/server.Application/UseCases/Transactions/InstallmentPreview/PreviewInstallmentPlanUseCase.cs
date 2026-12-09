@@ -35,7 +35,8 @@ public class PreviewInstallmentPlanUseCase(
         DateTime? asOfDate = null,
         CancellationToken ct = default)
     {
-        Validate(request);
+        var businessToday = branchClock.LocalBusinessDate(branchClock.UtcNow());
+        Validate(request, businessToday);
         
         var ctx = await preamble.Resolve(request);
 
@@ -44,7 +45,7 @@ public class PreviewInstallmentPlanUseCase(
 
         var installmentPlan = installmentPlanBuilder.Build(request, ctx.BranchUser.BranchId, Guid.NewGuid(), ctx.BranchHolidays);
 
-        var resolvedAsOfDate = asOfDate ?? branchClock.LocalBusinessDate(branchClock.UtcNow());
+        var resolvedAsOfDate = asOfDate ?? businessToday;
         var hypotheticalPlan = new HypotheticalTransactionInstallmentPlan(request, ctx, installmentPlan);
         var impact = await installmentImpactProjector.ProjectInstallment(hypotheticalPlan, resolvedAsOfDate, ct);
 
@@ -63,9 +64,9 @@ public class PreviewInstallmentPlanUseCase(
         };
     }
 
-    private static void Validate(RequestCreateTransactionInstallmentJson request)
+    private static void Validate(RequestCreateTransactionInstallmentJson request, DateTime businessToday)
     {
-        var result = new CreateTransactionInstallmentFluentValidation().Validate(request);
+        var result = new CreateTransactionInstallmentFluentValidation(businessToday).Validate(request);
         if (!result.IsValid)
             throw new OnValidationException(result.Errors.Select(e => e.ErrorMessage).ToList());
     }

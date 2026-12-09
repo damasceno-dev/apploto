@@ -31,24 +31,24 @@ This file is the general milestone list for the `web/` area. Detailed phases wit
 - **Server gates per feature:** M7.7 Phase 5 (gaps A, H, L, S) gates the fiado and pairing features; server M8 (gaps C, N, U, V) gates Web M11 and the U/V qualified features elsewhere; server M9 aligns with Web M12.
 - **Server M11 tripwire delivered.** The manager-queue rename already landed before Shared M2; baseline `f424deb` includes M11 `18012d5`. Web M1 consumes the committed source packages without regeneration.
 - **Mobile:** Mobile M1 may run in parallel with Web M1. Mobile M2 and M3 follow the patterns Web M2 and M3 lock. From M4 on, Web MN ∥ Mobile MN.
-- **Flow-alignment plan (owner, 2026-10-26; server `milestones.md` *Flow-alignment plan*).** All before release. **Batch B — real cashier day** is Web M4–M5 plus the Batch B increments of M6 (transaction entry: fiado sale, repayment, cofre deposit, inline opening from an operation) and M7 (per-session review and approval) — never Batch C's settlement work — against server M9.6 (sessions, inline opening, blind count/Conferir, handover, close-form entries, separation of duties, fiado boundaries, cofre transfer) and Design M4 Phase 9 (4.9.1–4.9.8); its demonstration is complete seeded journeys in the running app. **Batch C** adds receivables, reconciliation, P&L and shortages to Web M6/M8 against server M9.7 (Design 4.9.9–4.9.12). **Batch D** adds the employee statement, hour bank, special draws, opening count and Access import to Web M8–M10 against server M9.8 and M10 (Design 4.9.13–4.9.15). Ease-of-use principle: the screen supplies known information and asks only for physical observations or decisions the system cannot infer; extra controls appear only on a discrepancy or exception.
+- **Flow-alignment plan (owner, 2026-10-26; server `milestones.md` _Flow-alignment plan_).** All before release. **Batch B — real cashier day** is Web M4–M5 plus the Batch B increments of M6 (transaction entry: fiado sale, repayment, cofre deposit, inline opening from an operation) and M7 (per-session review and approval) — never Batch C's settlement work — against server M9.6 (sessions, inline opening, blind count/Conferir, handover, close-form entries, separation of duties, fiado boundaries, cofre transfer) and Design M4 Phase 9 (4.9.1–4.9.8); its demonstration is complete seeded journeys in the running app. **Batch C** adds receivables, reconciliation, P&L and shortages to Web M6/M8 against server M9.7 (Design 4.9.9–4.9.12). **Batch D** adds the employee statement, hour bank, special draws, opening count and Access import to Web M8–M10 against server M9.8 and M10 (Design 4.9.13–4.9.15). Ease-of-use principle: the screen supplies known information and asks only for physical observations or decisions the system cannot infer; extra controls appear only on a discrepancy or exception.
 
 ### Milestone overview
 
-| #       | Name                                 | Main precondition                                    | Output                                                                |
-|---------|--------------------------------------|------------------------------------------------------|-----------------------------------------------------------------------|
-| **M1**  | Next.js Scaffold                     | Shared M1                                            | `@loto/web` in the workspace, lint/format/style baseline, compile proof |
-| **M2**  | Session & Data Plumbing              | Shared M2, design 0.4.2                              | Auth BFF, API client wiring, query layer, cross-screen pattern plumbing |
-| **M3**  | Design System Implementation         | Design M2 + M3                                       | Tailwind token preset, themes, primitive components, `/styleguide`     |
-| **M4**  | Entry & Navigation Shell             | Web M2 + M3, Shared M3, Design M4 (shell)            | Login, Branch picker, Gestão ↔ Meu turno shell, route guards           |
-| **M5**  | Operator Day                         | Web M4, Design M4 (day close)                        | Operator Day Cockpit, Open day, Close day, Fix & resubmit              |
-| **M6**  | Transactions Ledger                  | Web M5, Design M4 (ledger)                           | Create, Edit, list, installment plan, client statement, payment        |
-| **M7**  | Manager Work Queue & Approvals       | Web M5 + M6, Design M4 (queue)                       | Manager Work Queue, Daily-close approval                               |
-| **M8**  | Reports & Month Lock                 | Web M7, Design M4 (reports)                          | Six management reports including Monthly reconciliation + lock         |
-| **M9**  | Time & Self-Service                  | Web M4, Design M4 (time)                             | Clock in / out, Time-entry management, both self-service summaries     |
-| **M10** | Admin & Configuration                | Web M4, Design M4 (admin)                            | The nine admin/configuration screens                                   |
-| **M11** | Account & Onboarding                 | Server M8, design 0.4.6                              | The auth & account screen set, Plataforma, guided employee flows       |
-| **M12** | Release Readiness                    | Server M9                                            | Deployment, CI gates, audits, observability                            |
+| #       | Name                           | Main precondition                         | Output                                                                  |
+| ------- | ------------------------------ | ----------------------------------------- | ----------------------------------------------------------------------- |
+| **M1**  | Next.js Scaffold               | Shared M1                                 | `@loto/web` in the workspace, lint/format/style baseline, compile proof |
+| **M2**  | Session & Data Plumbing        | Shared M2, design 0.4.2                   | Auth BFF, API client wiring, query layer, cross-screen pattern plumbing |
+| **M3**  | Design System Implementation   | Design M2 + M3                            | Tailwind token preset, themes, primitive components, `/styleguide`      |
+| **M4**  | Entry & Navigation Shell       | Web M2 + M3, Shared M3, Design M4 (shell) | Login, Branch picker, Gestão ↔ Meu turno shell, route guards            |
+| **M5**  | Operator Day                   | Web M4, Design M4 (day close)             | Operator Day Cockpit, Open day, Close day, Fix & resubmit               |
+| **M6**  | Transactions Ledger            | Web M5, Design M4 (ledger)                | Create, Edit, list, installment plan, client statement, payment         |
+| **M7**  | Manager Work Queue & Approvals | Web M5 + M6, Design M4 (queue)            | Manager Work Queue, Daily-close approval                                |
+| **M8**  | Reports & Month Lock           | Web M7, Design M4 (reports)               | Six management reports including Monthly reconciliation + lock          |
+| **M9**  | Time & Self-Service            | Web M4, Design M4 (time)                  | Clock in / out, Time-entry management, both self-service summaries      |
+| **M10** | Admin & Configuration          | Web M4, Design M4 (admin)                 | The nine admin/configuration screens                                    |
+| **M11** | Account & Onboarding           | Server M8, design 0.4.6                   | The auth & account screen set, Plataforma, guided employee flows        |
+| **M12** | Release Readiness              | Server M9                                 | Deployment, CI gates, audits, observability                             |
 
 The M11 report screens (Dashboard, Upcoming settlements, Monthly financial — gap Q) ship in Web M8 now that server M11 shipped and their blueprints exist (Design 4.8.4). The flow-alignment plan adds its screens to M5, M6, M7, M8, M9 and M10 (sections below), all before M12.
 
@@ -74,16 +74,16 @@ The M11 report screens (Dashboard, Upcoming settlements, Monthly financial — g
 
 Baseline: clean at `f424deb`; Node 26.6.0 / pnpm 10.34.6. All 15 criteria are independently accepted.
 
-| Criteria | Artifact / behavior | Meaningful verification |
-|---|---|---|
-| 1.1–1.3 | Package, strict tsconfig, Next source transpilation and typed routes | Install, route type generation, typecheck, production build |
-| 1.4–1.5 | pt-BR conventions, boundaries, private environment example, ignores | Real browser home/404, inspect boundary modules, missing/invalid env checks |
-| 2.1–2.2 | Next/hooks lint plus named exports and raw-color gates | Positive/negative AST and CSS fixtures, lint CLI negative checks |
-| 2.3–2.4 | Empty default palette, cn, CVA dependency, root format contract | CSS build, cn resolution, workspace format check |
-| 3.1–3.2 | Server API runtime/type imports, core namespace, client hook/key entry | Production build and browser render; disabled hook/provider context proof without requests |
-| 3.3 | Server-only validated URL | Validation tests, build failures, browser asset inspection |
-| 3.4, 4.2 | Reproducible source install/build and browser | Frozen clean copy, workspace checks, production browser smoke, Shared drift check |
-| 4.1 | App guide + owning milestone evidence | Exact pins, official links, overrides and limitations below |
+| Criteria | Artifact / behavior                                                    | Meaningful verification                                                                    |
+| -------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 1.1–1.3  | Package, strict tsconfig, Next source transpilation and typed routes   | Install, route type generation, typecheck, production build                                |
+| 1.4–1.5  | pt-BR conventions, boundaries, private environment example, ignores    | Real browser home/404, inspect boundary modules, missing/invalid env checks                |
+| 2.1–2.2  | Next/hooks lint plus named exports and raw-color gates                 | Positive/negative AST and CSS fixtures, lint CLI negative checks                           |
+| 2.3–2.4  | Empty default palette, cn, CVA dependency, root format contract        | CSS build, cn resolution, workspace format check                                           |
+| 3.1–3.2  | Server API runtime/type imports, core namespace, client hook/key entry | Production build and browser render; disabled hook/provider context proof without requests |
+| 3.3      | Server-only validated URL                                              | Validation tests, build failures, browser asset inspection                                 |
+| 3.4, 4.2 | Reproducible source install/build and browser                          | Frozen clean copy, workspace checks, production browser smoke, Shared drift check          |
+| 4.1      | App guide + owning milestone evidence                                  | Exact pins, official links, overrides and limitations below                                |
 
 ### Phase 1 — App scaffold
 
@@ -109,9 +109,8 @@ Baseline: clean at `f424deb`; Node 26.6.0 / pnpm 10.34.6. All 15 criteria are in
 
 ### Phase 4 — Docs sync + close-out
 
-- [x] **4.1** Update `web/AGENTS.md` with the verified version pins, the variant-helper choice, and any tsconfig overrides from 1.2. *(The BFF amendment, token rules, and Impeccable note landed with this milestones file on 2026-10-14.)*
+- [x] **4.1** Update `web/AGENTS.md` with the verified version pins, the variant-helper choice, and any tsconfig overrides from 1.2. _(The BFF amendment, token rules, and Impeccable note landed with this milestones file on 2026-10-14.)_
 - [x] **4.2** Done criteria: fresh clone → install, typecheck, lint, format check, and build green; the placeholder page renders in pt-BR; a raw color literal fails lint; no token, API call, cookie, or auth code exists yet; nothing under `shared/` gained a build artifact.
-
 
 ### M1 delivered state and verification (2026-10-21)
 
@@ -123,6 +122,7 @@ Baseline: clean at `f424deb`; Node 26.6.0 / pnpm 10.34.6. All 15 criteria are in
 - Raw-color gate: hex/RGB/HSL/named colors, arbitrary classes, aliased style values, CSS fallbacks, `@apply`/`@supports` params and standalone exported palettes fail. Outside style contexts only a whole trimmed color value fails, so copy such as `Bolão #123 confirmado` passes; named colors outside styles and mixed values under unrecognized style keys are the accepted trade-off. The only exemption is `src/theme/token-adapter.ts`.
 - Verification: frozen install in an isolated copy; recursive typecheck/lint/format; 103 Shared + 6 Web + 7 Mobile tests at the time; production build with bundle identity check; real-browser placeholder/404/`lang="pt-BR"` smoke in production and dev with empty console; `generate:check` (287 files). Loading/error conventions compile but were not fault-injected.
 - Install warnings retained: root ESLint 9 is deprecated; pnpm blocks esbuild/unrs-resolver install scripts by default without affecting builds.
+
 ---
 
 ## Milestone 2 — Session & Data Plumbing
@@ -141,6 +141,7 @@ Baseline: clean at `f424deb`; Node 26.6.0 / pnpm 10.34.6. All 15 criteria are in
 - **Forwarding design decided:** a same-origin catch-all route handler (`/bff/api/…`) as the client core's configured base URL. The browser's token provider returns `null`.
 
 > **Shared M2 handoff (2026-10-17, S06; independently accepted 2026-10-18, landed `d095262`).** The client contract this milestone consumes, as delivered in `shared/api` (details in `shared/AGENTS.md`):
+>
 > - **Server side, per request:** create a client per request with `createApiClient({ baseUrl, getAccessToken })` and pass it as `{ client }` in a raw function's last argument. The process-wide `configureApiClient()` default suits the browser runtime. Each call snapshots its client, so concurrent requests never share a token provider.
 > - **Browser through the BFF:** `baseUrl` may be a same-origin prefix such as `/api`, and a provider that returns `null` sends no `Authorization` header. Both forwarding designs named above therefore work without Shared changes; the choice stays in-phase here.
 > - **The provider receives `{ method, path, authTier }`** on every call. `authTier` is `anonymous`, `identity` or `branch`, generated from each operation's published `security`. Role names are not part of it.
@@ -151,15 +152,15 @@ Baseline: clean at `f424deb`; Node 26.6.0 / pnpm 10.34.6. All 15 criteria are in
 
 ### Contract inventory (actual code at baseline `93e7d04`)
 
-| Fact | Source | Consequence |
-|---|---|---|
-| Login → `{UserId, Name, Email, ResponseToken{Token, RefreshToken}}`; renew → new global token + refresh token; branch session → `{Token, Branch{Id, Name, …, Role}}` | `UserController`, `UserLoginUseCase`, `UserRenewTokenUseCase`, `CreateBranchSessionUseCase` | BFF keeps all three tokens; renewal never yields branch authority, so the branch session is recreated with `POST /branch/session` |
-| One active refresh token **per user**: every login/renewal deactivates the user's other active tokens; renewal keeps `SessionId` | `RefreshTokenRepository.SaveRefreshToken`, `RefreshToken` | Rotation races lose definitively; a second login (any device/browser) ends this one's renewal; concurrent renewals must be coalesced |
-| Refresh lifetime 7 days; JWT lifetime `Token:ExpirationTimeInMinutes` (60); zero clock skew | `SharedValidators`, `JwtTokenService`, appsettings | Cookie max-age 7 days; proactive renewal 30 s before `exp` |
-| 401 sources: auth filters (`TOKEN_EMPTY/INVALID/EXPIRED/WITHOUT_USER`), in-action `FreshActor`/`RequireUser` (`TOKEN_INVALID`/`TOKEN_WITHOUT_USER`), wrong current password (`PASSWORD_WRONG`), renew (`REFRESHTOKEN_*`) | `AuthenticationService`, `SecurityRules`, use cases | A 401 is a definite answer thrown before `Commit` in every authenticated use case, but the catalog forbids identifying expiry by message text: reads retry once after recovery, writes are never replayed automatically |
-| Wrong token scope → 403 `TOKEN_WITHOUT_PERMISSION`; branch session for a missing/inactive membership → 404 `BRANCH_NOT_FOUND` | `AuthenticationService`, `CreateBranchSessionUseCase` | No renewal for 403/404; 404 on recreation → branch gate |
-| Declared headers: `Idempotency-Key` on `POST /transaction`, `/transaction/installment`, `/transaction/fiado-payment`; `If-Match` on transaction update/cancel/finalize, daily-close items, setting update, lock-month | generated `operations.ts` | Forwarded byte for byte; `ETag` returned |
-| Credential-bearing or session-ending operations: login, Google challenge/sign-in, renew-token, logout, branch session, invitation register, change password | generated endpoints | Never forwarded: BFF-owned now (login, renew, logout, branch session) or BFF-owned in Web M11 |
+| Fact                                                                                                                                                                                                                     | Source                                                                                      | Consequence                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Login → `{UserId, Name, Email, ResponseToken{Token, RefreshToken}}`; renew → new global token + refresh token; branch session → `{Token, Branch{Id, Name, …, Role}}`                                                     | `UserController`, `UserLoginUseCase`, `UserRenewTokenUseCase`, `CreateBranchSessionUseCase` | BFF keeps all three tokens; renewal never yields branch authority, so the branch session is recreated with `POST /branch/session`                                                                                       |
+| One active refresh token **per user**: every login/renewal deactivates the user's other active tokens; renewal keeps `SessionId`                                                                                         | `RefreshTokenRepository.SaveRefreshToken`, `RefreshToken`                                   | Rotation races lose definitively; a second login (any device/browser) ends this one's renewal; concurrent renewals must be coalesced                                                                                    |
+| Refresh lifetime 7 days; JWT lifetime `Token:ExpirationTimeInMinutes` (60); zero clock skew                                                                                                                              | `SharedValidators`, `JwtTokenService`, appsettings                                          | Cookie max-age 7 days; proactive renewal 30 s before `exp`                                                                                                                                                              |
+| 401 sources: auth filters (`TOKEN_EMPTY/INVALID/EXPIRED/WITHOUT_USER`), in-action `FreshActor`/`RequireUser` (`TOKEN_INVALID`/`TOKEN_WITHOUT_USER`), wrong current password (`PASSWORD_WRONG`), renew (`REFRESHTOKEN_*`) | `AuthenticationService`, `SecurityRules`, use cases                                         | A 401 is a definite answer thrown before `Commit` in every authenticated use case, but the catalog forbids identifying expiry by message text: reads retry once after recovery, writes are never replayed automatically |
+| Wrong token scope → 403 `TOKEN_WITHOUT_PERMISSION`; branch session for a missing/inactive membership → 404 `BRANCH_NOT_FOUND`                                                                                            | `AuthenticationService`, `CreateBranchSessionUseCase`                                       | No renewal for 403/404; 404 on recreation → branch gate                                                                                                                                                                 |
+| Declared headers: `Idempotency-Key` on `POST /transaction`, `/transaction/installment`, `/transaction/fiado-payment`; `If-Match` on transaction update/cancel/finalize, daily-close items, setting update, lock-month    | generated `operations.ts`                                                                   | Forwarded byte for byte; `ETag` returned                                                                                                                                                                                |
+| Credential-bearing or session-ending operations: login, Google challenge/sign-in, renew-token, logout, branch session, invitation register, change password                                                              | generated endpoints                                                                         | Never forwarded: BFF-owned now (login, renew, logout, branch session) or BFF-owned in Web M11                                                                                                                           |
 
 ### Phase 1 — Plan, inventory and test toolchain
 
@@ -178,7 +179,7 @@ Baseline: clean at `f424deb`; Node 26.6.0 / pnpm 10.34.6. All 15 criteria are in
 
 - [x] **3.1** `POST /bff/session/login`: calls `POST /user/login`; on success sets identity/refresh cookies and resolves memberships (`GET /branch/my-branches`): zero → `no-memberships`, one → auto-open branch session, several → `choose-branch` with the list. Errors pass status, verbatim `ErrorMessages` and `Retry-After` through; the password is never stored, logged or echoed; JSON never carries a token.
 - [x] **3.2** `GET /bff/session` returns the snapshot (`anonymous`, `no-memberships`, `choose-branch`, `branch`, `branch-unavailable`, `renewal-unconfirmed`) after proactive renewal and, when needed, branch-session recreation for the same branch.
-- [x] **3.3** `POST /bff/session/branch {branchId}` opens a branch for this identity (fresh `POST /branch/session`; that branch's slot only; the branch generation survives an unchanged role; intent resumed only for the same e-mail and a matching branch); switching is navigation into another `/f/{branchId}` namespace — no command ends another tab's branch. *Per-tab context per owner decision D-M2-1 (2026-10-22, below); independently accepted 2026-10-22 for the local single-instance environment (see Independent re-review, below).*
+- [x] **3.3** `POST /bff/session/branch {branchId}` opens a branch for this identity (fresh `POST /branch/session`; that branch's slot only; the branch generation survives an unchanged role; intent resumed only for the same e-mail and a matching branch); switching is navigation into another `/f/{branchId}` namespace — no command ends another tab's branch. _Per-tab context per owner decision D-M2-1 (2026-10-22, below); independently accepted 2026-10-22 for the local single-instance environment (see Independent re-review, below)._
 - [x] **3.4** `POST /bff/session/logout` revokes the refresh session through `POST /user/logout` (renewing the identity first when it is expired), clears every session cookie whatever the outcome and reports `serverConfirmed: false` when revocation was not confirmed.
 - [x] **3.5** Every BFF request requires the `x-loto-bff` header; state changes also require a same-origin `Origin` (and `Sec-Fetch-Site: same-origin` when sent). All BFF responses are `Cache-Control: no-store, private` and never contain a token.
 
@@ -220,16 +221,16 @@ Baseline: clean at `f424deb`; Node 26.6.0 / pnpm 10.34.6. All 15 criteria are in
 
 ### M2 acceptance map
 
-| Criteria | Behavior / artifact | Meaningful check |
-|---|---|---|
-| 1.1–1.2 | This plan; `package.json`, `vitest.config.ts`, `playwright.config.ts` | Install, `pnpm --filter @loto/web test`, `test:e2e` |
-| 2.1–2.5 | `src/server/session/*`, `src/server/api.ts` | Unit: cookie attributes, single flight, tombstones; e2e: cookie flags in Chrome |
-| 3.1–3.5 | `src/app/bff/session/**` | Unit: CSRF, no token in JSON; e2e: login/branch/logout journeys and revocation |
-| 4.1–4.5 | `src/app/bff/api/[...path]`, `src/server/bff/*`, `tooling/bff-operations.mjs` | Unit: fidelity, unknown targets, renewal policy; e2e: guarded read, renewal |
-| 5.1–5.4 | `src/server/gate/*`, `src/proxy.ts` | Unit: gate matrix; e2e: redirects before render, intent |
-| 6.1–6.4 | `src/client/session/*`, `src/client/query/*`, `src/client/clock/*` | RTL: scope isolation, late responses, clock |
-| 7.1–7.4 | `src/client/mutations/*`, `src/client/drafts/*` | Unit/RTL: key lifetime, classification, stale 409, draft privacy |
-| 8.1–8.4 | Tests, docs | Commands and results below |
+| Criteria | Behavior / artifact                                                           | Meaningful check                                                                |
+| -------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 1.1–1.2  | This plan; `package.json`, `vitest.config.ts`, `playwright.config.ts`         | Install, `pnpm --filter @loto/web test`, `test:e2e`                             |
+| 2.1–2.5  | `src/server/session/*`, `src/server/api.ts`                                   | Unit: cookie attributes, single flight, tombstones; e2e: cookie flags in Chrome |
+| 3.1–3.5  | `src/app/bff/session/**`                                                      | Unit: CSRF, no token in JSON; e2e: login/branch/logout journeys and revocation  |
+| 4.1–4.5  | `src/app/bff/api/[...path]`, `src/server/bff/*`, `tooling/bff-operations.mjs` | Unit: fidelity, unknown targets, renewal policy; e2e: guarded read, renewal     |
+| 5.1–5.4  | `src/server/gate/*`, `src/proxy.ts`                                           | Unit: gate matrix; e2e: redirects before render, intent                         |
+| 6.1–6.4  | `src/client/session/*`, `src/client/query/*`, `src/client/clock/*`            | RTL: scope isolation, late responses, clock                                     |
+| 7.1–7.4  | `src/client/mutations/*`, `src/client/drafts/*`                               | Unit/RTL: key lifetime, classification, stale 409, draft privacy                |
+| 8.1–8.4  | Tests, docs                                                                   | Commands and results below                                                      |
 
 ### M2 delivered state and verification (2026-10-22)
 
@@ -237,20 +238,20 @@ Baseline: clean at `f424deb`; Node 26.6.0 / pnpm 10.34.6. All 15 criteria are in
 
 **What the implementation guarantees.**
 
-- *Session authority (2.x, 3.x, 5.x).* One renewal per rotation burst; two users never share a result; a late holder of a rotated token gets the peer result for 15 s, then `stale` (not logout); a definitive 401 is final with verbatim messages; an unknown outcome allows one verification retry, then pauses; a coordination-busy 409 retries once. Session commands are serialized per browser (non-secret `__Host-loto-device` id) and applied by compare-and-swap on the declared scope; superseded commands return 409 `session-scope-changed` without a backend call. A `stale` credential refusal never authorizes. After an unknown renewal or branch-session recreation outcome, writes are refused before dispatch (`renewal-unconfirmed`) while reads may continue. Cookies are `__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`; JSON never carries a token or password; CSRF/415 refusals precede any API call.
-- *Forwarder (4.x).* Unknown/BFF-owned operations, unsafe or encoded segments, browser `Authorization`, stale scopes and bodies over 1 MiB are refused before dispatch. Tier bearer, `Idempotency-Key`/`If-Match` only where declared and byte for byte; status/body bytes, `ETag`, `Retry-After` and `Date` relayed; backend `Set-Cookie`/`Server` dropped; `no-store, private`. A GET is recovered once after a 401; a write is dispatched once and its 401 returned with `x-loto-session: renewed`; concurrent 401s make one renewal and one branch-session recreation; a lost upstream write answer is 502 without the not-forwarded marker.
-- *Browser layer (6.x, 7.x).* Late responses from an old scope are aborted and dropped; `SessionProvider` moves an authority boundary when a command starts and settles, so older reads never overwrite newer results. `OperationController` sends through its scope-bound client and signal and rechecks disposal/pause after every await. Operation records are accepted only when every recovery field is present, typed, consistent and bound to the same endpoint; otherwise they are quarantined until a deliberate discard. Unreadable storage mints nothing; recovery is explicit (`retryStorage`, `discardCorrupt`, `continueWithoutDeviceRecord`). Navigation intents with credential-like parameter names or JWT-shaped values are rejected. The branch calendar uses no `Date`/device clock.
+- _Session authority (2.x, 3.x, 5.x)._ One renewal per rotation burst; two users never share a result; a late holder of a rotated token gets the peer result for 15 s, then `stale` (not logout); a definitive 401 is final with verbatim messages; an unknown outcome allows one verification retry, then pauses; a coordination-busy 409 retries once. Session commands are serialized per browser (non-secret `__Host-loto-device` id) and applied by compare-and-swap on the declared scope; superseded commands return 409 `session-scope-changed` without a backend call. A `stale` credential refusal never authorizes. After an unknown renewal or branch-session recreation outcome, writes are refused before dispatch (`renewal-unconfirmed`) while reads may continue. Cookies are `__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`; JSON never carries a token or password; CSRF/415 refusals precede any API call.
+- _Forwarder (4.x)._ Unknown/BFF-owned operations, unsafe or encoded segments, browser `Authorization`, stale scopes and bodies over 1 MiB are refused before dispatch. Tier bearer, `Idempotency-Key`/`If-Match` only where declared and byte for byte; status/body bytes, `ETag`, `Retry-After` and `Date` relayed; backend `Set-Cookie`/`Server` dropped; `no-store, private`. A GET is recovered once after a 401; a write is dispatched once and its 401 returned with `x-loto-session: renewed`; concurrent 401s make one renewal and one branch-session recreation; a lost upstream write answer is 502 without the not-forwarded marker.
+- _Browser layer (6.x, 7.x)._ Late responses from an old scope are aborted and dropped; `SessionProvider` moves an authority boundary when a command starts and settles, so older reads never overwrite newer results. `OperationController` sends through its scope-bound client and signal and rechecks disposal/pause after every await. Operation records are accepted only when every recovery field is present, typed, consistent and bound to the same endpoint; otherwise they are quarantined until a deliberate discard. Unreadable storage mints nothing; recovery is explicit (`retryStorage`, `discardCorrupt`, `continueWithoutDeviceRecord`). Navigation intents with credential-like parameter names or JWT-shaped values are rejected. The branch calendar uses no `Date`/device clock.
 
 **Per-tab branch context (D-M2-1, owner decision 2026-10-22: option 2).** Each tab's branch is its address under one namespace for every branch destination; no .NET contract changed.
 
-| Area        | Implementation |
-| ----------- | -------------- |
-| Routes      | every branch destination under `/f/{branchId}/…` (`src/lib/branch-route.ts`); identity/account/global routes unchanged; unscoped branch paths wait for a chosen branch and resume inside its namespace |
+| Area        | Implementation                                                                                                                                                                                                                                                                     |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Routes      | every branch destination under `/f/{branchId}/…` (`src/lib/branch-route.ts`); identity/account/global routes unchanged; unscoped branch paths wait for a chosen branch and resume inside its namespace                                                                             |
 | Credentials | identity cookies plus one `__Host-loto-b-{branchId}` slot per branch (token, summary, branch generation), bound to the opening `sid`, at most 4 (oldest evicted; an evicted tab's slot reopens under the generation it declares); a leftover single branch cookie never authorizes |
-| Selection   | the request's route branch (page, layout, server client) or `x-loto-branch` (BFF calls); a slot from another login never counts; a missing slot opens through `POST /branch/session`; the API re-verifies membership and role on every call |
-| Scope       | `{identity scope}.{branch generation}` per tab; commands compare the identity part; the forwarder refuses an ended or superseded branch generation (409) |
-| Refusal     | a branch the identity cannot open is a 403 page (verbatim messages, link to `/filiais`) and a not-forwarded `403 branch-unavailable` for BFF calls; missing and foreign read alike |
-| Client      | identity `SessionProvider` at the root; a `BranchSessionProvider` + nested query scope per `/f/[branchId]` subtree; the deepest mounted scope is the default for generated hooks |
+| Selection   | the request's route branch (page, layout, server client) or `x-loto-branch` (BFF calls); a slot from another login never counts; a missing slot opens through `POST /branch/session`; the API re-verifies membership and role on every call                                        |
+| Scope       | `{identity scope}.{branch generation}` per tab; commands compare the identity part; the forwarder refuses an ended or superseded branch generation (409)                                                                                                                           |
+| Refusal     | a branch the identity cannot open is a 403 page (verbatim messages, link to `/filiais`) and a not-forwarded `403 branch-unavailable` for BFF calls; missing and foreign read alike                                                                                                 |
+| Client      | identity `SessionProvider` at the root; a `BranchSessionProvider` + nested query scope per `/f/[branchId]` subtree; the deepest mounted scope is the default for generated hooks                                                                                                   |
 
 **Boundaries and decisions.**
 
@@ -335,24 +336,23 @@ Inputs read: tokens and their README (all eight files), the 25-spec component in
 - [x] **7.1** Vitest/Testing Library: adapter resolution and every rejection, the lint negatives, theme, and each family's variants, states, focus and keyboard behavior.
 - [x] **7.2** Playwright (no API needed): gallery in both themes, first paint/reload/system change, 375px, 200% text, reduced motion, dialog/menu/tabs/listbox/calendar keyboard flows, nested overlays, row link versus nested actions, plus an automated accessibility scan as a supplement.
 - [x] **7.3** Docs: consumption rules, commands and evidence in `web/AGENTS.md` and below; build/bundle checks green.
-- [x] **7.4** MoneyInput, DatePicker and masked-identifier wiring to the `@loto/core` formatters and the spoken money value; Badge labels from core's maps. *(Implemented 2026-10-26 over Shared M3; see the criterion map below.)*
-
+- [x] **7.4** MoneyInput, DatePicker and masked-identifier wiring to the `@loto/core` formatters and the spoken money value; Badge labels from core's maps. _(Implemented 2026-10-26 over Shared M3; see the criterion map below.)_
 
 ### M3 criterion map, verification and status
 
 **Status:** Implementation of 1.1–7.4 is complete. M3 is independently accepted as the prerequisite consumed by M4 (2026-10-28). Spoken screen-reader and physical-touch evidence remains pending. Component and core-wiring regressions live in `test/unit/ui/review-round-1.test.tsx`, `review-round-2.test.tsx` and the styleguide suite.
 
-| Criteria | Artifact | Meaningful check |
-|---|---|---|
-| 1.1–1.3 | `src/theme/token-adapter.ts`, `tooling/token-css.mjs` (PostCSS, before Tailwind), `src/app/globals.css` marker, `src/theme/tokens.generated.ts` (names only; `generate:tokens`, `lint` drift check) | Vitest against the committed tokens (both themes, references followed, every enum value, units, cleared Tailwind defaults, no primitive in output) and 16 rejection cases on disposable copies; built CSS inspected |
-| 1.4 | `tooling/colors.mjs` (`hasPrimitiveReference`), `tooling/check-css.mjs` | Ramp classes, `color.primitive.*`, primitive/palette CSS variables, `@apply`, `@theme`, selectors fail; semantic/domain names and copy pass; root-resolved `var(--color-…)` banned in `src/` |
-| 2.1–2.3 | `src/theme/theme.ts`, `theme-provider.tsx`, `theme-control.tsx`, `src/app/layout.tsx`, `globals.css`, `[data-theme-scope]` blocks | jsdom: default Sistema, cookie attributes; Chrome: live system change, correct first HTML with JavaScript disabled, Escuro persists and reaches a second tab |
-| 3.1–3.7 | `src/components/ui/{button,form-field,input,money-input,select,date-picker,calendar,choice,format-port}.tsx` | Field context only adds disabled/required/invalid; disabled or read-only composites never open or emit; MoneyInput blank≠zero, digit/paste semantics and spoken value; combobox/searchable keyboard; calendar math without `Date`; Chrome keystrokes |
-| 4.1–4.4 | `badge`, `card`, `summary-strip`, `detail-list`, `table`, `filter-bar`, `pagination`, `page-header` | Enum ↔ token exhaustiveness, unknown neutral; unavailable figure never zero; row click vs nested control vs text selection; envelope-driven pagination; h1 focus |
-| 5.1–5.3 | `dialog`, `popover`, `menu`, `tabs`, `disclosure`, `stepper`, `notice`, `toast`, `save-status`, `skeleton`, `empty-state` | Focus in/return, one dismissal path, busy blocks; pickers inside a dialog use the popover layer (one `dialog:modal`); toast unread time per message id; verbatim messages in order |
-| 6.1–6.2 | `src/app/styleguide/*` (development or `LOTO_WEB_STYLEGUIDE=1` only) | All 25 families and token categories in both themes, 375 px, 200% zoom, reduced motion; manual refinement pass. **Impeccable was not executed** (not installed) |
-| 7.1–7.3 | tests, `test:styleguide`, docs | Commands below |
-| 7.4 | `src/lib/core-format.ts` (`coreFormat` port for all 13 callbacks), calendar re-exports from core, `AuditInstant`/`useDeviceTimeZone`, gallery **Formatação** section | `core-wiring.test.tsx`; `e2e-styleguide/core-format.spec.ts`; Chrome SSR/hydration with explicit and device zones |
+| Criteria | Artifact                                                                                                                                                                                            | Meaningful check                                                                                                                                                                                                                                     |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.1–1.3  | `src/theme/token-adapter.ts`, `tooling/token-css.mjs` (PostCSS, before Tailwind), `src/app/globals.css` marker, `src/theme/tokens.generated.ts` (names only; `generate:tokens`, `lint` drift check) | Vitest against the committed tokens (both themes, references followed, every enum value, units, cleared Tailwind defaults, no primitive in output) and 16 rejection cases on disposable copies; built CSS inspected                                  |
+| 1.4      | `tooling/colors.mjs` (`hasPrimitiveReference`), `tooling/check-css.mjs`                                                                                                                             | Ramp classes, `color.primitive.*`, primitive/palette CSS variables, `@apply`, `@theme`, selectors fail; semantic/domain names and copy pass; root-resolved `var(--color-…)` banned in `src/`                                                         |
+| 2.1–2.3  | `src/theme/theme.ts`, `theme-provider.tsx`, `theme-control.tsx`, `src/app/layout.tsx`, `globals.css`, `[data-theme-scope]` blocks                                                                   | jsdom: default Sistema, cookie attributes; Chrome: live system change, correct first HTML with JavaScript disabled, Escuro persists and reaches a second tab                                                                                         |
+| 3.1–3.7  | `src/components/ui/{button,form-field,input,money-input,select,date-picker,calendar,choice,format-port}.tsx`                                                                                        | Field context only adds disabled/required/invalid; disabled or read-only composites never open or emit; MoneyInput blank≠zero, digit/paste semantics and spoken value; combobox/searchable keyboard; calendar math without `Date`; Chrome keystrokes |
+| 4.1–4.4  | `badge`, `card`, `summary-strip`, `detail-list`, `table`, `filter-bar`, `pagination`, `page-header`                                                                                                 | Enum ↔ token exhaustiveness, unknown neutral; unavailable figure never zero; row click vs nested control vs text selection; envelope-driven pagination; h1 focus                                                                                     |
+| 5.1–5.3  | `dialog`, `popover`, `menu`, `tabs`, `disclosure`, `stepper`, `notice`, `toast`, `save-status`, `skeleton`, `empty-state`                                                                           | Focus in/return, one dismissal path, busy blocks; pickers inside a dialog use the popover layer (one `dialog:modal`); toast unread time per message id; verbatim messages in order                                                                   |
+| 6.1–6.2  | `src/app/styleguide/*` (development or `LOTO_WEB_STYLEGUIDE=1` only)                                                                                                                                | All 25 families and token categories in both themes, 375 px, 200% zoom, reduced motion; manual refinement pass. **Impeccable was not executed** (not installed)                                                                                      |
+| 7.1–7.3  | tests, `test:styleguide`, docs                                                                                                                                                                      | Commands below                                                                                                                                                                                                                                       |
+| 7.4      | `src/lib/core-format.ts` (`coreFormat` port for all 13 callbacks), calendar re-exports from core, `AuditInstant`/`useDeviceTimeZone`, gallery **Formatação** section                                | `core-wiring.test.tsx`; `e2e-styleguide/core-format.spec.ts`; Chrome SSR/hydration with explicit and device zones                                                                                                                                    |
 
 **Verification baseline (2026-10-27):** frozen install, recursive typecheck/lint/format; Shared api 103 + core 292, Web 9 tooling + 246 Vitest; production build with bundle check (no `/styleguide` or `/e2e` route, no API URL, cookie names or gallery text in client assets); `test:styleguide` 31/31 with axe-core 4.14.0 WCAG A/AA clean in Claro and Escuro; real-stack `test:e2e` 20/20 on a disposable stack (last run after the first 7.4 corrections; the later IdentifierInput-only change is not used by any e2e flow).
 
@@ -365,33 +365,32 @@ Inputs read: tokens and their README (all eight files), the 25-spec component in
 
 **Scope boundary / key behaviors:**
 
-- Implements `screens.md` → *Navigation & information architecture* verbatim: home resolution by role, `GET /operator/self-context` deciding only whether Meu turno is offered, the one-shot mode switch, the full-page setup explanation for an unlinked Manager/Admin, Switch branch clearing all branch-scoped state, and the route guard that never gates Open day / Close day / Fix & resubmit behind an operator link in Gestão.
+- Implements `screens.md` → _Navigation & information architecture_ verbatim: home resolution by role, `GET /operator/self-context` deciding only whether Meu turno is offered, the one-shot mode switch, the full-page setup explanation for an unlinked Manager/Admin, Switch branch clearing all branch-scoped state, and the route guard that never gates Open day / Close day / Fix & resubmit behind an operator link in Gestão.
 - The single-branch auto-open and the zero-branch empty state on Branch picker.
 - Login and Branch picker carry gaps C and N (map); M4 owns the core session menu, mode/branch actions and real logout. Recovery, invitation, Google and account feature content remain Web M11.
 - Home destinations render as placeholders until their feature milestones land.
 
 **Precondition:** Web M2 + M3, Shared M3, and the Design M4 shell blueprint.
 
-
 ### Phase 1 — Inventory and verification plan
 
 - [x] **1.1** Reconcile the exhaustive catalog ownership/entry/return map with the typed destination registry and current M2 guards; preserve later feature ownership.
 - [x] **1.2** Complete source/contract/reference inspection and map every state below to unit, browser and real-stack coverage before integration acceptance.
 
-| Surface / scope | Required states and artifact boundary | Verification |
-|---|---|---|
-| `/entrar`, root gate | Password login, generic 401, verbatim 429/manual retry, pending suppression, uncertain result/manual retry; root resolves real authority | Entry unit tests plus actual password login in owned API stack; no credentials/storage/log/URL leaks |
-| `/filiais` | Zero/setup, single/BFF auto-open once, multiple full-row choices, failed/revoked branch, same-identity X intent versus Y choice; profile flags from identity API | Real memberships, keyboard/click, request-count and before-read assertions |
-| `/f/{branchId}` frame | Role home; blue sidebar, sticky context, PageHeader, compact drawer, live branch clock and role; no branch data on identity authority | SSR/direct entry, malformed/foreign ids, reload, both themes/system and selected Claude reference comparison |
-| Session menu | Caller context; linked Manager/Admin modes, Member no mode group; multi-branch switch, profile/password/platform gates, real logout and retained-work confirmation | Keyboard/focus, real profile flags, uncertain revocation, shared identity replacement/logout |
-| Gestão destinations | Queue/approval M7; nine reports M8; point management M9; operators, assignment, accounts, categories/types, products, holidays, settings, members M10 | Exhaustive registry and direct-entry permissions; intentional placeholders distinct from 403/404 |
-| Meu turno destinations | Today/open/close/correction M5; Member-only Ponto and own summaries M9; unlinked/empty-account explanations | Full Member/Manager/Admin × link/account matrix; Gestão close exceptions; self-context reread boundaries |
-| Shared journeys | Transactions/create/edit/cheque plan and client statement/payment M6; Clients M10; preserve incoming mode and nested source/fallback | Origin/filter/section/scroll/focus restoration with fresh permission/resource checks, no mutation replay |
-| Identity/capability/global | Account/password, recovery/reset/invitation, Plataforma and guided employees remain M11 | Truthful availability, fresh authority, capability hygiene; no pretend provider/request |
-| Authority/recovery | Session recreation/foreground/Meu turno/mode/link-error rereads; role reduction, link loss, fetch failure, offline, day rollover | Pause dispatch; detach late scope results; verbatim errors; status rail priority/max two; input remains isolated |
-| Tab/navigation storage | X/Y and X/X, same-tab history/reload, copied state validation, branch-switch reset, email-partitioned durable input | One browser identity/two pages; corrupt state, old intent/write token; no secrets/ETags/passwords in navigation |
-| Accessibility/responsiveness | Desktop/tablet/375px, 200%/enlarged text, long labels, keyboard drawer/menu, Escape/backdrop/return, skip link, reduced motion | Browser screenshots and axe; spoken/physical evidence only if actually executed |
-| Prerequisites/production | M2 real-stack; M3 field inheritance, readonly/disabled composites, toast, nested 375px pickers, calendar bounds/reselection, progressive deletion | Existing suites plus workspace gates, ordinary build/bundle exclusions, API generation and doc/design/token checks |
+| Surface / scope              | Required states and artifact boundary                                                                                                                              | Verification                                                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `/entrar`, root gate         | Password login, generic 401, verbatim 429/manual retry, pending suppression, uncertain result/manual retry; root resolves real authority                           | Entry unit tests plus actual password login in owned API stack; no credentials/storage/log/URL leaks               |
+| `/filiais`                   | Zero/setup, single/BFF auto-open once, multiple full-row choices, failed/revoked branch, same-identity X intent versus Y choice; profile flags from identity API   | Real memberships, keyboard/click, request-count and before-read assertions                                         |
+| `/f/{branchId}` frame        | Role home; blue sidebar, sticky context, PageHeader, compact drawer, live branch clock and role; no branch data on identity authority                              | SSR/direct entry, malformed/foreign ids, reload, both themes/system and selected Claude reference comparison       |
+| Session menu                 | Caller context; linked Manager/Admin modes, Member no mode group; multi-branch switch, profile/password/platform gates, real logout and retained-work confirmation | Keyboard/focus, real profile flags, uncertain revocation, shared identity replacement/logout                       |
+| Gestão destinations          | Queue/approval M7; nine reports M8; point management M9; operators, assignment, accounts, categories/types, products, holidays, settings, members M10              | Exhaustive registry and direct-entry permissions; intentional placeholders distinct from 403/404                   |
+| Meu turno destinations       | Today/open/close/correction M5; Member-only Ponto and own summaries M9; unlinked/empty-account explanations                                                        | Full Member/Manager/Admin × link/account matrix; Gestão close exceptions; self-context reread boundaries           |
+| Shared journeys              | Transactions/create/edit/cheque plan and client statement/payment M6; Clients M10; preserve incoming mode and nested source/fallback                               | Origin/filter/section/scroll/focus restoration with fresh permission/resource checks, no mutation replay           |
+| Identity/capability/global   | Account/password, recovery/reset/invitation, Plataforma and guided employees remain M11                                                                            | Truthful availability, fresh authority, capability hygiene; no pretend provider/request                            |
+| Authority/recovery           | Session recreation/foreground/Meu turno/mode/link-error rereads; role reduction, link loss, fetch failure, offline, day rollover                                   | Pause dispatch; detach late scope results; verbatim errors; status rail priority/max two; input remains isolated   |
+| Tab/navigation storage       | X/Y and X/X, same-tab history/reload, copied state validation, branch-switch reset, email-partitioned durable input                                                | One browser identity/two pages; corrupt state, old intent/write token; no secrets/ETags/passwords in navigation    |
+| Accessibility/responsiveness | Desktop/tablet/375px, 200%/enlarged text, long labels, keyboard drawer/menu, Escape/backdrop/return, skip link, reduced motion                                     | Browser screenshots and axe; spoken/physical evidence only if actually executed                                    |
+| Prerequisites/production     | M2 real-stack; M3 field inheritance, readonly/disabled composites, toast, nested 375px pickers, calendar bounds/reselection, progressive deletion                  | Existing suites plus workspace gates, ordinary build/bundle exclusions, API generation and doc/design/token checks |
 
 ### Phase 2 — Login and Branch picker
 
@@ -439,22 +438,43 @@ Inputs read: tokens and their README (all eight files), the 25-spec component in
 
 ## Milestone 5 — Operator Day
 
+**Execution status (2026-11-15): implemented for local review; independent acceptance pending.** M5–M7 are one operational delivery. The final-source gate is `pnpm --filter @loto/web test:operational-proof`; its private `summary.json` must have `complete: true` and an actual zero runner exit. The current owned URLs, credential location and proof directory belong to the private owner handoff, not Git.
+
+### Completion criteria
+
+- [x] **1.1** Blind count, arithmetic acceptance, signed report, changed fees, retained rows/AA whole-count guard, guarded autosave and correction. Sources: `src/components/operations/session-close.tsx`, `count-model.ts`; W03/W05/W13/W17.
+- [x] **1.2** Workstation and P1–P7 reads, opening/atomic first operation, separate cashboxes, custody/contest/return and validated origins. Sources: `operator-day.tsx`, `session-custody.tsx`, `operational-navigation.tsx`; W01–W04/W06/W15.
+- [x] **1.3** Executable browser manifest, owned stack, production build/route probe and fresh demo workflow. Sources: `e2e/operations*.spec.ts`, `operational-manifest.json`, `tooling/operational-proof.mjs`; [run guide](local-operations.md).
+
+**Verification:** typecheck, lint, formatting, unit/component tests, the real regression + operational browser suites, source/build/contract validator and ordinary production session→count→review proof. The private runner records actual commands, exits, assertions, captures and persisted API checks. A missing or failed group prevents delivery. **Acceptance limits:** canonical v68/design v67 semantic reconciliation, independent review and spoken/physical-device acceptance remain pending. **Next action:** review the final-source proof and exercise the fresh local demo.
+
 **Goal:** The operator's working day: **Operator Day Cockpit** (spine), **Open day**, **Close day**, and **Fix & resubmit** — dual-mode, own work in Meu turno and exceptions entered from Gestão.
 
 **Scope boundary / key behaviors:**
 
 - Workstation-first opening: one terminal binds automatically, several ask once per device and branch-local day, and the multi-terminal strip keeps other open closes visible.
-- Close day consumes the review context and `variance-preview` for live variance, autosaves to the server on today's plain Draft, keeps unsaved counts on the device, and routes Submit blockers to the Draft transactions with a return path.
+- Close day consumes the review context, keeps the result blind until server Conferir, autosaves today's plain Draft, retains unsaved device input and routes Draft blockers with a validated return path.
 - The cockpit's setup-needed states for an unlinked Member and for a link without a usable account; **Solicitar vínculo** waits for gap V (Web M11).
-- **Gated:** Close day's linked fiado movements (gap H, server M7.7 Phase 5) and the dated review events with **Ver o que mudou** on Fix & resubmit, Close day, and the cockpit's P1 (gap X, server M7.7 Phase 7.6). Retained-retired-product edit/preview/save recovery on Close day and Fix & resubmit is also gated (gap AA, server DailyClose/Product; scheduling pending M7.7 close-out triage); the remaining screen behavior and historical reads proceed. Gap A no longer gates: the close shows no Tab balance.
+- The shipped API supplies linked fiado movements and dated correction events. Gap AA still blocks editing/saving a whole count with retained retired-product values; those rows remain visible and are never trimmed from a write.
 
 **Precondition:** Web M4 and the Design M4 day-close blueprints. The cockpit's "record a transaction" entry links into Web M6.
 
-**Flow-alignment plan — Batch B (server M9.6; Design 4.9.2–4.9.7):** sessions on shared and separate cashboxes; **inline opening** (*Conferir abertura e iniciar* committed atomically with the first operation; *Abertura diferente*; explicit zero opening); **blind count** — values entered, **Conferir**, then the calculation; **Recontar**; outdated and unconfirmed states; the extra confirmation only when the ledger changed before submit; autosave that never reveals the difference — replacing the live `variance-preview` behavior above; the three close-form fields (*Relatório do terminal*, signed; *Tarifa Bolão*; *Tarifa Especial*); **Passar o caixa** and the incoming acknowledgment with the handover discrepancy; the restricted arithmetic money input (from `@loto/core`, server M9.6 Phase 8). **Demonstration:** seeded journeys — a single-person day, a matching handover, Abertura diferente, separate cashboxes, a ledger change between Conferir and submit — each with cash and card/PIX sales, fiado with a cash and a PIX repayment, a cofre deposit, an expense and a small difference, running against the real API.
+**Flow-alignment plan — Batch B (server M9.6; Design 4.9.2–4.9.7):** sessions on shared and separate cashboxes; **inline opening** (_Conferir abertura e iniciar_ committed atomically with the first operation; _Abertura diferente_; explicit zero opening); **blind count** — values entered, **Conferir**, then the calculation; **Recontar**; outdated and unconfirmed states; the extra confirmation only when the ledger changed before submit; autosave that never reveals the difference — replacing the live `variance-preview` behavior above; the three close-form fields (_Relatório do terminal_, signed; _Tarifa Bolão_; _Tarifa Especial_); **Passar o caixa** and the incoming acknowledgment with the handover discrepancy; the restricted arithmetic money input (from `@loto/core`, server M9.6 Phase 8). **Demonstration:** seeded journeys — a single-person day, a matching handover, Abertura diferente, separate cashboxes, a ledger change between Conferir and submit — each with cash and card/PIX sales, fiado with a cash and a PIX repayment, a cofre deposit, an expense and a small difference, running against the real API.
 
 ---
 
 ## Milestone 6 — Transactions Ledger
+
+**Execution status (2026-11-15): implemented for local review; independent acceptance pending.** Uses the same final-source evidence gate and owned demo as M5.
+
+### Completion criteria
+
+- [x] **1.1** Ledger/create/detail, explicit Draft/finalize, server preview, guarded edits, retained intent/receipt and count→Draft resolver→count→queue. Sources: `transaction-ledger.tsx`, `operation-feedback.tsx`; W03/W06/W07/W15.
+- [x] **1.2** Fiado FIFO and signed credit, explicit payment method, protected cofre pair, accepted cheque schedule and whole-cheque lifecycle with locked occurrence/open posting. Sources: `client-statement.tsx`, `cheque-plan.tsx`, `receivable-detail.tsx`; W08/W09.
+- [x] **1.3** Configured providers, partial card/PIX/MarketPlace settlement, fee evidence, stale-all refusal, exact receipts, recolhimento and observed bank movement. Sources: `banking-workspace.tsx`, `claim-picker.tsx`, `bank-receipt.tsx`; W10.
+- [x] **1.4** Reproducible final-source browser/production/demo workflow: [local operations](local-operations.md). Missing discovery lists, OFX and full reports retain their specific API/M8 boundaries.
+
+**Compatible server correction:** cheque-plan preview/create validate the first due date against the branch clock. A committed original plan intent is replayed before fresh-day validation so midnight recovery returns its original receipt. DTOs/OpenAPI are unchanged; export/generation drift and affected server regressions are required verification.
 
 **Goal:** **Transaction — Create (fast entry)** and **Transaction — Edit (correction / audit)** (spines), Transactions list, Installment (pre-dated cheque) plan, Client statement, and Receber pagamento.
 
@@ -463,23 +483,32 @@ Inputs read: tokens and their README (all eight files), the 25-spec component in
 - Fast entry: type-driven form, automatic non-blocking impact preview, idempotent create, Draft save, and the separate finalize action.
 - Edit limited to the contract's editable fields, with the full impact preview, `If-Match` concurrency, and the installment confirm-and-cancel flow.
 - Member scope follows linked accounts (`mine` default in Meu turno); return targets follow the route-ownership table, including the three Draft-blocker origins.
-- **Gated:** fiado types and their linked movement on Create, `PaidAt` and generated movements on Edit, the **Automática** label on the list, Client statement, and Receber pagamento (gap H); account/Tab routing on Create (gap L) — all server M7.7 Phase 5. The list's type filter (gap Z) and the plan's atomic **Finalizar plano** (gap Y) wait on server M7.7 Phase 7.6.
+- The shipped API supports fiado, paired accounts, type filters and atomic **Finalizar plano**. `PaidAt` is not an editable field. Full OFX and report work remains Web M8.
 
 **Precondition:** Web M5 (Terminal activity needs an open close) and the Design M4 ledger blueprints.
 
-**Flow-alignment plan.** *Batch B (server M9.6; Design 4.9.6):* the fiado sale writes its cashbox movement automatically — the counted-stock choice disappears; repayment method without default (Dinheiro, PIX, configured others); **Depósito Dinheiro** as the two-leg cofre transfer; operations started without an active session go through the inline opening. *Batch C (server M9.7; Design 4.9.9–4.9.10):* cheque custody into the cofre, batch **Depositar**, **Cheque devolvido** → **Reapresentar** / **Converter em fiado**, card settlement batches and **Recolhimento**, with occurrence versus posting dates explained.
+**Flow-alignment plan.** _Batch B (server M9.6; Design 4.9.6):_ the fiado sale writes its cashbox movement automatically — the counted-stock choice disappears; repayment method without default (Dinheiro, PIX, configured others); **Depósito Dinheiro** as the two-leg cofre transfer; operations started without an active session go through the inline opening. _Batch C (server M9.7; Design 4.9.9–4.9.10):_ cheque custody into the cofre, batch **Depositar**, **Cheque devolvido** → **Reapresentar** / **Converter em fiado**, card settlement batches and **Recolhimento**, with occurrence versus posting dates explained.
 
 ---
 
 ## Milestone 7 — Manager Work Queue & Approvals
 
+**Execution status (2026-11-15): implemented for local review; independent acceptance pending.** Decisions consume the server's allowed actions and immutable submitted attempt; mode never grants authority.
+
+### Completion criteria
+
+- [x] **1.1** Queue/backlog/fixed groups, complete session paging, independent auxiliary failures, signed precise means, editable pt-BR date and stable selected day and person-scoped shortage/overage sources. Source: `manager-queue.tsx`; W11/W15.
+- [x] **1.2** Exact atomic approval batch, duties refusal/sole-manager reason, retained queue-hosted forms/receipts during refresh, current attribution and locked-source append-only adjustment history. Sources: `session-batch.tsx`, `opening-responsibility.tsx`; W12/W14.
+- [x] **1.3** Reject→correction→resubmit→approve, guarded reopen, original-intent recovery, receipt retention, renewal and role-loss fences. Sources: `session-close.tsx`, `operation-feedback.tsx`; W13/W16.
+- [x] **1.4** Full W01–W18 proof, ordinary production probes and owned demo workflow are defined in [local operations](local-operations.md). Independent acceptance is separate from a green local proof.
+
 **Goal:** **Manager Work Queue** (spine, exception-first) and **Daily-close approval** (spine, comparison framing).
 
 **Scope boundary / key behaviors:**
 
-- Work Queue from one `GET /report/dashboard` call (or its renamed successor, per the tripwire above): fixed group order, the earlier-days backlog banner with **Ver dia mais antigo**, today literal by branch clock, and status-routed deep links into close flows and the Draft-filtered Transactions list.
+- Work Queue uses `GET /report/manager-queue`: fixed group order, earlier-days backlog with **Ver dia mais antigo**, branch-clock today and status-routed links into close flows and the Draft-filtered ledger. Lock/reconciliation and link-request reads remain separate.
 - Approval shows opening → closing → variance from the review context, approve / reject with reason, and returns to its origin.
-- **Gated:** the self-recorded marker on approval (gap U) and the link-request group on the queue (gap V) — both server M8; the rest proceeds.
+- Recorder, submitter and custodian remain separate. Link-request reads are supported; individual setup/resolution actions keep the truthful Web M11 boundary.
 
 **Precondition:** Web M5 and M6 (the flows the queue routes into) and the Design M4 queue/approval blueprints.
 
@@ -495,7 +524,7 @@ Inputs read: tokens and their README (all eight files), the 25-spec component in
 
 **Precondition:** Web M7 and the Design M4 report blueprints.
 
-**Also in this milestone:** the M11 Dashboard, Upcoming settlements and Monthly financial report (Design 4.8.4). **Flow-alignment plan.** *Batch C (server M9.7; Design 4.9.11–4.9.12):* statement reconciliation (OFX import, proposed matches, confirm displayed matches only), P&L by financial class and posting date with frozen locked months, shortage tracking, and the per-session/settlement-event revisions of the existing reports. *Batch D (server M9.8; Design 4.9.13):* the employee statement and special-draws catalog.
+**Also in this milestone:** the M11 Dashboard, Upcoming settlements and Monthly financial report (Design 4.8.4). **Flow-alignment plan.** _Batch C (server M9.7; Design 4.9.11–4.9.12):_ statement reconciliation (OFX import, proposed matches, confirm displayed matches only), P&L by financial class and posting date with frozen locked months, shortage tracking, and the per-session/settlement-event revisions of the existing reports. _Batch D (server M9.8; Design 4.9.13):_ the employee statement and special-draws catalog.
 
 ---
 
@@ -503,11 +532,11 @@ Inputs read: tokens and their README (all eight files), the 25-spec component in
 
 **Goal:** Clock in / out (Member), Time-entry management (Manager/Admin, including their own hours), My transaction summary, and My time-entry balance — own context in Meu turno, manager-selected context from Gestão.
 
-**Scope boundary / key behaviors:** forgotten-punch triage through the `IsInProgress` filter, My transaction summary's automatic share (gated on gap H, server M7.7 Phase 5), the *Sem registro* day labelling derived on the client from the window minus entries, and no Clock in / out tap for Manager/Admin.
+**Scope boundary / key behaviors:** forgotten-punch triage through the `IsInProgress` filter, My transaction summary's automatic share (gated on gap H, server M7.7 Phase 5), the _Sem registro_ day labelling derived on the client from the window minus entries, and no Clock in / out tap for Manager/Admin.
 
 **Precondition:** Web M4 and the Design M4 time blueprints. Independent of M5–M8, so it can be scheduled earlier if useful.
 
-**Flow-alignment plan — Batch D (server M9.8 Phase 2; Design 4.9.14):** hour bank — carry-over balance and manager *Pagamento/Ajuste de horas* entries with a reason, kept apart from attendance.
+**Flow-alignment plan — Batch D (server M9.8 Phase 2; Design 4.9.14):** hour bank — carry-over balance and manager _Pagamento/Ajuste de horas_ entries with a reason, kept apart from attendance.
 
 ---
 
@@ -519,7 +548,7 @@ Inputs read: tokens and their README (all eight files), the 25-spec component in
 
 **Precondition:** Web M4 and the Design M4 admin blueprints. Until this lands, local and staging data come from the backend seeds and the server M8 command-line onboarding.
 
-**Flow-alignment plan.** *Batch B (server M9.6; Design 4.9.8):* cashbox with its paired fiado account by default and its Terminal reference, cofre account type, seeded expense types and repayment methods, Tarifa Especial role, system-owned close-form types, owner setup checklist items. *Batch D (server M9.6 Phase 3, M9.8, M10; Design 4.9.13, 4.9.15):* pay items and effective-dated commission rules; the go-live screens — **Opening count** (server M9.6 Phase 3), **opening fiado balances and opening receivables** (M10 Part A) and **Access import** (M10 Part B: guide, mapping, dry run, confirmation). Batch B journeys use seeded openings.
+**Flow-alignment plan.** _Batch B (server M9.6; Design 4.9.8):_ cashbox with its paired fiado account by default and its Terminal reference, cofre account type, seeded expense types and repayment methods, Tarifa Especial role, system-owned close-form types, owner setup checklist items. _Batch D (server M9.6 Phase 3, M9.8, M10; Design 4.9.13, 4.9.15):_ pay items and effective-dated commission rules; the go-live screens — **Opening count** (server M9.6 Phase 3), **opening fiado balances and opening receivables** (M10 Part A) and **Access import** (M10 Part B: guide, mapping, dry run, confirmation). Batch B journeys use seeded openings.
 
 ---
 

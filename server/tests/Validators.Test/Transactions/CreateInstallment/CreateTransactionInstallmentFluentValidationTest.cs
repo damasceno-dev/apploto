@@ -11,7 +11,32 @@ namespace Validators.Test.Transactions.CreateInstallment;
 
 public class CreateTransactionInstallmentFluentValidationTest
 {
-    private readonly CreateTransactionInstallmentFluentValidation _validator = new();
+    private readonly CreateTransactionInstallmentFluentValidation _validator = new(DateTime.Today);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FirstChequeDueDate_UsesTheSuppliedBranchDay_ForManualAndAutomaticPlans(bool automatic)
+    {
+        var day = new DateTime(2020, 1, 15);
+        var request = new RequestCreateTransactionInstallmentJson
+        {
+            Date = day,
+            Value = 10m,
+            AccountId = Guid.NewGuid(),
+            TransactionTypeId = Guid.NewGuid(),
+            AutoGenerateInstallments = automatic,
+            InstallmentCount = automatic ? 2 : null,
+            DueDate = automatic ? day.AddDays(1) : null,
+            Installments = automatic ? [] : [
+                new() { DueDate = day.AddDays(1), Value = 5m },
+                new() { DueDate = day.AddDays(2), Value = 5m }
+            ]
+        };
+        new CreateTransactionInstallmentFluentValidation(day).Validate(request).IsValid.ShouldBeTrue();
+        var refused = new CreateTransactionInstallmentFluentValidation(day.AddDays(1)).Validate(request);
+        refused.Errors.ShouldContain(error => error.ErrorMessage == ResourcesErrorMessages.TRANSACTION_INSTALLMENT_FIRST_DUE_DATE_MUST_BE_FUTURE);
+    }
 
     [Fact]
     public void Validate_ShouldSucceed_WhenManualInstallmentsAreValid()

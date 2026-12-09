@@ -5,6 +5,32 @@ import { ApplicationFrame } from '@/components/shell/application-frame';
 import { installMatchMedia } from './support/format-double';
 import { ThemeProvider } from '@/theme/theme-provider';
 import type { Role } from '@loto/api';
+// Feature behavior has its own tests. These tests isolate the shell's mode/session boundary.
+vi.mock('@/components/operations/operational-surface', () => ({
+  operationalKeys: new Set([
+    'today',
+    'open',
+    'close',
+    'correction',
+    'transactions',
+    'create',
+    'edit',
+    'queue',
+    'approval',
+  ]),
+  OperationalSurface: ({
+    entry,
+    self,
+  }: {
+    entry: { key: string };
+    self: { operatorId: string | null } | null;
+  }) =>
+    entry.key === 'today' && !self?.operatorId ? (
+      <p>Seu login ainda não está vinculado a um operador.</p>
+    ) : (
+      <div data-testid="operational-surface" />
+    ),
+}));
 const fixtures = vi.hoisted(() => ({
   recovering: false,
   dayChanged: false,

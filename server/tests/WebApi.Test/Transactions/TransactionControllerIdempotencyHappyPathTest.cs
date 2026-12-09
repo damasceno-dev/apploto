@@ -111,6 +111,41 @@ public sealed class TransactionControllerIdempotencyHappyPathTest(ServerWebAppli
     }
 
     [Fact]
+    public async Task CreateInstallment_ShouldReplayOriginalReceiptAcrossBranchMidnight_ButRejectANewIntentWithTheNowCurrentDueDate()
+    {
+        var ctx = await SeedInstallmentContext("TxnInstallmentMidnightReplay");
+        var sourceDay = ctx.Request.Date.Date;
+        using var clock = factory.FreezeBranchLocalTime(sourceDay.AddHours(23).AddMinutes(59));
+        var request = new RequestCreateTransactionInstallmentJsonBuilder()
+            .WithDate(sourceDay)
+            .WithValue(300m)
+            .WithAccountId(ctx.Request.AccountId)
+            .WithTransactionTypeId(ctx.Request.TransactionTypeId)
+            .WithInstallments(
+            [
+                new RequestCreateTransactionInstallmentItemJson { DueDate = sourceDay.AddDays(1), Value = 100m },
+                new RequestCreateTransactionInstallmentItemJson { DueDate = sourceDay.AddDays(31), Value = 100m },
+                new RequestCreateTransactionInstallmentItemJson { DueDate = sourceDay.AddDays(61), Value = 100m }
+            ])
+            .WithSaveAsDraft(true)
+            .Build();
+        var key = $"installment-midnight-{Guid.NewGuid():N}";
+        using var client = factory.CreateClient();
+        var first = await client.PostAuthAsync("/transaction/installment", request, ctx.Token, key);
+        first.StatusCode.ShouldBe(HttpStatusCode.Created, await first.Content.ReadAsStringAsync());
+        var original = await first.ReadContentAsync<ResponseCreateTransactionInstallmentJson>();
+
+        clock.AdvanceTo(sourceDay.AddDays(1).AddMinutes(1));
+        var replay = await client.PostAuthAsync("/transaction/installment", request, ctx.Token, key);
+        replay.StatusCode.ShouldBe(HttpStatusCode.Created, await replay.Content.ReadAsStringAsync());
+        (await replay.ReadContentAsync<ResponseCreateTransactionInstallmentJson>()).ShouldBeEquivalentTo(original);
+
+        var fresh = await client.PostAuthAsync("/transaction/installment", request, ctx.Token, $"new-{key}");
+        fresh.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await fresh.Content.ReadAsStringAsync());
+        (await CountTransactions(ctx.BranchId)).ShouldBe(3);
+    }
+
+    [Fact]
     public async Task CreateInstallment_ShouldPersistExactlyOnePlan_WhenSameKeyRequestsAreConcurrent()
     {
         var ctx = await SeedInstallmentContext("TxnInstallmentIdempotencyConcurrent");

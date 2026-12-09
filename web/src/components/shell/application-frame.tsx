@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { GoLiveDesk } from '@/components/go-live/go-live-desk';
+import { OperationalSurface, operationalKeys } from '@/components/operations/operational-surface';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { isApiError, type ResponseSelfContextJson, type Role } from '@loto/api';
@@ -499,6 +500,7 @@ export function ApplicationFrame({
           'queue',
           'transactions',
           'create',
+          'banking',
           'dashboard',
           'ledger',
           'fiado',
@@ -518,6 +520,7 @@ export function ApplicationFrame({
           'holidays',
           'settings',
           'members',
+          'go-live',
         ];
   navEntries.sort((a, b) => navOrder.indexOf(a.key) - navOrder.indexOf(b.key));
   const navigation = (
@@ -726,6 +729,14 @@ export function ApplicationFrame({
               </div>
             ) : selfFailure !== null && entry.owner === 'shift' ? null : entry.key === 'go-live' ? (
               <GoLiveDesk today={initialDate} />
+            ) : operationalKeys.has(entry.key) ? (
+              <OperationalSurface
+                key={`${session.snapshot.scope}:${pathname}:${entry.key === 'today' ? date : ''}`}
+                entry={entry}
+                mode={mode}
+                today={date}
+                self={self.data?.data ?? null}
+              />
             ) : (
               <>
                 <Notice kind="info" title="Esta função estará disponível em uma próxima etapa.">

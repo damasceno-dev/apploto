@@ -1,0 +1,98 @@
+{
+  "W01": [
+    "role and linked-account boundaries",
+    "cross-branch resource privacy",
+    "Admin product UI reads the queue and the submitted review"
+  ],
+  "W02": [
+    "one and multiple terminals",
+    "zero and predecessor opening",
+    "standalone and atomic start"
+  ],
+  "W03": [
+    "complete single-person day",
+    "persisted transaction legs, count attempt and independent approval exactly once"
+  ],
+  "W04": ["separate cashboxes", "matching and different handover", "custody and dispute"],
+  "W05": [
+    "ledger invalidation",
+    "retention, autosave and concurrency",
+    "AA whole-count guard",
+    "signed and incomplete calculation"
+  ],
+  "W06": [
+    "own and other Draft blockers",
+    "transaction and plan finalization",
+    "return to retained count and queue"
+  ],
+  "W07": [
+    "lost transaction response and reload",
+    "original key, body and version",
+    "renewal and authority changes",
+    "no duplicate finance"
+  ],
+  "W08": [
+    "server FIFO and overpayment credit",
+    "cash versus noncash repayment",
+    "statement grant denial",
+    "cofre linked legs"
+  ],
+  "W09": [
+    "accepted cheque schedule and atomic plan",
+    "custody, deposit, return, re-presentation and conversion",
+    "locked occurrence and open posting"
+  ],
+  "W10": [
+    "provider terms and partial settlement",
+    "stale-all refusal",
+    "fee evidence",
+    "recolhimento and observed bank movement"
+  ],
+  "W11": [
+    "queue groups and backlog",
+    "more than 100 rows",
+    "partial-read failure",
+    "mean precision and stable selected date",
+    "queue date typing commits a valid pt-BR day only on blur"
+  ],
+  "W12": [
+    "independent approval and duties refusal",
+    "single-manager reason",
+    "exact batch and stale-all refusal",
+    "queue batch receipt survives removal of every approved row"
+  ],
+  "W13": [
+    "reject, correct, confer, resubmit and approve",
+    "official attempt history",
+    "guarded Approved reopen"
+  ],
+  "W14": [
+    "current attribution and locked-source adjustment",
+    "version, sequence and prior chain",
+    "unknown history and superseded source refusal",
+    "queue attribution receipt survives removal of its resolved row"
+  ],
+  "W15": [
+    "Draft and custody resolver return context",
+    "reload, direct link and Back",
+    "no unauthorized restoration"
+  ],
+  "W16": [
+    "lost decision response and failed reads",
+    "role reduction and same-authority renewal",
+    "receipt and reason retention",
+    "stale-time refocus keeps queue-hosted decision reasons",
+    "lost reject and reopen responses block automatic or competing sends"
+  ],
+  "W17": [
+    "keyboard journeys and focus",
+    "light and dark themes",
+    "375px and doubled text",
+    "failed login focuses the error summary",
+    "entry, queue and review retain 200% text and axe coverage in both applied themes"
+  ],
+  "W18": [
+    "entry, branch-tabs, session, writes and go-live regressions",
+    "imported opening consumed by operator flow"
+  ]
+}

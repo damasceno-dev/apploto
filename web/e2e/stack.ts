@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { sourceIdentity } from './source-identity.ts';
 
 const run = promisify(execFile);
 export const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -23,9 +24,15 @@ export interface StackUser {
 }
 
 export interface StackState {
+  readonly build?: {
+    readonly sourceSha256: string;
+    readonly contractSha256: string;
+    readonly buildId: string;
+  };
   readonly webUrl: string;
   readonly apiUrl: string;
   readonly mailUrl: string;
+  readonly clockFile?: string;
   readonly tokenMinutes: number;
   readonly users: {
     readonly operator: StackUser;
@@ -60,6 +67,9 @@ export async function readState(): Promise<StackState> {
 async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer();
+    // Reject through the caller's startup/cleanup path when loopback binding is denied.
+    // Without an error listener, Node terminates before owned-resource cleanup can run.
+    server.once('error', reject);
     server.listen(0, '127.0.0.1', () => {
       const address = server.address();
       server.close(() =>
@@ -158,6 +168,7 @@ async function capability(mailUrl: string, email: string, seen: Set<string>): Pr
 }
 
 export async function startStack(): Promise<string> {
+  const identity = await sourceIdentity();
   const directory = await mkdtemp(path.join(tmpdir(), 'loto-web-m2-e2e-'));
   const id = randomBytes(4).toString('hex');
   const containers: string[] = [];
@@ -224,12 +235,16 @@ export async function startStack(): Promise<string> {
   const apiUrl = `http://127.0.0.1:${apiPort}`;
   const mailUrl = `http://127.0.0.1:${mailPort}`;
   const tokenMinutes = 1;
+  const clockFile = path.join(directory, 'branch-clock.txt');
+  await writeFile(clockFile, 'real', { mode: 0o600 });
+  const temporal = process.env.LOTO_WEB_E2E_TEMPORAL !== '0';
   const baseEnv = { ...process.env, DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1' };
   // Build once from this checkout (restore included), then migrate the owned database. The
   // connection travels in the environment, never on a command line.
   for (const project of [
     'server/server.API/server.API.csproj',
     'server/server.Cli/server.Cli.csproj',
+    ...(temporal ? ['server/tests/WebE2EHost/WebE2EHost.csproj'] : []),
   ]) {
     await run('dotnet', ['build', project, '-v', 'quiet', '-nologo'], {
       cwd: repoRoot,
@@ -268,11 +283,23 @@ export async function startStack(): Promise<string> {
   };
   const api = start(
     'dotnet',
-    ['run', '--project', 'server/server.API', '--no-launch-profile', '--no-build'],
+    [
+      'run',
+      '--project',
+      temporal ? 'server/tests/WebE2EHost' : 'server/server.API',
+      '--no-launch-profile',
+      '--no-build',
+    ],
     {
       ...baseEnv,
       ASPNETCORE_ENVIRONMENT: 'Development',
       ASPNETCORE_URLS: apiUrl,
+      ...(temporal
+        ? {
+            LOTO_WEB_E2E_CLOCK_FILE: clockFile,
+            LOTO_WEB_E2E_API_CONTENT_ROOT: path.join(repoRoot, 'server/server.API'),
+          }
+        : {}),
       ConnectionStrings__DefaultConnection: connection,
       Token__ExpirationTimeInMinutes: String(tokenMinutes),
       AccountSecurity__ApplicationUrl: `${webUrl}/`,
@@ -288,6 +315,10 @@ export async function startStack(): Promise<string> {
   await persist({ owned: owned() });
   await waitFor('API', async () =>
     (await fetch(`${apiUrl}/branch/current`)).status === 401 ? true : null,
+  );
+
+  await waitFor('Mailpit', async () =>
+    (await fetch(`${mailUrl}/api/v1/messages`)).ok ? true : null,
   );
 
   // First platform operator through the supported CLI, activated through the ordinary reset flow.
@@ -510,6 +541,10 @@ export async function startStack(): Promise<string> {
     env: webEnv,
     maxBuffer: 64 * 1024 * 1024,
   });
+  const afterBuild = await sourceIdentity();
+  if (afterBuild.sourceSha256 !== identity.sourceSha256)
+    throw new Error('Source changed during the browser build; rebuild before collecting evidence.');
+  const buildId = (await readFile(path.join(webRoot, '.next-e2e', 'BUILD_ID'), 'utf8')).trim();
   const web = start(
     'node',
     [
@@ -530,10 +565,12 @@ export async function startStack(): Promise<string> {
   await waitFor('web', async () => ((await fetch(`${webUrl}/`)).ok ? true : null));
 
   const state: StackState = {
+    build: { ...identity, buildId },
     webUrl,
     apiUrl,
     mailUrl,
     tokenMinutes,
+    ...(temporal ? { clockFile } : {}),
     users,
     branches: { alfa: alfa.branchId, beta: beta.branchId, gama: gama.branchId },
     transaction: { accountId: account.id, transactionTypeId, operatorId },
