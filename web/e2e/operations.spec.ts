@@ -1173,7 +1173,10 @@ test('[W15] Draft resolver keeps filters and restores the validated count origin
     await page.getByLabel('Fechamento · Dinheiro', { exact: true }).fill('20 +');
     await page.getByRole('link', { name: 'Finalizar movimentações', exact: true }).click();
     await expect(page.getByLabel('Situação', { exact: true })).toHaveValue('Draft');
-    await page.getByRole('link', { name: /^Voltar a / }).click();
+    await page
+      .getByRole('navigation', { name: 'Você está em' })
+      .locator(`a[href$="/fechamentos/${session.id}"]`)
+      .click();
     await expect(page).toHaveURL(new RegExp(`/fechamentos/${session.id}$`));
     await page.getByRole('button', { name: 'Restaurar para conferir' }).click();
     await expect(page.getByLabel('Fechamento · Dinheiro', { exact: true })).toHaveValue('20 +');

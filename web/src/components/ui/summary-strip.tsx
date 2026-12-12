@@ -20,13 +20,59 @@ export interface SummaryItem {
   readonly caption?: ReactNode;
 }
 
+// Items size to their own figure and wrap the strip (never shrinking a figure to fit): each takes
+// its content width, at least 10em, grows to fill the row, and starts a new row when the figure
+// does not fit — so enlarged text gives fewer columns instead of broken figures. Each item draws
+// its top and start rule; the ones on the strip's outer edge are clipped under its border.
+const itemRules = cn(
+  'flex min-w-[min(100%,10em)] max-w-full grow basis-auto flex-col gap-stack-xs p-inset-panel',
+  '-ms-px -mt-px border-s border-t border-border-subtle',
+);
+
+/**
+ * One figure composed by the screen (label above value, optional caption). The value is the
+ * first `<dd>`, so its text is read as **{label}: {value}**.
+ */
+export function SummaryStripItem({
+  label,
+  value,
+  caption,
+  testId,
+  secondary = false,
+}: {
+  readonly label: ReactNode;
+  readonly value: ReactNode;
+  readonly caption?: ReactNode;
+  readonly testId?: string;
+  /** Explanatory figure, visually secondary to the official one. */
+  readonly secondary?: boolean;
+}) {
+  return (
+    <div className={itemRules} data-testid={testId}>
+      <dt className="type-table-header text-text-muted">{label}</dt>
+      <dd
+        className={cn(
+          'type-summary-value tabular-nums text-text-primary [overflow-wrap:anywhere]',
+          secondary && 'text-text-secondary',
+        )}
+      >
+        {value}
+      </dd>
+      {caption ? <dd className="type-helper text-text-muted">{caption}</dd> : null}
+    </div>
+  );
+}
+
 export function SummaryStrip({
-  items,
+  items = [],
+  children,
   variant = 'totals',
   label,
   className,
 }: {
-  readonly items: readonly SummaryItem[];
+  readonly items?: readonly SummaryItem[];
+  /** Composed figures (`SummaryStripItem`), after any `items`. */
+  readonly children?: ReactNode;
   /** `explanatory`: figures derived for explanation only, visually secondary to the official one. */
   readonly variant?: 'totals' | 'explanatory' | 'signed';
   /** The strip's name when it stands alone (**Prévia da diferença · ainda não enviada**). */
@@ -39,20 +85,12 @@ export function SummaryStrip({
       aria-label={label}
       aria-busy={loading || undefined}
       className={cn(
-        'grid min-w-0 grid-cols-1 overflow-hidden rounded-panel border border-border-default bg-surface-default',
-        'medium:grid-cols-2 wide:grid-flow-col wide:auto-cols-fr wide:grid-cols-none',
+        'flex min-w-0 flex-wrap overflow-hidden rounded-panel border border-border-default bg-surface-default',
         className,
       )}
     >
       {items.map((item, index) => (
-        <div
-          key={index}
-          className={cn(
-            'flex min-w-0 flex-col gap-stack-xs p-inset-panel',
-            // Rules: horizontal when stacked, vertical between columns.
-            'border-border-subtle not-first:border-t medium:[&:nth-child(2)]:border-t-0 medium:odd:not-first:border-t medium:even:border-s wide:border-t-0! wide:not-first:border-s',
-          )}
-        >
+        <div key={index} className={itemRules}>
           <dt className="type-table-header text-text-muted">{item.label}</dt>
           <dd
             className={cn(
@@ -82,6 +120,7 @@ export function SummaryStrip({
           ) : null}
         </div>
       ))}
+      {children}
     </dl>
   );
 }

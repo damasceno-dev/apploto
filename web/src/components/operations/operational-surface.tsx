@@ -15,6 +15,7 @@ import { BankingWorkspace } from './banking-workspace';
 import { BankReceipt } from './bank-receipt';
 import { ManagerQueue } from './manager-queue';
 import { ClientStatements, ClientStatement, CounterTransfer } from './client-statement';
+import { ReportContent, reportKeys } from '@/components/reports/report-surface';
 
 export const operationalKeys = new Set([
   'today',
@@ -34,6 +35,7 @@ export const operationalKeys = new Set([
   'plan',
   'banking',
   'bank-receipt',
+  ...reportKeys,
 ]);
 
 function OperationalContent({
@@ -58,6 +60,7 @@ function OperationalContent({
     snapshot.branch?.role !== 'Admin'
   )
     return <Notice kind="neutral" title="Seu perfil não permite acessar esta página." />;
+  if (reportKeys.has(entry.key)) return <ReportContent entry={entry} today={today} />;
   switch (entry.key) {
     case 'plan-new':
       return <ChequePlanCreate today={today} />;

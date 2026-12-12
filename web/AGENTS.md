@@ -19,6 +19,16 @@ Milestones for this area live in `web/docs/milestones.md`.
 - Prefer named exports over default exports
 - Build components to the design system's component contract (`design/specs/components/`) and screens to the screen catalog (`design/docs/screens.md`) plus their blueprints (`design/specs/screens/`)
 
+## Design conformance
+
+The design folder sets the layout as well as the tokens. A screen is not done until it matches its blueprint, and correct behaviour alone does not make it done.
+
+- Before building or changing a screen, read its blueprint in `design/specs/screens/` (the README maps every screen), the contract of every component it uses in `design/specs/components/`, and the references in `design/references/`.
+- Compose screens from the shared pieces the contracts define: PageHeader (origin, title, a context line naming this screen's scope, such as date, account, status or mode, and its actions), SummaryStrip for totals, Table for lists (column priority, trailing row action, Pagination), FilterBar for filters, DetailList for record fields, and ruled sections with headings. The blueprints say "not a grid of oversized Cards": do not wrap every section in a card.
+- A component in `src/components/ui` that no screen imports is a sign the screens bypass the system; check this when a milestone closes.
+- Fix a deviation in the shared component when it repeats across screens, not screen by screen.
+- Close every milestone with a screenshot review of each new or changed screen at 375, 900 and 1440 px, light and dark, and at 200% zoom, compared with its blueprint. Record any deviation that remains, and why, in the milestone.
+
 ## Design tokens
 
 - Read `design/tokens/*.json` at build time through the web Tailwind preset — tokens never pass through `shared/`

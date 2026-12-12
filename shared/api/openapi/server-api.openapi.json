@@ -44809,7 +44809,8 @@
           "unmappedSourceIds",
           "history",
           "draws",
-          "allocations"
+          "allocations",
+          "fees"
         ],
         "type": "object",
         "properties": {
@@ -44860,6 +44861,72 @@
             "items": {
               "$ref": "#/components/schemas/ResponseSpecialDrawAllocationJson"
             }
+          },
+          "fees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResponseSpecialFeeSourceJson"
+            }
+          }
+        }
+      },
+      "ResponseSpecialFeeSourceJson": {
+        "required": [
+          "sessionFieldEffectId",
+          "sessionId",
+          "sourceDate",
+          "revision",
+          "value",
+          "official",
+          "allocatedAmount",
+          "currentRevision",
+          "currentValue",
+          "currentOfficial",
+          "currentAllocatedAmount"
+        ],
+        "type": "object",
+        "properties": {
+          "sessionFieldEffectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceDate": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "value": {
+            "type": "number",
+            "format": "double"
+          },
+          "official": {
+            "type": "boolean"
+          },
+          "allocatedAmount": {
+            "type": "number",
+            "format": "double"
+          },
+          "currentRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "currentValue": {
+            "type": "number",
+            "format": "double"
+          },
+          "currentOfficial": {
+            "type": "boolean"
+          },
+          "currentAllocatedAmount": {
+            "type": "number",
+            "format": "double"
           }
         }
       },

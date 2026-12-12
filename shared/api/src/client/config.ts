@@ -26,6 +26,11 @@ export interface ApiClientConfig {
   readonly getAccessToken: AccessTokenProvider;
   /** Defaults to the runtime's global `fetch`, looked up per request (never at import time). */
   readonly fetch?: typeof globalThis.fetch;
+  /**
+   * Parses a successful JSON response body. Defaults to `JSON.parse`. A runtime may pass a parser
+   * that keeps per-field metadata on the objects it returns (for example a `decimal`'s exact text).
+   */
+  readonly parseJson?: (text: string) => unknown;
 }
 
 /** An immutable, validated configuration. Pass one per call for request-scoped credentials. */
@@ -33,6 +38,7 @@ export interface ApiClient {
   readonly baseUrl: string;
   readonly getAccessToken: AccessTokenProvider;
   readonly fetch: typeof globalThis.fetch | undefined;
+  readonly parseJson: ((text: string) => unknown) | undefined;
 }
 
 const clientBrand = new WeakSet<ApiClient>();
@@ -55,11 +61,15 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
   if (config.fetch !== undefined && typeof config.fetch !== 'function') {
     throw new ApiConfigurationError('API client fetch must be a function when provided.');
   }
+  if (config.parseJson !== undefined && typeof config.parseJson !== 'function') {
+    throw new ApiConfigurationError('API client parseJson must be a function when provided.');
+  }
 
   const client: ApiClient = Object.freeze({
     baseUrl: config.baseUrl,
     getAccessToken: config.getAccessToken,
     fetch: config.fetch,
+    parseJson: config.parseJson,
   });
   clientBrand.add(client);
   return client;

@@ -116,20 +116,24 @@ test('every visible management destination resolves to its protected product or 
     .evaluateAll((nodes) =>
       nodes.map((node) => ({ href: node.getAttribute('href')!, title: node.textContent! })),
     );
-  expect(links.filter((link) => link.href.includes('/relatorios/'))).toHaveLength(9);
+  expect(links.filter((link) => link.href.includes('/relatorios/'))).toHaveLength(12);
   for (const link of links) {
     const response = await page.goto(`${state.webUrl}${link.href}`);
     expect(response?.status()).toBe(200);
     await expect(page.getByRole('heading', { name: link.title, exact: true })).toBeVisible();
-    const delivered = [
-      '/gestao/fila',
-      '/gestao/liquidacoes',
-      '/transacoes',
-      '/transacoes/nova',
-      '/transacoes/cheque-pre-datado/novo',
-      '/clientes',
-      '/gestao/implantacao',
-    ].some((route) => link.href === `/f/${state.branches.alfa}${route}`);
+    const delivered =
+      [
+        '/gestao/fila',
+        '/gestao/liquidacoes',
+        '/transacoes',
+        '/transacoes/nova',
+        '/transacoes/cheque-pre-datado/novo',
+        '/clientes',
+        '/gestao/implantacao',
+        '/gestao/conferencia-extrato',
+        '/gestao/sorteios-especiais',
+      ].some((route) => link.href === `/f/${state.branches.alfa}${route}`) ||
+      link.href.startsWith(`/f/${state.branches.alfa}/relatorios/`);
     const boundary = page.getByText('Esta função estará disponível em uma próxima etapa.');
     if (delivered) await expect(boundary).toHaveCount(0);
     else await expect(boundary).toBeVisible();

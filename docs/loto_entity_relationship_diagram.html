@@ -245,7 +245,7 @@ Spec revision: v68
 
 <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/svg-pan-zoom@3.6/dist/svg-pan-zoom.min.js"></script>
-<section id="m10-go-live-v68"><h2>v68 · Relações de implantação — revisão independente pendente</h2>
+<section id="m10-go-live-v68"><h2>v68 · Relações de implantação</h2>
 <p>As obrigações de uma importação ativada preservam a evidência do corte: os comandos manuais recusam substituição e cancelamento mesmo antes do consumo; os eventos normais posteriores de fiado/cheque continuam permitidos. O vínculo origem→destino permanece íntegro. SourceImportId na consulta de obrigações identifica a importação; a tela informa essa origem e desabilita a revisão manual. Obrigações de origem manual mantêm suas regras de revisão. O digest identifica bytes; reenviar a mesma origem com outro perfil ou codificação gera conflito explícito, sem trocar nem ignorar a interpretação.</p>
 <table><thead><tr><th>Relacionamento</th><th>Cardinalidade e restrição</th></tr></thead><tbody>
 <tr><td>Branch / Account / Client / User → GoLiveOpening → Transaction</td><td>Uma filial/conta/autor; cliente opcional somente para cheque; muitas linhas reais por obrigação; Transaction.GoLiveOpeningId opcional com FK restritiva. Identidade ativa única por filial. CHECK de Transaction preserva Out, ausência de sessão/geração e classificação de ativo (dinheiro de clientes/CAIXA, sem papel mensal), nunca resultado próprio. PreviousId restritivo liga substituições; xmin protege a raiz. Crédito observado mantém referência restritiva à transação.</td></tr>

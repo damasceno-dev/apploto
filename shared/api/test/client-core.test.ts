@@ -62,10 +62,43 @@ describe('configuration and injection (3.2)', () => {
     expect(() =>
       createApiClient({ baseUrl: 'https://api.test', getAccessToken, fetch: 'nope' as never }),
     ).toThrow(ApiConfigurationError);
+    expect(() =>
+      createApiClient({ baseUrl: 'https://api.test', getAccessToken, parseJson: 1 as never }),
+    ).toThrow(ApiConfigurationError);
+  });
+
+  it("parses successful JSON with the client's parser, and errors without it", async () => {
+    const seen: string[] = [];
+    const parseJson = (text: string) => {
+      seen.push(text);
+      return { parsed: JSON.parse(text) as unknown };
+    };
+    const ok = createApiClient({
+      baseUrl: 'https://api.test',
+      getAccessToken: () => null,
+      parseJson,
+      fetch: async () => json(200, [{ id: 'a' }]),
+    });
+    const result = await getBranchMyBranches({ client: ok });
+    expect(result.data).toEqual({ parsed: [{ id: 'a' }] });
+    expect(seen).toEqual(['[{"id":"a"}]']);
+    const failing = createApiClient({
+      baseUrl: 'https://api.test',
+      getAccessToken: () => null,
+      parseJson,
+      fetch: async () => json(409, { errorMessages: ['x'] }),
+    });
+    expect(isApiError(await rejection(getBranchMyBranches({ client: failing })))).toBe(true);
+    expect(seen).toHaveLength(1);
   });
 
   it('rejects a per-call client that was not created by createApiClient', async () => {
-    const forged = { baseUrl: 'https://api.test', getAccessToken: () => null, fetch: undefined };
+    const forged = {
+      baseUrl: 'https://api.test',
+      getAccessToken: () => null,
+      fetch: undefined,
+      parseJson: undefined,
+    };
     expect(isApiConfigurationError(await rejection(getBranchMyBranches({ client: forged })))).toBe(
       true,
     );

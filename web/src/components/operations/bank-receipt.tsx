@@ -7,16 +7,31 @@ import {
   type ResponseBankReceiptJson,
 } from '@loto/api';
 import { useGetBankReceiptReceiptId } from '@loto/api/queries';
-import { formatBrlWire, formatSignedBrlWire, bankReceiptStatusLabels } from '@loto/core';
+import {
+  formatBrlWire,
+  formatSignedBrlWire,
+  bankReceiptStatusLabels,
+  formatDate,
+  parseCalendarDate,
+} from '@loto/core';
 import { useScopedApiClient } from '@/client/query/scoped-query-provider';
 import { useSession } from '@/client/session/session-provider';
 import { Button } from '@/components/ui/button';
 import { OperationLink as ButtonLink } from './operational-navigation';
+import { ScreenHeader } from '@/components/shell/screen-header';
+import { DetailList, type DetailRow } from '@/components/ui/detail-list';
+import { FeedbackBadge } from '@/components/ui/badge';
+import { LoadingRegion, Skeleton } from '@/components/ui/skeleton';
 import { Notice } from '@/components/ui/notice';
 import { AuditInstant } from '@/client/format/audit-instant';
 import { MoneyExpression } from './money-expression';
 import { emptyAmount, enteredAmount, PostingDates, TextField } from './command-fields';
 import { useFinancialCommand } from './operation-feedback';
+
+const day = (value: string) => {
+  const parsed = parseCalendarDate(value.slice(0, 10));
+  return parsed ? formatDate(parsed) : value.slice(0, 10);
+};
 
 export function BankReceipt({ id, today }: { id: string; today: string }) {
   const { snapshot } = useSession();
@@ -48,50 +63,82 @@ function ReceiptContent({ id, today }: { id: string; today: string }) {
         kind="danger"
         title="Não foi possível consultar este comprovante."
         messages={read.error.errorMessages}
-        actions={<Button onClick={() => void read.refetch()}>Consultar novamente</Button>}
+        actions={
+          <Button variant="secondary" onClick={() => void read.refetch()}>
+            Consultar novamente
+          </Button>
+        }
       />
     );
   const value = operation.receipt ?? read.data?.data;
-  if (!value) return <p role="status">Carregando comprovante…</p>;
+  if (!value)
+    return (
+      <LoadingRegion
+        loading
+        label="Carregando comprovante…"
+        skeleton={
+          <div className="flex flex-col gap-stack-sm">
+            {[0, 1, 2, 3, 4].map((index) => (
+              <Skeleton key={index} className="w-full" />
+            ))}
+          </div>
+        }
+      />
+    );
   const latest = read.data?.data;
   const blocked = writesPaused || operation.blocked || read.isError || read.isFetching || !latest;
   return (
     <div className="flex flex-col gap-stack-md">
+      <ScreenHeader
+        context={`${value.bankAccountName} · ${value.providerName ?? 'Movimento bancário'} · ${value.brand}`}
+        status={
+          <FeedbackBadge kind="neutral">{bankReceiptStatusLabels[value.status]}</FeedbackBadge>
+        }
+      />
       <h2 className="type-section-title">{bankReceiptStatusLabels[value.status]}</h2>
-      <p>{value.isDebit ? 'Saída bancária' : 'Entrada bancária'}</p>
-      <p>
-        {value.bankAccountName} · {value.providerName ?? 'Movimento bancário'} · {value.brand}
-      </p>
-      <p>
-        Data do evento {value.occurredOn.slice(0, 10)} · Lançado em {value.postedOn.slice(0, 10)} ·
-        Previsão de chegada {value.plannedArrivalOn?.slice(0, 10) ?? 'não informada'}
-      </p>
-      <dl>
-        {[
-          ['Valor original', value.amount],
-          ['Valor bruto alocado', value.grossAllocatedAmount],
-          ['Taxa confirmada', value.feeUnknown ? null : value.confirmedFee],
-          ['Valor esperado atual do comprovante', value.expectedAmount],
-          ['Valor observado', value.observedNetAmount],
-        ].map(([label, amount]) => (
-          <div key={String(label)}>
-            <dt>{label}</dt>
-            <dd>{amount == null ? 'Não informado' : formatBrlWire(amount as number)}</dd>
-          </div>
-        ))}
-      </dl>
-      <p>
-        Diferença sem conciliação:{' '}
-        {value.unmatchedDifference == null
-          ? 'não informada'
-          : formatSignedBrlWire(value.unmatchedDifference)}
-      </p>
+      <DetailList
+        groups={[
+          [
+            { label: 'Sentido', value: value.isDebit ? 'Saída bancária' : 'Entrada bancária' },
+            { label: 'Data do evento', value: day(value.occurredOn) },
+            { label: 'Lançado em', value: day(value.postedOn) },
+            {
+              label: 'Previsão de chegada',
+              value: value.plannedArrivalOn ? day(value.plannedArrivalOn) : 'não informada',
+            },
+          ],
+          (
+            [
+              ['Valor original', value.amount],
+              ['Valor bruto alocado', value.grossAllocatedAmount],
+              ['Taxa confirmada', value.feeUnknown ? null : value.confirmedFee],
+              ['Valor esperado atual do comprovante', value.expectedAmount],
+              ['Valor observado', value.observedNetAmount],
+            ] as const
+          )
+            .map(([label, amount]): DetailRow => ({
+              label,
+              value: amount == null ? 'Não informado' : formatBrlWire(amount),
+            }))
+            .concat({
+              label: 'Diferença sem conciliação',
+              value:
+                value.unmatchedDifference == null
+                  ? 'não informada'
+                  : formatSignedBrlWire(value.unmatchedDifference),
+            }),
+        ]}
+      />
       {read.isError && (
         <Notice
           kind="warning"
           title="A leitura atual falhou. O comprovante confirmado permanece disponível."
           messages={read.error.errorMessages}
-          actions={<Button onClick={() => void read.refetch()}>Atualizar comprovante</Button>}
+          actions={
+            <Button variant="secondary" onClick={() => void read.refetch()}>
+              Atualizar comprovante
+            </Button>
+          }
         />
       )}
       {operation.feedback}
@@ -99,6 +146,7 @@ function ReceiptContent({ id, today }: { id: string; today: string }) {
       {value.allocations.map((allocation, index) => (
         <p key={index}>
           <ButtonLink
+            variant="text"
             href={`/f/${snapshot.branch!.id}/transacoes/${allocation.transactionId}` as never}
           >
             Transação alocada · {formatBrlWire(allocation.amount)}
@@ -108,6 +156,7 @@ function ReceiptContent({ id, today }: { id: string; today: string }) {
       ))}
       {value.sourceTransactionId && (
         <ButtonLink
+          variant="text"
           href={`/f/${snapshot.branch!.id}/transacoes/${value.sourceTransactionId}` as never}
         >
           Abrir movimento de origem
@@ -172,6 +221,7 @@ function ReceiptContent({ id, today }: { id: string; today: string }) {
             disabled={blocked}
           />
           <Button
+            variant="primary"
             disabled={
               blocked ||
               enteredAmount(fee) === null ||
@@ -204,8 +254,15 @@ function ReceiptContent({ id, today }: { id: string; today: string }) {
           </Button>
           <p>
             Esta revisão mantém o mesmo comprovante e invalida propostas anteriores de conciliação.
-            A confirmação pelo extrato pertence à etapa de relatórios.
           </p>
+          <ButtonLink
+            variant="text"
+            href={
+              `/f/${snapshot.branch?.id ?? ''}/gestao/conferencia-extrato?conta=${value.bankAccountId}` as never
+            }
+          >
+            Conferir pelo extrato bancário
+          </ButtonLink>
         </section>
       )}
     </div>

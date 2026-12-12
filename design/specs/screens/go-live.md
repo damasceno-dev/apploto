@@ -1,6 +1,6 @@
-# Implantação da filial — Design 4.9.15 candidate
+# Implantação da filial — Design 4.9.15
 
-Independent semantic review remains pending against canonical v68. The product/catalog are reconciled; accepted design sync markers remain v67 until that review. No native or actual customer activation is implied.
+Semantics independently accepted against canonical v68 on 2026-12-12; the product and catalog are reconciled and both design markers are v68. No native or actual customer activation is implied.
 
 ## Go-live
 
@@ -14,4 +14,4 @@ Independent semantic review remains pending against canonical v68. The product/c
 
 **Layout/accessibility.** One column at compact/375px; source rows paginate 20 at a time and collapse details, avoiding a wide spreadsheet. At larger widths each row's source fields may use two columns while control order stays unchanged. Long references wrap; technical evidence is behind details and never a mandatory GUID input. Use semantic surface/border/text/action/feedback tokens and inherited type/spacing tokens, both themes, existing touch/control sizes and visible focus. Native details/labels and named controls preserve keyboard order. Enlarged text reflows without a horizontal page scroll. Loading/errors announce through Notice; failed saves retain candidates. Only the current action can dispatch while another command is busy or unresolved.
 
-**Verification boundary.** Real local browser/API tests cover upload→mapping→preview→activation, lost-response verification, result/reload, subsequent noncash payment Member deep-link refusal, and fresh manual setup/explicit grants/zero count/debt/first-start, compact width, enlarged text, dark theme and keyboard. Static token/contrast checks do not prove screen-reader speech. Independent review, Mobile/native execution, AA retained-retired-product lifecycle, customer source resolution and production activation remain separately pending.
+**Verification boundary.** Real local browser/API tests cover upload→mapping→preview→activation, lost-response verification, result/reload, subsequent noncash payment Member deep-link refusal, and fresh manual setup/explicit grants/zero count/debt/first-start, compact width, enlarged text, dark theme and keyboard. Static token/contrast checks do not prove screen-reader speech. Mobile/native execution, AA retained-retired-product lifecycle, customer source resolution and production activation remain separately pending.

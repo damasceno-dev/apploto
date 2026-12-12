@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { sourceIdentity } from './source-identity.ts';
+import { serverIdentity, sourceIdentity } from './source-identity.ts';
 
 const run = promisify(execFile);
 export const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -28,6 +28,9 @@ export interface StackState {
     readonly sourceSha256: string;
     readonly contractSha256: string;
     readonly buildId: string;
+    /** Repository-relative directory of the server assemblies the API was launched from. */
+    readonly serverAssemblies?: string;
+    readonly serverSha256?: string | null;
   };
   readonly webUrl: string;
   readonly apiUrl: string;
@@ -275,6 +278,13 @@ export async function startStack(): Promise<string> {
     },
   );
 
+  // The assemblies `dotnet run --no-build` launches below, hashed before launch.
+  const serverAssemblies = path.join(
+    temporal ? 'server/tests/WebE2EHost' : 'server/server.API',
+    'bin/Debug/net10.0',
+  );
+  const server = await serverIdentity(serverAssemblies);
+  if (!server.serverSha256) throw new Error('The server build output is missing.');
   const mailEnv = {
     Enabled: 'true',
     Host: '127.0.0.1',
@@ -565,7 +575,7 @@ export async function startStack(): Promise<string> {
   await waitFor('web', async () => ((await fetch(`${webUrl}/`)).ok ? true : null));
 
   const state: StackState = {
-    build: { ...identity, buildId },
+    build: { ...identity, buildId, serverAssemblies, ...server },
     webUrl,
     apiUrl,
     mailUrl,

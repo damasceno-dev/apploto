@@ -29,6 +29,9 @@ import { useSession } from '@/client/session/session-provider';
 import { useScopedApiClient } from '@/client/query/scoped-query-provider';
 import { Button } from '@/components/ui/button';
 import { OperationLink as ButtonLink } from './operational-navigation';
+import { cn } from '@/lib/cn';
+import { formMeasure } from '@/components/ui/form-field';
+import { ScreenHeader } from '@/components/shell/screen-header';
 import { Notice } from '@/components/ui/notice';
 import { ChoiceField, TextField, PostingDates, enteredAmount, emptyAmount } from './command-fields';
 import { MoneyExpression } from './money-expression';
@@ -53,6 +56,13 @@ type BankResult =
   | ResponseCardSettlementJson
   | ResponseBankMovementJson
   | ResponseChequeOperationJson;
+
+const operationLabels = {
+  settlement: 'Liquidar cartão, PIX ou MarketPlace',
+  provider: 'Configurar provedor',
+  cheques: 'Lote de cheques inteiros',
+  movement: 'Movimentação bancária observada / recolhimento',
+} as const;
 
 export function BankingWorkspace({ today }: { today: string }) {
   const { snapshot } = useSession();
@@ -155,7 +165,10 @@ function BankingContent({ today }: { today: string }) {
   const receipt =
     operation.receipt && 'bankReceipt' in operation.receipt ? operation.receipt.bankReceipt : null;
   return (
-    <div className="flex flex-col gap-stack-lg">
+    <div className={cn('flex flex-col gap-stack-lg', formMeasure)}>
+      <ScreenHeader
+        context={`${operationLabels[mode as keyof typeof operationLabels] ?? 'Operação bancária'} · nada é conferido sem o extrato bancário`}
+      />
       <ChoiceField
         label="Operação"
         value={mode}
@@ -164,16 +177,14 @@ function BankingContent({ today }: { today: string }) {
           setSelected([]);
         }}
         disabled={operation.blocked || operation.receipt !== null}
-        options={[
-          { value: 'settlement', label: 'Liquidar cartão, PIX ou MarketPlace' },
-          { value: 'provider', label: 'Configurar provedor' },
-          { value: 'cheques', label: 'Lote de cheques inteiros' },
-          { value: 'movement', label: 'Movimentação bancária observada / recolhimento' },
-        ]}
+        options={(Object.keys(operationLabels) as (keyof typeof operationLabels)[]).map(
+          (value) => ({ value, label: operationLabels[value] }),
+        )}
       />
       {operation.feedback}
       {operation.receipt && (
         <Button
+          variant="secondary"
           disabled={operation.blocked || writesPaused}
           onClick={() => {
             if (!operation.newIntent()) return;
@@ -191,7 +202,7 @@ function BankingContent({ today }: { today: string }) {
         </Button>
       )}
       {receipt && (
-        <ButtonLink href={`${base}/liquidacoes/comprovantes/${receipt.id}` as never}>
+        <ButtonLink variant="text" href={`${base}/liquidacoes/comprovantes/${receipt.id}` as never}>
           Abrir comprovante · pendente de conferência no extrato
         </ButtonLink>
       )}
@@ -272,6 +283,7 @@ function BankingContent({ today }: { today: string }) {
             Estes termos identificam este provedor. Uma mudança de termos exige outra identidade.
           </p>
           <Button
+            variant="primary"
             disabled={blocked || !name || !identity || !brand || !bank || !/^\d+$/.test(delay)}
             onClick={() =>
               void run({
@@ -314,6 +326,7 @@ function BankingContent({ today }: { today: string }) {
                 <article key={row.item.transactionId}>
                   <p>{row.label}</p>
                   <Button
+                    variant="secondary"
                     disabled={blocked}
                     onClick={() =>
                       setSelected((previous) =>
@@ -337,7 +350,9 @@ function BankingContent({ today }: { today: string }) {
                   title="Não foi possível ler os provedores."
                   messages={providers.error.errorMessages}
                   actions={
-                    <Button onClick={() => void providers.refetch()}>Verificar provedores</Button>
+                    <Button variant="secondary" onClick={() => void providers.refetch()}>
+                      Verificar provedores
+                    </Button>
                   }
                 />
               )}
@@ -412,6 +427,7 @@ function BankingContent({ today }: { today: string }) {
                 />
               )}
               <Button
+                variant="primary"
                 disabled={
                   blocked ||
                   providers.isError ||
@@ -458,6 +474,7 @@ function BankingContent({ today }: { today: string }) {
                 disabled={blocked}
               />
               <Button
+                variant="secondary"
                 disabled={
                   blocked ||
                   !selected.length ||
@@ -479,6 +496,7 @@ function BankingContent({ today }: { today: string }) {
                 Levar lote inteiro ao cofre
               </Button>
               <Button
+                variant="secondary"
                 disabled={
                   blocked ||
                   !selected.length ||
@@ -582,6 +600,7 @@ function BankingContent({ today }: { today: string }) {
                 conferida no extrato.
               </p>
               <Button
+                variant="primary"
                 disabled={
                   blocked ||
                   types.isError ||
@@ -628,7 +647,10 @@ function BankingContent({ today }: { today: string }) {
         </p>
         <TextField label="Identificador do comprovante" value={receiptId} onChange={setReceiptId} />
         {/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(receiptId) && (
-          <ButtonLink href={`${base}/liquidacoes/comprovantes/${receiptId}` as never}>
+          <ButtonLink
+            variant="text"
+            href={`${base}/liquidacoes/comprovantes/${receiptId}` as never}
+          >
             Consultar comprovante
           </ButtonLink>
         )}

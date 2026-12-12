@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { keepPreviousData } from '@tanstack/react-query';
 import {
   useGetReportManagerQueue,
   useGetSetting,
@@ -10,19 +11,38 @@ import {
 } from '@loto/api/queries';
 import {
   formatSignedBrlWire,
-  formatDecimal,
   dailyCloseStatusLabels,
+  formatBrlWire,
   parseCalendarDate,
-  addDays,
   formatDate,
+  formatLongDate,
+  monthlyReconciliationBlockerTypeLabels,
 } from '@loto/core';
+import { useWide } from '@/components/ui/use-media-query';
+import {
+  GroupedList,
+  GroupedListItem,
+  Table,
+  TableBody,
+  TableHead,
+  TableScroll,
+  Td,
+  Th,
+  Tr,
+} from '@/components/ui/table';
+import { ScreenHeader } from '@/components/shell/screen-header';
+import { LoadingRegion, Skeleton } from '@/components/ui/skeleton';
+import { lockDateText } from '@/lib/lock-date';
 import { useScopedApiClient } from '@/client/query/scoped-query-provider';
 import { useSession } from '@/client/session/session-provider';
 import { Button } from '@/components/ui/button';
 import { OperationLink as ButtonLink } from './operational-navigation';
 import { Notice } from '@/components/ui/notice';
-import { FormField } from '@/components/ui/form-field';
-import { DateField } from '@/components/ui/date-picker';
+import { DayStepper } from '@/components/ui/date-picker';
+import { Pagination } from '@/components/ui/pagination';
+import { EmptyState } from '@/components/ui/empty-state';
+import { FeedbackBadge, StatusBadge } from '@/components/ui/badge';
+import { monthLabel, signedMoneyOf } from '@/components/reports/report-kit';
 import { SessionBatch } from './session-batch';
 import { OpeningResponsibility } from './opening-responsibility';
 import { AuditInstant } from '@/client/format/audit-instant';
@@ -55,10 +75,10 @@ function QueueContent({
   const client = useScopedApiClient();
   const { snapshot } = useSession();
   const base = `/f/${snapshot.branch!.id}`;
+  const wide = useWide();
   const [date, setDate] = useState(
     parseCalendarDate(selectedDate) && selectedDate <= today ? selectedDate : today,
   );
-  const [dateInvalid, setDateInvalid] = useState(false);
   const [confirmations, setConfirmations] = useState<Record<string, string>>({});
   function confirm(key: string, detail: string) {
     setConfirmations((previous) => ({ ...previous, [key]: detail }));
@@ -72,7 +92,7 @@ function QueueContent({
   );
   const links = useGetOperatorLinkRequest(
     { Status: 'Pending', Page: linkPage, PageSize: 20 },
-    { request: { client } },
+    { query: { placeholderData: keepPreviousData }, request: { client } },
   );
   const reconciliation = useGetReportMonthlyReconciliationYearMonth(
     Number(date.slice(0, 4)),
@@ -88,11 +108,19 @@ function QueueContent({
       Page: differencePage,
       PageSize: 100,
     },
-    { request: { client } },
+    {
+      query: {
+        // Another page of the same person keeps the rows; another person never shows these.
+        placeholderData: (previous, query) => {
+          const params = query?.queryKey[1] as { OperatorId?: string } | undefined;
+          return params?.OperatorId === (personFilter || undefined) ? previous : undefined;
+        },
+      },
+      request: { client },
+    },
   );
   function changeDate(value: string) {
     if (!parseCalendarDate(value) || value > today) return;
-    setDateInvalid(false);
     setDate(value);
     updateAddress(value, personFilter);
   }
@@ -109,6 +137,9 @@ function QueueContent({
     updateAddress(date, id);
   }
   const data = queue.data?.data;
+  const alerts = data?.personalDifferences.people.filter((x) => x.currentThresholdAlert) ?? [];
+  const linksHeading = useRef<HTMLHeadingElement>(null);
+  const shortageHeading = useRef<HTMLHeadingElement>(null);
   const closeHref = (id: string, status: string) =>
     `${base}/${status === 'Submitted' || status === 'Approved' ? 'gestao/conferencia' : 'fechamentos'}/${id}${status === 'Rejected' ? '/correcao' : ''}`;
   return (
@@ -118,64 +149,74 @@ function QueueContent({
           {detail}
         </Notice>
       ))}
-      <div className="flex flex-wrap items-end gap-inline-md">
-        <Button
-          disabled={date === '0001-01-01'}
-          onClick={() => changeDate(addDays(parseCalendarDate(date)!, -1))}
-        >
-          Dia anterior
-        </Button>
-        <FormField
-          label="Dia da fila"
-          error={dateInvalid ? 'Informe uma data válida até hoje na filial.' : undefined}
-        >
-          <DateField
-            value={parseCalendarDate(date)}
-            today={parseCalendarDate(today)}
-            max={parseCalendarDate(today)}
-            onInvalidChange={setDateInvalid}
-            onValueChange={(value) => {
-              if (value && value <= today) changeDate(value);
-              else setDateInvalid(true);
-            }}
-          />
-        </FormField>
-        <Button
-          disabled={date >= today}
-          onClick={() => changeDate(addDays(parseCalendarDate(date)!, 1))}
-        >
-          Próximo dia
-        </Button>
-      </div>
-      <p>
-        {formatDate(parseCalendarDate(date)!)}
-        {date === today ? ' (hoje na filial)' : ''}
-      </p>
+      <ScreenHeader
+        context={
+          <>
+            {formatLongDate(parseCalendarDate(date)!)}
+            {date === today ? ' (hoje na filial)' : ''} ·{' '}
+            {settings.data
+              ? lockDateText(settings.data.data.lockDate)
+              : settings.isError
+                ? 'data de bloqueio não verificada'
+                : 'verificando bloqueio…'}
+          </>
+        }
+        actions={
+          <div className="flex flex-wrap items-start gap-inline-md">
+            <ButtonLink variant="secondary" href={`${base}/relatorios/dashboard` as never}>
+              Dashboard
+            </ButtonLink>
+            <DayStepper
+              label="Dia da fila"
+              value={parseCalendarDate(date)!}
+              today={parseCalendarDate(today)}
+              max={parseCalendarDate(today)}
+              onValueChange={changeDate}
+            />
+          </div>
+        }
+      />
       {settings.isError ? (
         <Notice
           kind="warning"
           title="Não foi possível verificar a data de bloqueio."
           messages={settings.error.errorMessages}
-          actions={<Button onClick={() => void settings.refetch()}>Verificar bloqueio</Button>}
+          actions={
+            <Button variant="secondary" onClick={() => void settings.refetch()}>
+              Verificar bloqueio
+            </Button>
+          }
         />
-      ) : settings.data ? (
-        <p>Data de bloqueio: {settings.data.data.lockDate.slice(0, 10)}</p>
-      ) : (
-        <p>Verificando bloqueio…</p>
-      )}
+      ) : null}
       {queue.isError && (
         <Notice
           kind="danger"
           title="Não foi possível verificar a fila."
           messages={queue.error.errorMessages}
-          actions={<Button onClick={() => void queue.refetch()}>Tentar novamente</Button>}
+          actions={
+            <Button variant="secondary" onClick={() => void queue.refetch()}>
+              Tentar novamente
+            </Button>
+          }
         />
       )}
       {data && queue.isFetching && (
         <p role="status">Atualizando fila… As decisões aguardam esta verificação.</p>
       )}
       {!data ? (
-        !queue.isError && <p role="status">Carregando fila…</p>
+        !queue.isError && (
+          <LoadingRegion
+            loading
+            label="Carregando fila…"
+            skeleton={
+              <div className="flex flex-col gap-stack-sm rounded-panel border border-border-default bg-surface-default p-inset-panel">
+                {[0, 1, 2, 3].map((index) => (
+                  <Skeleton key={index} className="w-full" />
+                ))}
+              </div>
+            }
+          />
+        )
       ) : (
         <>
           {(data.backlog.submittedCount > 0 ||
@@ -187,7 +228,10 @@ function QueueContent({
                 {data.backlog.draftCount} em rascunho
               </p>
               {data.backlog.oldestPendingDate && (
-                <Button onClick={() => changeDate(data.backlog.oldestPendingDate!.slice(0, 10))}>
+                <Button
+                  variant="secondary"
+                  onClick={() => changeDate(data.backlog.oldestPendingDate!.slice(0, 10))}
+                >
                   Ver dia mais antigo
                 </Button>
               )}
@@ -216,90 +260,202 @@ function QueueContent({
               />
             ) : null;
           })}
-          {(['Submitted', 'Rejected'] as const).map((status) => (
-            <section key={status} className="flex flex-col gap-stack-sm">
-              <h2 className="type-section-title">
-                {status === 'Submitted'
-                  ? 'Pendências de aprovação'
-                  : 'Rejeitados / precisam de correção'}{' '}
-                · {data.closes.filter((x) => x.status === status).length}
-              </h2>
-              {data.closes
-                .filter((x) => x.status === status)
-                .map((row) => (
-                  <article
-                    key={row.dailyCloseId}
-                    className="rounded-panel border border-border-default p-4"
-                  >
-                    <ButtonLink
-                      id={`close-${row.dailyCloseId}`}
-                      href={closeHref(row.dailyCloseId, row.status) as never}
-                    >
-                      {row.accountName} · {status === 'Submitted' ? 'Conferir' : 'Abrir correção'}
-                    </ButtonLink>
-                    <p>
-                      Contado por {row.recordedByUserName ?? 'indisponível'} · Enviado por{' '}
-                      {row.submittedByUserName ?? 'ainda não'}
-                    </p>
-                    <p>
-                      {row.varianceValue == null
-                        ? 'Diferença indisponível'
-                        : formatSignedBrlWire(row.varianceValue)}
-                    </p>
-                  </article>
-                ))}
-              {data.closes.every((x) => x.status !== status) && (
-                <p>Nenhum fechamento nesta situação.</p>
-              )}
-            </section>
-          ))}
-          <section>
+          {data.notSubmitted.length === 0 &&
+          !data.closes.some((row) => row.status !== 'Approved') ? (
+            <EmptyState kind="all-clear" statement="Tudo certo — nada pendente de aprovação." />
+          ) : null}
+          {(['Submitted', 'Rejected'] as const).map((status) => {
+            const rows = data.closes.filter((x) => x.status === status);
+            const action = status === 'Submitted' ? 'Conferir' : 'Abrir correção';
+            const title =
+              status === 'Submitted'
+                ? 'Pendências de aprovação'
+                : 'Rejeitados / precisam de correção';
+            const difference = (row: (typeof rows)[number]) =>
+              row.varianceValue == null
+                ? 'Diferença indisponível'
+                : formatSignedBrlWire(row.varianceValue);
+            const link = (row: (typeof rows)[number]) => (
+              <ButtonLink
+                variant="text"
+                id={`close-${row.dailyCloseId}`}
+                data-row-link=""
+                className={wide ? undefined : listLink}
+                aria-label={`${row.accountName} · ${action}`}
+                href={closeHref(row.dailyCloseId, row.status) as never}
+              >
+                {wide ? action : `${row.accountName} · ${action}`}
+              </ButtonLink>
+            );
+            return (
+              <section key={status} className="flex flex-col gap-stack-sm">
+                <h2 className="type-section-title">
+                  {title} · {rows.length}
+                </h2>
+                {rows.length === 0 ? (
+                  <p>
+                    {status === 'Submitted'
+                      ? 'Nenhum fechamento aguardando aprovação neste dia.'
+                      : 'Nenhum fechamento rejeitado neste dia.'}
+                  </p>
+                ) : wide ? (
+                  <TableScroll label={`${title}, role horizontalmente`}>
+                    <Table caption={title}>
+                      <TableHead>
+                        <tr>
+                          <Th>Conta</Th>
+                          <Th>Contado por</Th>
+                          <Th>Enviado por</Th>
+                          <Th>Enviado em</Th>
+                          {status === 'Rejected' ? <Th>Situação</Th> : null}
+                          <Th align="end">Diferença</Th>
+                          <Th action>Abrir</Th>
+                        </tr>
+                      </TableHead>
+                      <TableBody>
+                        {rows.map((row) => (
+                          <Tr key={row.dailyCloseId} href={closeHref(row.dailyCloseId, row.status)}>
+                            <Td>{row.accountName}</Td>
+                            <Td>{row.recordedByUserName ?? 'indisponível'}</Td>
+                            <Td>{row.submittedByUserName ?? 'ainda não'}</Td>
+                            <Td>
+                              {row.submittedAt ? <AuditInstant value={row.submittedAt} /> : '—'}
+                            </Td>
+                            {status === 'Rejected' ? (
+                              <Td>
+                                <StatusBadge domain="daily-close-status" value={row.status} />
+                              </Td>
+                            ) : null}
+                            <Td align="end">{difference(row)}</Td>
+                            <Td action>{link(row)}</Td>
+                          </Tr>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableScroll>
+                ) : (
+                  <GroupedList label={title}>
+                    {rows.map((row) => (
+                      <GroupedListItem
+                        key={row.dailyCloseId}
+                        primary={link(row)}
+                        secondary={
+                          <>
+                            Contado por {row.recordedByUserName ?? 'indisponível'} · Enviado por{' '}
+                            {row.submittedByUserName ?? 'ainda não'}
+                            <br />
+                            {row.submittedAt ? (
+                              <>
+                                Enviado em <AuditInstant value={row.submittedAt} /> ·{' '}
+                              </>
+                            ) : null}
+                            {difference(row)}
+                          </>
+                        }
+                        trailing={
+                          status === 'Rejected' ? (
+                            <StatusBadge domain="daily-close-status" value={row.status} />
+                          ) : undefined
+                        }
+                      />
+                    ))}
+                  </GroupedList>
+                )}
+              </section>
+            );
+          })}
+          <section className="flex flex-col gap-stack-sm">
             <h2 className="type-section-title">Não enviados · {data.notSubmitted.length}</h2>
-            {data.notSubmitted.map((row) => (
-              <p key={`${row.accountId}:${row.operatorId}`}>
-                <ButtonLink
-                  href={
-                    (row.dailyCloseId
+            {data.notSubmitted.length === 0 ? (
+              <p>Nenhum turno sem envio neste dia.</p>
+            ) : (
+              <QueueRows
+                label="Não enviados"
+                wide={wide}
+                rows={data.notSubmitted.map((row) => {
+                  const action = row.dailyCloseId ? 'Abrir fechamento' : 'Abrir o dia';
+                  const name = `${row.accountName} · ${row.operatorName} · ${row.status ? dailyCloseStatusLabels[row.status] : 'sem fechamento aberto'}`;
+                  return {
+                    key: `${row.accountId}:${row.operatorId}`,
+                    cells: [
+                      row.accountName,
+                      row.operatorName,
+                      row.status ? (
+                        <StatusBadge domain="daily-close-status" value={row.status} />
+                      ) : (
+                        <FeedbackBadge kind="neutral">Sem fechamento aberto</FeedbackBadge>
+                      ),
+                    ],
+                    href: row.dailyCloseId
                       ? closeHref(row.dailyCloseId, row.status ?? 'Draft')
-                      : `${base}/fechamentos/abrir?conta=${row.accountId}`) as never
-                  }
-                >
-                  {row.accountName} · {row.operatorName} ·{' '}
-                  {row.status ? dailyCloseStatusLabels[row.status] : 'sem fechamento aberto'}
-                </ButtonLink>
-              </p>
-            ))}
+                      : `${base}/fechamentos/abrir?conta=${row.accountId}`,
+                    action,
+                    name,
+                  };
+                })}
+                columns={['Conta', 'Operador', 'Situação']}
+              />
+            )}
           </section>
-          <section>
+          <section className="flex flex-col gap-stack-sm">
             <h2 className="type-section-title">Exceções de diferença de caixa</h2>
             <p>
-              Total do dia: {formatSignedBrlWire(data.totalVariance)} · Média:{' '}
-              {`${data.meanVariance < 0 ? '−' : data.meanVariance > 0 ? '+' : ''}R$\u00a0${formatDecimal(Math.abs(data.meanVariance))}`}
+              Total do dia: {signedMoneyOf(data, 'totalVariance')} · Média:{' '}
+              {signedMoneyOf(data, 'meanVariance')}
             </p>
-            {[...data.closes]
-              .filter((x) => x.varianceValue != null && x.varianceValue !== 0)
-              .sort(
-                (a, b) =>
-                  Number(a.status === 'Approved') - Number(b.status === 'Approved') ||
-                  Math.abs(b.varianceValue!) - Math.abs(a.varianceValue!),
-              )
-              .map((row) => (
-                <p key={row.dailyCloseId}>
-                  <ButtonLink href={closeHref(row.dailyCloseId, row.status) as never}>
-                    {row.accountName} · {formatSignedBrlWire(row.varianceValue!)}
-                  </ButtonLink>
-                </p>
-              ))}
+            <p className="type-helper text-text-secondary">
+              Não aprovados primeiro, maior diferença absoluta primeiro.
+            </p>
+            {data.closes.some((x) => x.varianceValue != null && x.varianceValue !== 0) ? (
+              <QueueRows
+                label="Exceções de diferença de caixa"
+                wide={wide}
+                columns={['Conta', 'Situação', 'Diferença']}
+                end={[2]}
+                rows={[...data.closes]
+                  .filter((x) => x.varianceValue != null && x.varianceValue !== 0)
+                  .sort(
+                    (a, b) =>
+                      Number(a.status === 'Approved') - Number(b.status === 'Approved') ||
+                      Math.abs(b.varianceValue!) - Math.abs(a.varianceValue!),
+                  )
+                  .map((row) => {
+                    const caption = `${row.varianceValue! < 0 ? 'Falta' : 'Sobra'} de ${formatBrlWire(Math.abs(row.varianceValue!))}`;
+                    return {
+                      key: row.dailyCloseId,
+                      cells: [
+                        row.accountName,
+                        <StatusBadge key="status" domain="daily-close-status" value={row.status} />,
+                        <span key="difference" className="flex flex-col">
+                          {formatSignedBrlWire(row.varianceValue!)}
+                          <span className="type-helper text-text-secondary">{caption}</span>
+                        </span>,
+                      ],
+                      href: closeHref(row.dailyCloseId, row.status),
+                      action: row.status === 'Submitted' ? 'Conferir' : 'Ver',
+                      name: `${row.accountName} · ${formatSignedBrlWire(row.varianceValue!)}`,
+                      detail: `${dailyCloseStatusLabels[row.status]} · ${caption}`,
+                    };
+                  })}
+              />
+            ) : (
+              <p>Nenhuma diferença neste dia.</p>
+            )}
           </section>
-          <section>
-            <h2 className="type-section-title">Bloqueios do fechamento mensal</h2>
+          <section className="flex flex-col gap-stack-sm">
+            <h2 className="type-section-title">
+              Bloqueios do fechamento mensal —{' '}
+              {monthLabel(Number(date.slice(0, 4)), Number(date.slice(5, 7)))}
+            </h2>
             {reconciliation.isError ? (
               <Notice
                 kind="warning"
                 title="Não foi possível verificar os bloqueios do mês."
                 messages={reconciliation.error.errorMessages}
                 actions={
-                  <Button onClick={() => void reconciliation.refetch()}>Verificar bloqueios</Button>
+                  <Button variant="secondary" onClick={() => void reconciliation.refetch()}>
+                    Verificar bloqueios
+                  </Button>
                 }
               />
             ) : reconciliation.data ? (
@@ -309,43 +465,58 @@ function QueueContent({
                     ? 'Pronto para bloquear'
                     : `${reconciliation.data.data.blockers.length} bloqueios`}
                 </p>
-                {reconciliation.data.data.blockers.map((blocker, index) => (
-                  <p key={index}>
-                    {blocker.accountName ?? 'Filial'} · Dia {blocker.day} · {blocker.type}
-                    {blocker.dailyCloseId ? (
-                      <ButtonLink
-                        href={
-                          closeHref(blocker.dailyCloseId, blocker.closeStatus ?? 'Draft') as never
-                        }
-                      >
-                        Resolver fechamento
-                      </ButtonLink>
-                    ) : blocker.accountId ? (
-                      <ButtonLink
-                        href={
-                          `${base}/transacoes?conta=${blocker.accountId}&status=Draft&mine=false&data=${date.slice(0, 8)}${String(blocker.day).padStart(2, '0')}` as never
-                        }
-                      >
-                        Ver movimentações pendentes
-                      </ButtonLink>
-                    ) : null}
-                  </p>
-                ))}
+                {reconciliation.data.data.blockers.length ? (
+                  <QueueRows
+                    label="Bloqueios do fechamento mensal"
+                    wide={wide}
+                    columns={['Conta', 'Dia', 'Bloqueio']}
+                    rows={reconciliation.data.data.blockers.map((blocker, index) => {
+                      const account = blocker.accountName ?? 'Filial';
+                      const reason = monthlyReconciliationBlockerTypeLabels[blocker.type];
+                      const day = `${date.slice(0, 8)}${String(blocker.day).padStart(2, '0')}`;
+                      return {
+                        key: String(index),
+                        cells: [account, formatDate(parseCalendarDate(day)!), reason],
+                        ...(blocker.dailyCloseId
+                          ? {
+                              href: closeHref(blocker.dailyCloseId, blocker.closeStatus ?? 'Draft'),
+                              action: 'Resolver fechamento',
+                            }
+                          : blocker.accountId
+                            ? {
+                                href: `${base}/transacoes?conta=${blocker.accountId}&status=Draft&mine=false&data=${day}`,
+                                action: 'Ver movimentações pendentes',
+                              }
+                            : {}),
+                        name: `${account} · ${formatDate(parseCalendarDate(day)!)}`,
+                        detail: reason,
+                      };
+                    })}
+                  />
+                ) : null}
               </>
             ) : (
               <p>Verificando bloqueios…</p>
             )}
           </section>
-          <section>
+          <section className="flex flex-col gap-stack-sm">
             <h2 className="type-section-title">
               Transações em rascunho · {data.unlockedDraftTransactionCount}
             </h2>
-            <ButtonLink href={`${base}/transacoes?status=Draft&data=${date}&mine=false` as never}>
+            <ButtonLink
+              variant="secondary"
+              className="self-start"
+              href={`${base}/transacoes?status=Draft&data=${date}&mine=false` as never}
+            >
               Ver rascunhos
             </ButtonLink>
           </section>
-          <section>
-            <h2 className="type-section-title">
+          <section className="flex flex-col gap-stack-sm">
+            <h2
+              ref={linksHeading}
+              tabIndex={-1}
+              className="type-section-title outline-none focus-visible:outline-2"
+            >
               Solicitações de vínculo · {data.pendingOperatorLinkRequestCount}
             </h2>
             {links.isError ? (
@@ -353,59 +524,97 @@ function QueueContent({
                 kind="warning"
                 title="Não foi possível ler as solicitações."
                 messages={links.error.errorMessages}
-                actions={<Button onClick={() => void links.refetch()}>Tentar novamente</Button>}
+                actions={
+                  <Button variant="secondary" onClick={() => void links.refetch()}>
+                    Tentar novamente
+                  </Button>
+                }
               />
             ) : (
-              <p>
-                A resolução individual das solicitações será disponibilizada na etapa de cadastro.
-              </p>
+              <>
+                <p>
+                  A resolução individual das solicitações será disponibilizada na etapa de cadastro.
+                </p>
+                {links.data?.data.items.length ? (
+                  <QueueRows
+                    label="Solicitações de vínculo"
+                    wide={wide}
+                    columns={['Pessoa', 'Solicitado em']}
+                    rows={links.data.data.items.map((row) => ({
+                      key: row.id,
+                      cells: [row.userName, <AuditInstant key="at" value={row.createdAt} />],
+                      name: row.userName,
+                      detail: (
+                        <>
+                          Solicitado em <AuditInstant value={row.createdAt} />
+                        </>
+                      ),
+                    }))}
+                  />
+                ) : null}
+                {links.data?.data.items.length === 0 ? <p>Nenhuma solicitação pendente.</p> : null}
+                {links.data ? (
+                  <Pagination
+                    listName="solicitações de vínculo"
+                    updating={links.isFetching}
+                    onPageChange={setLinkPage}
+                    onNavigated={() => linksHeading.current?.focus()}
+                    envelope={pageEnvelope(links.data.data)}
+                  />
+                ) : null}
+              </>
             )}
           </section>
-          {links.data && !links.isError && (
-            <section>
-              {links.data.data.items.map((row) => (
-                <p key={row.id}>
-                  {row.userName} · Solicitado em <AuditInstant value={row.createdAt} />
-                </p>
-              ))}
-              <Button disabled={linkPage <= 1} onClick={() => setLinkPage(linkPage - 1)}>
-                Solicitações anteriores
-              </Button>
-              <Button
-                disabled={linkPage * 20 >= links.data.data.totalCount}
-                onClick={() => setLinkPage(linkPage + 1)}
-              >
-                Próximas solicitações
-              </Button>
-            </section>
-          )}
-          <section>
-            <h2 className="type-section-title">Limite de faltas atingido</h2>
-            {data.personalDifferences.people
-              .filter((x) => x.currentThresholdAlert)
-              .map((person, index) => (
-                <p key={person.operatorId ?? index}>
-                  {person.operatorName ?? 'Pessoa não identificada'} · Faltas{' '}
-                  {formatSignedBrlWire(person.shortage)} · Sobras{' '}
-                  {formatSignedBrlWire(person.overage)} · {person.sourceCount} ocorrências
-                  {person.operatorId && (
-                    <Button
-                      variant="text"
-                      onClick={() => filterPerson(person.operatorId!)}
-                      aria-label={`Ver diferenças de ${person.operatorName ?? 'pessoa selecionada'}`}
-                    >
-                      Ver diferenças da pessoa
-                    </Button>
-                  )}
-                </p>
-              ))}
+          <section className="flex flex-col gap-stack-sm">
+            <h2
+              ref={shortageHeading}
+              tabIndex={-1}
+              className="type-section-title outline-none focus-visible:outline-2"
+            >
+              Limite de faltas atingido · {alerts.length}
+            </h2>
+            {alerts.length ? (
+              <QueueRows
+                label="Limite de faltas atingido"
+                wide={wide}
+                columns={['Pessoa', 'Faltas', 'Sobras', 'Origens']}
+                end={[1, 2]}
+                rows={alerts.map((person, index) => {
+                  const name = person.operatorName ?? 'Pessoa não identificada';
+                  return {
+                    key: person.operatorId ?? String(index),
+                    cells: [
+                      name,
+                      signedMoneyOf(person, 'shortage'),
+                      signedMoneyOf(person, 'overage'),
+                      `${person.sourceCount} ocorrências`,
+                    ],
+                    name,
+                    detail: `Faltas ${signedMoneyOf(person, 'shortage')} · Sobras ${signedMoneyOf(person, 'overage')} · ${person.sourceCount} ocorrências`,
+                    control: person.operatorId ? (
+                      <Button
+                        variant="text"
+                        onClick={() => filterPerson(person.operatorId!)}
+                        aria-label={`Ver diferenças de ${person.operatorName ?? 'pessoa selecionada'}`}
+                      >
+                        Ver diferenças da pessoa
+                      </Button>
+                    ) : undefined,
+                  };
+                })}
+              />
+            ) : (
+              <p>Ninguém atingiu o limite neste mês.</p>
+            )}
             {differences.isError && (
               <Notice
                 kind="warning"
                 title="Não foi possível ler todas as diferenças pessoais."
                 messages={differences.error.errorMessages}
                 actions={
-                  <Button onClick={() => void differences.refetch()}>Atualizar diferenças</Button>
+                  <Button variant="secondary" onClick={() => void differences.refetch()}>
+                    Atualizar diferenças
+                  </Button>
                 }
               />
             )}
@@ -419,45 +628,64 @@ function QueueContent({
             )}
             {differences.data && (
               <>
-                <p>
-                  Página {differences.data.data.page} · {differences.data.data.totalCount} origens
-                </p>
-                {differences.data.data.entries.map((row) => (
-                  <p key={`${row.sourceKind}:${row.sourceId}`}>
-                    <ButtonLink href={`${base}/fechamentos/${row.sessionId}` as never}>
-                      {row.sourceDate.slice(0, 10)} · {formatSignedBrlWire(row.sourceSignedAmount)}
-                    </ButtonLink>
-                  </p>
-                ))}
-                <Button
-                  disabled={differencePage <= 1}
-                  onClick={() => setDifferencePage(differencePage - 1)}
-                >
-                  Diferenças anteriores
-                </Button>
-                <Button
-                  disabled={
-                    differencePage * differences.data.data.pageSize >=
-                    differences.data.data.totalCount
-                  }
-                  onClick={() => setDifferencePage(differencePage + 1)}
-                >
-                  Próximas diferenças
-                </Button>
+                <p>{differences.data.data.totalCount} origens</p>
+                {differences.data.data.entries.length ? (
+                  <QueueRows
+                    label="Origens das diferenças pessoais"
+                    wide={wide}
+                    columns={['Data', 'Diferença']}
+                    end={[1]}
+                    rows={differences.data.data.entries.map((row) => {
+                      const day = formatDate(parseCalendarDate(row.sourceDate.slice(0, 10))!);
+                      const amount = formatSignedBrlWire(row.sourceSignedAmount);
+                      return {
+                        key: `${row.sourceKind}:${row.sourceId}`,
+                        cells: [day, amount],
+                        href: `${base}/fechamentos/${row.sessionId}`,
+                        action: 'Abrir fechamento',
+                        name: `${day} · ${amount}`,
+                      };
+                    })}
+                  />
+                ) : null}
+                <Pagination
+                  listName="diferenças pessoais"
+                  updating={differences.isFetching}
+                  onPageChange={setDifferencePage}
+                  onNavigated={() => shortageHeading.current?.focus()}
+                  envelope={pageEnvelope(differences.data.data)}
+                />
               </>
             )}
             <p>Diferenças não geram desconto automático.</p>
           </section>
-          <section>
-            <h2 className="type-section-title">Custódia dos caixas</h2>
-            {data.custody.openSessions.map((row) => (
-              <p key={row.sessionId}>
-                <ButtonLink href={`${base}/fechamentos/${row.sessionId}` as never}>
-                  {row.accountName} · {row.custodianOperatorName ?? 'Responsável indisponível'}
-                  {row.startedBeforeToday ? ' · Turno de dia anterior' : ''}
-                </ButtonLink>
-              </p>
-            ))}
+          <section className="flex flex-col gap-stack-sm">
+            <h2 className="type-section-title">
+              Custódia dos caixas · {data.custody.openSessions.length}
+            </h2>
+            {data.custody.openSessions.length ? (
+              <QueueRows
+                label="Custódia dos caixas"
+                wide={wide}
+                columns={['Conta', 'Responsável', 'Início']}
+                rows={data.custody.openSessions.map((row) => {
+                  const custodian = row.custodianOperatorName ?? 'Responsável indisponível';
+                  return {
+                    key: row.sessionId,
+                    cells: [
+                      row.accountName,
+                      custodian,
+                      row.startedBeforeToday ? 'Turno de dia anterior' : 'Hoje',
+                    ],
+                    href: `${base}/fechamentos/${row.sessionId}`,
+                    action: 'Abrir fechamento',
+                    name: `${row.accountName} · ${custodian}${row.startedBeforeToday ? ' · Turno de dia anterior' : ''}`,
+                  };
+                })}
+              />
+            ) : (
+              <p>Nenhum caixa com turno aberto.</p>
+            )}
             <p>
               {data.custody.pendingHandovers.length} passagens pendentes ·{' '}
               {data.custody.unresolvedMappingIssueCount} históricos a esclarecer
@@ -484,6 +712,106 @@ function QueueContent({
   );
 }
 
+/** The page numbers of an envelope that returns only its page, size and total. */
+const pageEnvelope = (data: { page: number; pageSize: number; totalCount: number }) => {
+  const totalPages = Math.ceil(data.totalCount / data.pageSize);
+  return {
+    page: data.page,
+    pageSize: data.pageSize,
+    totalCount: data.totalCount,
+    totalPages,
+    hasNext: data.page < totalPages,
+    hasPrevious: data.page > 1,
+  };
+};
+
+/** A grouped row's link is its first line: flush with the lines below and wrapping as text. */
+const listLink = 'justify-start px-0 text-start';
+
+interface QueueRow {
+  readonly key: string;
+  /** One per column, for wide layouts. */
+  readonly cells: readonly ReactNode[];
+  /** The row's identity: its link's name, and its first line in the grouped list. */
+  readonly name: string;
+  readonly detail?: ReactNode;
+  readonly href?: string;
+  readonly action?: string;
+  /** In place of a link, for a row that acts on this screen. */
+  readonly control?: ReactNode;
+}
+
+/** A queue group: a table at `breakpoint.wide`, a grouped list below it. */
+function QueueRows({
+  label,
+  wide,
+  columns,
+  rows,
+  end = [],
+}: {
+  readonly label: string;
+  readonly wide: boolean;
+  readonly columns: readonly string[];
+  readonly rows: readonly QueueRow[];
+  /** Indexes of the figure columns. */
+  readonly end?: readonly number[];
+}) {
+  const link = (row: QueueRow) =>
+    row.href ? (
+      <ButtonLink
+        variant="text"
+        data-row-link=""
+        className={wide ? undefined : listLink}
+        aria-label={`${row.name} · ${row.action}`}
+        href={row.href as never}
+      >
+        {wide ? row.action : `${row.name} · ${row.action}`}
+      </ButtonLink>
+    ) : null;
+  if (!wide)
+    return (
+      <GroupedList label={label}>
+        {rows.map((row) => (
+          <GroupedListItem
+            key={row.key}
+            primary={link(row) ?? row.name}
+            secondary={row.detail}
+            trailing={row.control}
+          />
+        ))}
+      </GroupedList>
+    );
+  const actions = rows.some((row) => row.href || row.control);
+  return (
+    <TableScroll label={`${label}, role horizontalmente`}>
+      <Table caption={label}>
+        <TableHead>
+          <tr>
+            {columns.map((column, index) => (
+              <Th key={column} align={end.includes(index) ? 'end' : 'start'}>
+                {column}
+              </Th>
+            ))}
+            {actions ? <Th action>Abrir</Th> : null}
+          </tr>
+        </TableHead>
+        <TableBody>
+          {rows.map((row) => (
+            <Tr key={row.key} href={row.href}>
+              {row.cells.map((cell, index) => (
+                <Td key={columns[index]} align={end.includes(index) ? 'end' : 'start'}>
+                  {cell}
+                </Td>
+              ))}
+              {actions ? <Td action>{link(row) ?? row.control}</Td> : null}
+            </Tr>
+          ))}
+        </TableBody>
+      </Table>
+    </TableScroll>
+  );
+}
+
 function ResponsibilityDisclosure({
   id,
   label,
@@ -500,7 +828,9 @@ function ResponsibilityDisclosure({
   const [open, setOpen] = useState(false);
   return (
     <section>
-      <Button onClick={() => setOpen(!open)}>{label} · Conferir responsabilidade</Button>
+      <Button variant="secondary" onClick={() => setOpen(!open)}>
+        {label} · Conferir responsabilidade
+      </Button>
       {open && (
         <OpeningResponsibility
           id={id}

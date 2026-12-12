@@ -116,7 +116,11 @@ function ResponsibilityContent({
           kind="danger"
           title="Não foi possível verificar a comparação e seu histórico."
           messages={'errorMessages' in read.error ? (read.error.errorMessages as string[]) : []}
-          actions={<Button onClick={() => void read.refetch()}>Recarregar comparação</Button>}
+          actions={
+            <Button variant="secondary" onClick={() => void read.refetch()}>
+              Recarregar comparação
+            </Button>
+          }
         />
       )}
       {!value ? (
@@ -171,6 +175,7 @@ function ResponsibilityContent({
           {currentCommand.feedback}
           {(currentCommand.uncertain || currentCommand.failure?.kind === 'conflict') && (
             <Button
+              variant="secondary"
               disabled={refreshing || writesPaused || read.isFetching}
               onClick={() =>
                 void currentCommand.reconcile(async () => {
@@ -183,6 +188,7 @@ function ResponsibilityContent({
             </Button>
           )}
           <Button
+            variant="primary"
             disabled={
               writesPaused ||
               refreshing ||

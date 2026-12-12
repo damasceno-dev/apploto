@@ -16,7 +16,8 @@
     "generate:tokens": "node tooling/tokens.mjs",
     "test:styleguide": "playwright test -c playwright.styleguide.config.ts",
     "e2e:stack": "node tooling/e2e-stack.mjs",
-    "test:operational-proof": "node tooling/operational-proof.mjs"
+    "test:operational-proof": "node tooling/operational-proof.mjs",
+    "test:reports-proof": "node tooling/reports-proof.mjs"
   },
   "dependencies": {
     "@loto/api": "workspace:*",

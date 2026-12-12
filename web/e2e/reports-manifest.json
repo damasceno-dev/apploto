@@ -1,0 +1,293 @@
+{
+  "B01": {
+    "[B01] report entries, deep links and role boundaries before any read": [
+      "assert: every report entry and deep link renders for an unlinked Manager",
+      "assert: Admin reads the Dashboard",
+      "assert: Member is refused before any report read",
+      "assert: another branch employee is not readable here",
+      "assert: a role change with an open report stops management reads",
+      "api: the API refuses a Member report read and nothing was written"
+    ]
+  },
+  "B02": {
+    "[B02] daily ledger pages keep full totals and return to the same row": [
+      "assert: two pages with the same full-period totals",
+      "assert: transaction audit returns to the same row, page and filter",
+      "api: report totals equal the persisted active rows"
+    ],
+    "[B02] the compact header return restores the filtered ledger, its rows and focus": [
+      "assert: a ledger row opens its transaction through the client navigation",
+      "assert: the visible compact return reopens the same account, dates, rows and focus",
+      "api: the ledger still reads the same three rows"
+    ],
+    "[B02] a deactivated cashbox keeps its history readable and says it is inactive": [
+      "assert: the inactive source opens by address with its totals, badge and rows",
+      "assert: the filter keeps the source and names it outside the current options",
+      "assert: a historical row opens and returns to the same inactive source",
+      "api: the account left the active list and its ledger still reads both rows"
+    ],
+    "[B02] report filters name each applied value and clear to the defaults": [
+      "assert: every report names its applied values and offers a way back to the defaults",
+      "assert: clearing the ledger keeps its required account",
+      "api: the cleared ledger is the default one-day read"
+    ]
+  },
+  "B03": {
+    "[B03] fiado balance and aging follow real sales and explicit repayments": [
+      "assert: cash and PIX repayments through the real statement flow",
+      "assert: balance after FIFO partial payment",
+      "assert: aging keeps the remaining partially paid sale",
+      "api: legs and no principal revenue"
+    ]
+  },
+  "B04": {
+    "[B04] open cheques by both cutoffs with deposit evidence": [
+      "assert: posted cutoff still shows the cheque open",
+      "assert: occurred cutoff shows it deposited",
+      "api: one deposit event and no duplicate debt or credit"
+    ],
+    "[B04] plan cheques follow deposit, return, re-presentation and conversion from the report": [
+      "assert: one plan group lists both open installments",
+      "assert: a deposited installment leaves the plan total",
+      "assert: the returned and the re-presented cheque are open in the plan again",
+      "assert: a converted cheque leaves the report for the fiado balance",
+      "api: two deposits, one converted debt and the second installment still open"
+    ]
+  },
+  "B05": {
+    "[B05] official cash variance attempts and resolver return": [
+      "assert: submitted, approved and rejected official attempts with a decimal mean",
+      "assert: the mean keeps every digit of the server decimal",
+      "assert: submitted row resolves through Conferir and returns to the report",
+      "api: statuses persisted and one official attempt per close"
+    ],
+    "[B05] whole-filter totals, means and minimums keep each field its own server digits": [
+      "assert: the cash-variance total, mean, maximum and minimum are each their own server decimal",
+      "assert: the Dashboard month total, mean, maximum and minimum are each their own server decimal",
+      "api: 170 official attempts whose mean and minimum parse to the same double"
+    ],
+    "[B05] a failed variance read is unknown, never zero or current": [
+      "assert: the first failed read shows no figure, only the failure and a retry",
+      "assert: the retry shows the official difference",
+      "assert: a failed refresh keeps the figure marked out of date until a retry succeeds",
+      "api: the report total is the one shown"
+    ]
+  },
+  "B06": {
+    "[B06] month blockers resolve and return, then an explicit lock refuses later writes": [
+      "assert: blocker resolver opens the exact close and returns to the same month",
+      "assert: explicit lock confirmation",
+      "api: lock date persisted and a later write into the locked month is refused"
+    ],
+    "[B06] month lock confirmation requires fresh successful reads and closes when they fail or change": [
+      "assert: a failed readiness or settings refresh before confirmation opens nothing",
+      "assert: a failed read during confirmation closes it without sending",
+      "assert: a settings change during confirmation invalidates the reviewed version",
+      "assert: with fresh reads the explicit lock succeeds once",
+      "api: lock date advanced only by the explicit confirmation"
+    ],
+    "[B06] a past missing-close blocker opens its own day and returns to the same blocker": [
+      "assert: the resolver is the blocked day ledger, never today session start",
+      "assert: the explicit return reopens the same month with focus on the same blocker",
+      "api: the real report for that month is unchanged and the month stays unlocked"
+    ]
+  },
+  "B07": {
+    "[B07] current month refusal, late blocker and unknown lock response": [
+      "assert: current month cannot be locked and the API refuses it",
+      "assert: a blocker created after readiness refuses the lock without auto-retry",
+      "assert: unknown lock response is reconciled from the setting, never resent",
+      "api: exactly one lock applied"
+    ]
+  },
+  "B08": {
+    "[B08] Dashboard sections, refresh failure and period reports": [
+      "assert: the queue remains the management home",
+      "assert: every Dashboard section renders with a source link",
+      "assert: a failed refresh keeps the previous Dashboard marked stale",
+      "assert: upcoming window lists the cheque with its due date and freshness",
+      "assert: monthly financial report shows the official variance and terminal days",
+      "api: report reads match persisted sources"
+    ],
+    "[B08] operator activity opens the authorized operator summary and returns with focus": [
+      "assert: the Dashboard links to the operator summary and to no placeholder",
+      "assert: the explicit return restores the Dashboard focus on the same operator",
+      "api: the operator summary counts the real registrations"
+    ],
+    "[B08] period reports state where type classification lives instead of linking to it": [
+      "assert: the monthly financial report explains classification without an unavailable action",
+      "assert: upcoming settlements offer no unavailable configuration action",
+      "api: the reports read for this branch and month"
+    ]
+  },
+  "B09": {
+    "[B09] financial result classes, pending signals and late recognition": [
+      "assert: pending classification and unknown fee are flagged, never summed",
+      "assert: posted rows keep their frozen class after the type is reclassified",
+      "assert: paging keeps the same full-period result",
+      "api: classes, conflicts, unknown fee and known result",
+      "assert: a fee recognized after the source month is locked lands in the open posting month"
+    ],
+    "[B09] bank position states what the API reports, not pending receipts": [
+      "assert: an empty branch shows an unproven position without claiming pending receipts",
+      "api: the API reports the position incomplete for an empty branch"
+    ]
+  },
+  "B10": {
+    "[B10] personal differences follow attribution, threshold and late adjustment only": [
+      "assert: unattributed opening and unconfigured threshold",
+      "assert: configured threshold flags the gross shortage",
+      "assert: current attribution moves the opening to the incoming person",
+      "assert: late adjustment from the report is posted in the open month",
+      "api: locked month history unchanged, adjustment in the open month, no finance or payroll effect"
+    ]
+  },
+  "B11": {
+    "[B11] statement binding, import, duplicate, encodings and refusals": [
+      "assert: explicit binding through the page",
+      "assert: select, import and read the lines",
+      "assert: the same file again shows the existing import",
+      "assert: UTF-8 statement is accepted",
+      "assert: malformed file is refused by the server",
+      "assert: oversize file is refused before sending",
+      "api: lines persisted, nothing matched and no movement created"
+    ]
+  },
+  "B12": {
+    "[B12] candidate alternatives, explicit review and full match": [
+      "assert: both receipts are offered as alternatives for the identified line",
+      "assert: no-FITID line cannot be confirmed",
+      "assert: explicit review then confirm marks the receipt confirmed",
+      "api: one receipt confirmed, no second credit, no payment, result unchanged"
+    ],
+    "[B12] a deep link pairing another bank import is not actionable": [
+      "assert: bank B with bank A import shows a mismatch and sends no proposal or confirmation",
+      "assert: the same import under its own bank is reviewable",
+      "api: no match, receipt pending, import belongs to bank A"
+    ]
+  },
+  "B13": {
+    "[B13] one stale selection refuses all and requires an explicit reproposal": [
+      "assert: a concurrent confirmation makes one selection stale and all are refused",
+      "assert: after the refusal no confirmation can be sent before an explicit reproposal",
+      "assert: explicit reproposal shows the current state and confirms nothing by itself",
+      "api: only the concurrent confirmation exists"
+    ],
+    "[B13] a fee revision on one of two selections refuses all until an explicit reproposal": [
+      "assert: revising one receipt fee makes the two-line confirmation fail atomically",
+      "assert: the refused selection stays readable and nothing more is dispatched before reproposal",
+      "assert: an explicit reproposal allows a fresh selection and confirmation",
+      "api: both receipts confirmed once by the explicit second confirmation"
+    ],
+    "[B13] a failed required read keeps the open confirmation from being sent": [
+      "assert: a failed statement refresh disables the open confirmation and sends nothing",
+      "assert: after a successful read the same confirmation is sent once",
+      "api: the receipt was confirmed exactly once by the explicit confirmation"
+    ]
+  },
+  "B14": {
+    "[B14] provider batches, fee evidence, recolhimento and observed movement": [
+      "assert: partial batch with unknown fee keeps the receipt amount open",
+      "assert: known fee and its retained net observation; zero fee explicit",
+      "assert: receipt to OFX verification and back to its source",
+      "api: receipts, legs and fee report"
+    ]
+  },
+  "B15": {
+    "[B15] employee configuration, commission proposal, registration and explicit reconcile": [
+      "assert: commission unavailable without a rule",
+      "assert: category, rule and explicit source configured through the page",
+      "assert: explicit registration of the proposal",
+      "assert: a later source diverges and is reconciled only explicitly",
+      "api: one revision chain, exact amounts and no payment or movement"
+    ],
+    "[B15] a locked pay original is corrected in the open month and revised again": [
+      "assert: the locked original offers an open-period correction and its receipt stays visible",
+      "assert: the open-month correction row is revised again from its own statement",
+      "api: one chain 50 → 60 → 70, source month kept, posted in the open month"
+    ],
+    "[B15] a publication divergence links to its session and clears only after official resubmission": [
+      "assert: the blocked proposal names the transaction and links its session resolver",
+      "assert: after the official resubmission the statement publishes the corrected proposal",
+      "assert: the published proposal is registered only explicitly",
+      "api: complete published commission, one recorded item and no divergence"
+    ]
+  },
+  "B16": {
+    "[B16] special draw catalog, first allocation from the statement and cross-period history": [
+      "assert: two draws registered through the catalog",
+      "assert: the official fee is listed on its statement and its first allocation is made there",
+      "assert: the current month explains its negative unallocated value with the original publication",
+      "assert: a second allocation from the same official fee through the page",
+      "assert: an allocation beyond the official fee is refused",
+      "assert: cancelling keeps history and frees the fee",
+      "api: append-only chain on the published basis, cross-period totals and no financial effect"
+    ],
+    "[B16] a fee republished later is allocated from its earlier statement against the current revision": [
+      "assert: the earlier statement shows the published fee and allocates its current revision",
+      "api: the allocation references the current revision and counts against it"
+    ]
+  },
+  "B17": {
+    "[B17] hour bank anchor, payment and adjustment, locked source and print preview": [
+      "assert: explicit anchor becomes carry-over, separate from attendance",
+      "assert: Pagamento and Ajuste with reasons change the balance",
+      "assert: a payment must be negative before sending",
+      "assert: locked-month source posts in the open month; a locked posting date is refused",
+      "assert: server print HTML in a readable preview",
+      "api: append-only entries and printable statement"
+    ],
+    "[B17] hour bank receipt survives failed reads, stale revision refused, history and return context": [
+      "assert: the hour-bank link keeps the cutoff and its return restores cutoff, page and focus",
+      "assert: opened without a statement origin at 375 px, the header names the employee and status",
+      "assert: a confirmed adjustment stays visible while both reads fail",
+      "assert: a revision from a stale version is refused and history shows the real revision",
+      "api: one adjustment chain revised once, no stale write"
+    ],
+    "[B17] hour bank names the employee without the statement and blocks entries when nobody is identified": [
+      "assert: at 375 px a refused statement read keeps the name and the editor available",
+      "assert: an identity failure keeps the name and the open draft",
+      "assert: with no identity read the error is visible, every editor is blocked and retry restores them",
+      "assert: an inactive employee is named as inactive by the statement, or blocked without it",
+      "api: no entry was recorded while the identity was failing"
+    ]
+  },
+  "B18": {
+    "[B18] renewal, lost response recovery and authority fences on a report command": [
+      "assert: same-authority renewal keeps the editor and reason",
+      "assert: a lost response is recovered with the original identity, never a second record",
+      "assert: a confirmed command keeps its receipt when the reread fails",
+      "assert: role loss removes the editor before any dispatch",
+      "api: exactly the three confirmed records, no replay"
+    ],
+    "[B18] a response that arrives after a branch switch changes nothing in the new branch": [
+      "assert: the command is confirmed by the server while its answer is still on the way",
+      "assert: the late answer reaches no screen, editor or request of the other branch",
+      "assert: the first branch reads its confirmed entry again, without a second send",
+      "api: one entry in the first branch and none in the second"
+    ]
+  },
+  "B19": {
+    "[B19] keyboard drill-down and return, deep links, small screen, large text, themes and axe": [
+      "assert: keyboard-only report → transaction → Back keeps filters, then reload and deep link",
+      "assert: keyboard report → resolver → return to the same report",
+      "assert: report screens at 375px with 200% text, both themes, reduced motion and axe",
+      "assert: an invalid form error is visible and announced at 375px",
+      "api: browsing and keyboard checks wrote nothing"
+    ],
+    "[B19] reports at 200% browser zoom keep every figure, control and return": [
+      "assert: Chrome applies 200% zoom to a 1440 px window",
+      "assert: every M8 screen reflows without page scrolling and passes axe in both themes",
+      "assert: a ledger row opens by keyboard and returns to the same rows",
+      "api: zoomed browsing wrote nothing"
+    ]
+  },
+  "B20": {
+    "[B20] shell entries per role and a real operation consumed by the reports": [
+      "assert: management navigation lists every delivered report and opens it without a boundary",
+      "assert: a Member sees no report entry",
+      "assert: a cofre deposit made in the product appears in the ledger report",
+      "api: the ledger report equals the persisted legs"
+    ]
+  }
+}

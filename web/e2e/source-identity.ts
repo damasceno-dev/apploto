@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -46,4 +46,25 @@ export async function sourceIdentity() {
       .update(await readFile(path.join(root, 'shared/api/openapi/server-api.openapi.json')))
       .digest('hex'),
   };
+}
+
+/**
+ * The server assemblies the owned API runs from (`server.*.dll` and the test host), hashed by name
+ * and content. Recorded when the stack launches the API and re-read by the proof and its verifier.
+ */
+export async function serverIdentity(assemblies: string | undefined) {
+  if (!assemblies) return { serverSha256: null };
+  const directory = path.join(root, assemblies);
+  const names = (await readdir(directory).catch(() => []))
+    .filter((name) => /^(server\..+|WebE2EHost)\.dll$/.test(name))
+    .sort();
+  if (!names.includes('server.API.dll')) return { serverSha256: null };
+  const hash = createHash('sha256');
+  for (const name of names)
+    hash
+      .update(name)
+      .update('\0')
+      .update(await readFile(path.join(directory, name)))
+      .update('\0');
+  return { serverSha256: hash.digest('hex') };
 }

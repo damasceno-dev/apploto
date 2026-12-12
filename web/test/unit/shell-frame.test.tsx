@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApplicationFrame } from '@/components/shell/application-frame';
 import { installMatchMedia } from './support/format-double';
 import { ThemeProvider } from '@/theme/theme-provider';
+
+// The mode lives in the top bar's mode badge; the page header names the screen's own scope.
+const modeBadges = () =>
+  Array.from(document.querySelectorAll('span.type-overline'), (node) => node.textContent ?? '');
 import type { Role } from '@loto/api';
 // Feature behavior has its own tests. These tests isolate the shell's mode/session boundary.
 vi.mock('@/components/operations/operational-surface', () => ({
@@ -237,9 +241,7 @@ for (const rest of [
         />
       </ThemeProvider>,
     );
-    await waitFor(() =>
-      expect(screen.getAllByText(/Gerente · Meu turno/).length).toBeGreaterThan(0),
-    );
+    await waitFor(() => expect(modeBadges()).toContain('Meu turno'));
     fixtures.self = { operatorId: null, availableAccounts: [] };
     view.rerender(
       <ThemeProvider initial="light">
@@ -251,7 +253,8 @@ for (const rest of [
         />
       </ThemeProvider>,
     );
-    expect(screen.getAllByText(/Gerente · Gestão/).length).toBeGreaterThan(0);
+    expect(modeBadges()).not.toContain('Meu turno');
+    expect(modeBadges()).toContain('Gestão');
     expect(screen.queryByText('Meu turno não está disponível para você nesta filial.')).toBeNull();
     expect(screen.getByRole('link', { name: 'Dashboard' })).toBeTruthy();
     fixtures.self = { operatorId: 'linked-again', availableAccounts: [] };
@@ -265,6 +268,7 @@ for (const rest of [
         />
       </ThemeProvider>,
     );
-    expect(screen.getAllByText(/Gerente · Gestão/).length).toBeGreaterThan(0);
+    expect(modeBadges()).not.toContain('Meu turno');
+    expect(modeBadges()).toContain('Gestão');
   });
 }

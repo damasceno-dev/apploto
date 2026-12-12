@@ -1,5 +1,6 @@
 import { configureApiClient, createApiClient, isApiError, type ApiClient } from '@loto/api';
 import { bffApiPrefix, bffErrorHeader } from '@/lib/bff-protocol';
+import { parseWithDecimalTexts } from '@/lib/exact-decimals';
 import { bffFetch } from '../bff-fetch';
 
 /**
@@ -18,6 +19,8 @@ export function createBrowserApiClient(
     baseUrl: bffApiPrefix,
     getAccessToken: () => null,
     fetch: (input, init) => bffFetch(input, init, scope, branchId),
+    // Keeps each field's exact server text when a double cannot hold its digits.
+    parseJson: parseWithDecimalTexts,
   });
 }
 
@@ -78,6 +81,7 @@ export function installBrowserApiClient(client: ApiClient): void {
     baseUrl: client.baseUrl,
     getAccessToken: client.getAccessToken,
     fetch: client.fetch,
+    parseJson: client.parseJson,
   });
   installed = client;
 }

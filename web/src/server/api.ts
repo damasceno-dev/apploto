@@ -39,7 +39,9 @@ export async function serverRead<T>(
     return await read(client);
   } catch (error) {
     if (isApiError(error) && error.status === 401) {
-      gateRedirect(scope.tier === 'branch' ? gateDestinations.branchPicker : gateDestinations.login);
+      gateRedirect(
+        scope.tier === 'branch' ? gateDestinations.branchPicker : gateDestinations.login,
+      );
     }
     throw error;
   }

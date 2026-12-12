@@ -19,10 +19,10 @@ const state = {
   focus: 'conteudo',
 };
 describe('catalog destination policy', () => {
-  it('has unique keys/templates and exactly nine management reports', () => {
+  it('has unique keys/templates and exactly twelve management reports', () => {
     expect(new Set(destinations.map((entry) => entry.key)).size).toBe(destinations.length);
     expect(new Set(destinations.map((entry) => entry.path)).size).toBe(destinations.length);
-    expect(destinations.filter((entry) => entry.group === 'Relatórios')).toHaveLength(9);
+    expect(destinations.filter((entry) => entry.group === 'Relatórios')).toHaveLength(12);
     expect(
       destinations
         .filter((entry) => entry.group === 'Relatórios')

@@ -10,6 +10,7 @@ import {
   postPlatformOnboardingRequestIdReissueOwnerInvitation,
   postInvitationRegister,
   postInvitation,
+  postInvitationAccept,
   postInvitationIdReissue,
   postBranchSession,
   postOperator,
@@ -388,6 +389,24 @@ export async function productLogin(
   await expect(page).not.toHaveURL(/\/entrar$/);
   await page.goto(`${fixture.base}${route}`);
   await expect(page.getByRole('main')).toBeVisible();
+}
+/** A second branch for an existing identity, through the ordinary invitation and acceptance. */
+export async function joinBranch(
+  host: OperationalFixture,
+  guest: OperationalActor,
+  role: Role,
+): Promise<void> {
+  const issued = (
+    await postInvitation({ email: guest.credentials.email, role }, { client: host.owner.client })
+  ).data;
+  expect(issued.deliveryStatus).toBe('Sent');
+  const at = (token: string | null) =>
+    createApiClient({ baseUrl: host.state.apiUrl, getAccessToken: () => token });
+  const login = (await postUserLogin(guest.credentials, { client: at(null) })).data;
+  await postInvitationAccept(
+    { token: await capturedCapability(host.state.mailUrl, guest.credentials.email) },
+    { client: at(login.responseToken.token) },
+  );
 }
 export async function startSyntheticSession(
   fixture: OperationalFixture,

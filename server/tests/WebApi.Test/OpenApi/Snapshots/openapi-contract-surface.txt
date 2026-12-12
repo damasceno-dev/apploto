@@ -2899,12 +2899,26 @@ schema ResponseSpecialDrawTotalsJson
   allocations required ResponseSpecialDrawAllocationJson[]
   asOfDate required string
   draws required ResponseSpecialDrawTotalJson[]
+  fees required ResponseSpecialFeeSourceJson[]
   history required ResponseSpecialDrawJson[]
   sourceFeeTotal required number
   sourceMappingComplete required boolean
   unallocatedFeeTotal required number
   unmappedSourceFeeTotal required number
   unmappedSourceIds required string[]
+
+schema ResponseSpecialFeeSourceJson
+  allocatedAmount required number
+  currentAllocatedAmount required number
+  currentOfficial required boolean
+  currentRevision required integer
+  currentValue required number
+  official required boolean
+  revision required integer
+  sessionFieldEffectId required string
+  sessionId required string
+  sourceDate required string
+  value required number
 
 schema ResponseStartSessionJson
   openingDiscrepancy optional ResponseOpeningDiscrepancyJson?

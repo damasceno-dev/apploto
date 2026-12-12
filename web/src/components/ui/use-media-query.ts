@@ -26,3 +26,13 @@ export const compactQuery = '(width < 40em)';
 export function useCompact(): boolean {
   return useMediaQuery(compactQuery);
 }
+
+/**
+ * At or above `breakpoint.wide` (64em): the arrangement where queue groups are tables; below it
+ * they are grouped lists.
+ */
+export const wideQuery = '(width >= 64em)';
+
+export function useWide(): boolean {
+  return useMediaQuery(wideQuery);
+}

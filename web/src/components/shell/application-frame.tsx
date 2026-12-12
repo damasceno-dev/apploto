@@ -35,6 +35,7 @@ import { ModeBadge } from '@/components/ui/badge';
 import { MenuGroup, MenuRadioItem, MenuUnavailable } from '@/components/ui/menu';
 import { ThemeControl } from '@/theme/theme-control';
 import { AccountMenu } from './account-menu';
+import { ScreenHeaderProvider, useScreenHeaderHost } from './screen-header';
 
 export function ApplicationFrame({
   initialSelf,
@@ -133,6 +134,7 @@ export function ApplicationFrame({
   const href = (key: string) => destinationHref(key, branch.id, date);
   const storageId = `${session.snapshot.user?.userId}|${branch.id}`;
   const modeRef = useRef(mode);
+  const header = useScreenHeaderHost();
 
   const originRef = useRef(origin);
 
@@ -501,6 +503,8 @@ export function ApplicationFrame({
           'transactions',
           'create',
           'banking',
+          'statement-verification',
+          'special-draws',
           'dashboard',
           'ledger',
           'fiado',
@@ -510,6 +514,9 @@ export function ApplicationFrame({
           'variance',
           'month-close',
           'month-financial',
+          'financial-result',
+          'person-differences',
+          'employees',
           'time',
           'operators',
           'assignments',
@@ -698,77 +705,84 @@ export function ApplicationFrame({
             tabIndex={-1}
             className="mx-auto max-w-content-max px-page-inline-compact py-page-block-start medium:px-page-inline-wide"
           >
-            <PageHeader
-              key={entry.key}
-              title={entry.title}
-              origin={crumbs}
-              context={`${branch.name} · ${roleLabels[role]} · ${mode === 'management' ? 'Gestão' : 'Meu turno'}`}
-            />
-            {entry.owner === 'shift' && !linkKnown && selfFailure === null ? (
-              <LoadingRegion loading skeleton={<Skeleton className="h-size-control-height" />} />
-            ) : shiftUnavailable ? (
-              <div className="flex flex-col gap-stack-md">
-                <Notice kind="info" title="Meu turno não está disponível para você nesta filial.">
-                  <p>
-                    {entry.title} faz parte do trabalho de quem registra o próprio caixa. Seu login
-                    precisa estar vinculado a um operador ativo desta filial.
-                  </p>
-                  <p>
-                    Seu perfil permanece {roleLabels[role]} e todas as telas de Gestão continuam
-                    disponíveis. Cadastre-se em Operadores ou vincule seu login a um operador
-                    existente. Depois, atribua uma conta em Contas dos operadores.
-                  </p>
-                </Notice>
-                <ButtonLink href={href('operators') as never} variant="primary">
-                  Ir para Operadores
-                </ButtonLink>
-                <ButtonLink href={href('assignments') as never}>Contas dos operadores</ButtonLink>
-                <ButtonLink href={href('queue') as never}>
-                  Voltar para a fila de trabalho
-                </ButtonLink>
-              </div>
-            ) : selfFailure !== null && entry.owner === 'shift' ? null : entry.key === 'go-live' ? (
-              <GoLiveDesk today={initialDate} />
-            ) : operationalKeys.has(entry.key) ? (
-              <OperationalSurface
-                key={`${session.snapshot.scope}:${pathname}:${entry.key === 'today' ? date : ''}`}
-                entry={entry}
-                mode={mode}
-                today={date}
-                self={self.data?.data ?? null}
+            <ScreenHeaderProvider registry={header.registry}>
+              <PageHeader
+                key={entry.key}
+                title={entry.title}
+                origin={header.origin?.crumbs ?? crumbs}
+                onOriginNavigate={header.origin?.navigate}
+                // A screen names its own scope; branch, role and mode stay in the top bar only.
+                context={header.context(null)}
+                status={header.status}
+                actions={header.actions}
               />
-            ) : (
-              <>
-                <Notice kind="info" title="Esta função estará disponível em uma próxima etapa.">
-                  Os dados e as ações de {entry.title.toLowerCase()} ainda não estão disponíveis
-                  neste aplicativo.
-                </Notice>
-                {mode === 'shift' &&
-                !self.isFetching &&
-                !self.isError &&
-                (!linked ||
-                  !self.data?.data.availableAccounts.some(
-                    (account) => account.accountType === 'Terminal',
-                  )) ? (
-                  <Notice
-                    kind="info"
-                    title={
-                      !linked
-                        ? 'Seu login ainda não está vinculado a um operador.'
-                        : 'Seu operador ainda não tem uma conta disponível.'
-                    }
-                  >
-                    {role === 'Member' ? (
-                      'Peça à administração da filial para conferir seu vínculo e as contas atribuídas.'
-                    ) : (
-                      <ButtonLink href={href('assignments') as never}>
-                        Contas dos operadores
-                      </ButtonLink>
-                    )}
+              {entry.owner === 'shift' && !linkKnown && selfFailure === null ? (
+                <LoadingRegion loading skeleton={<Skeleton className="h-size-control-height" />} />
+              ) : shiftUnavailable ? (
+                <div className="flex flex-col gap-stack-md">
+                  <Notice kind="info" title="Meu turno não está disponível para você nesta filial.">
+                    <p>
+                      {entry.title} faz parte do trabalho de quem registra o próprio caixa. Seu
+                      login precisa estar vinculado a um operador ativo desta filial.
+                    </p>
+                    <p>
+                      Seu perfil permanece {roleLabels[role]} e todas as telas de Gestão continuam
+                      disponíveis. Cadastre-se em Operadores ou vincule seu login a um operador
+                      existente. Depois, atribua uma conta em Contas dos operadores.
+                    </p>
                   </Notice>
-                ) : null}
-              </>
-            )}
+                  <ButtonLink href={href('operators') as never} variant="primary">
+                    Ir para Operadores
+                  </ButtonLink>
+                  <ButtonLink href={href('assignments') as never}>Contas dos operadores</ButtonLink>
+                  <ButtonLink href={href('queue') as never}>
+                    Voltar para a fila de trabalho
+                  </ButtonLink>
+                </div>
+              ) : selfFailure !== null && entry.owner === 'shift' ? null : entry.key ===
+                'go-live' ? (
+                <GoLiveDesk today={initialDate} />
+              ) : operationalKeys.has(entry.key) ? (
+                <OperationalSurface
+                  key={`${session.snapshot.scope}:${pathname}:${entry.key === 'today' ? date : ''}`}
+                  entry={entry}
+                  mode={mode}
+                  today={date}
+                  self={self.data?.data ?? null}
+                />
+              ) : (
+                <>
+                  <Notice kind="info" title="Esta função estará disponível em uma próxima etapa.">
+                    Os dados e as ações de {entry.title.toLowerCase()} ainda não estão disponíveis
+                    neste aplicativo.
+                  </Notice>
+                  {mode === 'shift' &&
+                  !self.isFetching &&
+                  !self.isError &&
+                  (!linked ||
+                    !self.data?.data.availableAccounts.some(
+                      (account) => account.accountType === 'Terminal',
+                    )) ? (
+                    <Notice
+                      kind="info"
+                      title={
+                        !linked
+                          ? 'Seu login ainda não está vinculado a um operador.'
+                          : 'Seu operador ainda não tem uma conta disponível.'
+                      }
+                    >
+                      {role === 'Member' ? (
+                        'Peça à administração da filial para conferir seu vínculo e as contas atribuídas.'
+                      ) : (
+                        <ButtonLink href={href('assignments') as never}>
+                          Contas dos operadores
+                        </ButtonLink>
+                      )}
+                    </Notice>
+                  ) : null}
+                </>
+              )}
+            </ScreenHeaderProvider>
           </main>
         </div>
       </div>

@@ -22,6 +22,8 @@ export function FilterBar({
   activeCount,
   activeCountLabel,
   resultsAnnouncement,
+  applyDisabled = false,
+  scopeTestId = 'filter-scope',
   className,
 }: {
   /** The form region's name (**Filtros de transações**). */
@@ -42,6 +44,9 @@ export function FilterBar({
   readonly activeCountLabel?: string;
   /** e.g. **37 transações**, announced politely when results arrive; focus stays put. */
   readonly resultsAnnouncement?: string;
+  /** The query cannot be sent yet (a required field is missing). */
+  readonly applyDisabled?: boolean;
+  readonly scopeTestId?: string;
   readonly className?: string;
 }) {
   // Inside a dialog the fields stay inline: one modal layer only.
@@ -54,18 +59,31 @@ export function FilterBar({
   };
   const actions = (
     <div className="flex flex-wrap items-center gap-inline-md">
-      <Button type="submit" variant={dirty ? 'primary' : 'secondary'} loading={applying}>
+      <Button
+        type="submit"
+        variant={dirty ? 'primary' : 'secondary'}
+        loading={applying}
+        disabled={applyDisabled}
+      >
         {applyLabel}
       </Button>
       {onClear ? (
-        <Button variant="text" onClick={onClear}>
+        <Button
+          variant="text"
+          onClick={(event) => {
+            // This button leaves with the last non-default value; focus stays in the filter region.
+            event.currentTarget.form?.querySelector<HTMLElement>('[type="submit"]')?.focus();
+            onClear();
+            setSheet(false);
+          }}
+        >
           Limpar filtros
         </Button>
       ) : null}
     </div>
   );
   const summary = (
-    <p className="type-helper text-text-secondary" data-testid="filter-scope">
+    <p className="type-helper text-text-secondary" data-testid={scopeTestId}>
       {scopeSummary}
     </p>
   );

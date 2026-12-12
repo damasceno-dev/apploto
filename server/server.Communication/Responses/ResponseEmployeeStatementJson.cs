@@ -120,6 +120,25 @@ public class ResponseSpecialDrawTotalsJson
     public List<ResponseSpecialDrawJson> History { get; set; } = [];
     public List<ResponseSpecialDrawTotalJson> Draws { get; set; } = [];
     public List<ResponseSpecialDrawAllocationJson> Allocations { get; set; } = [];
+    public List<ResponseSpecialFeeSourceJson> Fees { get; set; } = [];
+}
+
+/// <summary>An official special fee (session close field) this statement reads, allocatable by its effect id.</summary>
+public class ResponseSpecialFeeSourceJson
+{
+    public Guid SessionFieldEffectId { get; set; }
+    public Guid SessionId { get; set; }
+    public DateTime SourceDate { get; set; }
+    public int Revision { get; set; }
+    public decimal Value { get; set; }
+    public bool Official { get; set; }
+    public decimal AllocatedAmount { get; set; }
+    /// <summary>The fee's present source, which a new allocation must target whatever the statement period or cutoff.</summary>
+    public int CurrentRevision { get; set; }
+    public decimal CurrentValue { get; set; }
+    public bool CurrentOfficial { get; set; }
+    /// <summary>Sum of the fee's current uncancelled allocation heads, including those posted after the statement cutoff.</summary>
+    public decimal CurrentAllocatedAmount { get; set; }
 }
 
 public class ResponseSpecialDrawTotalJson

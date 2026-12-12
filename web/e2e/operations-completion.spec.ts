@@ -1,4 +1,4 @@
-import { formatDate, parseCalendarDate } from '@loto/core';
+import { formatDate, formatLongDate, parseCalendarDate } from '@loto/core';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import {
@@ -58,6 +58,18 @@ async function repayment(page: Page, f: OperationalFixture, amount: string) {
   await page.getByLabel('Valor', { exact: true }).fill(amount);
   await page.getByRole('button', { name: 'Confirmar recebimento', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Abrir operação confirmada' })).toBeVisible();
+}
+
+/** The queue's mean as the server wrote it, before any JSON number conversion, in pt-BR. */
+async function queueMeanText(page: Page) {
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (candidate) => candidate.url().includes('/report/manager-queue?') && candidate.ok(),
+    ),
+    page.reload(),
+  ]);
+  const literal = /"meanVariance":\s*(-?\d+(?:\.\d+)?)/.exec(await response.text())![1]!;
+  return `${literal.startsWith('-') ? '−' : '+'}R$\u00a0${literal.replace('-', '').replace('.', ',')}`;
 }
 
 test('[W08] repayments consume older obligations first and retain signed credit', async ({
@@ -600,15 +612,21 @@ test('[W15] an untrusted return origin cannot restore another branch resource or
     `/transacoes?origem=${encodeURIComponent(`${other.base}/gestao/conferencia/${hidden.id}`)}`,
   );
   await test.step('assert: no unauthorized restoration', async () => {
-    await expect(page.getByRole('link', { name: /Voltar a / })).toHaveCount(0);
+    await expect(
+      page.getByRole('navigation', { name: 'Você está em' }).locator(`a[href*="${hidden.id}"]`),
+    ).toHaveCount(0);
     await page.reload();
-    await expect(page.getByRole('link', { name: /Voltar a / })).toHaveCount(0);
+    await expect(
+      page.getByRole('navigation', { name: 'Você está em' }).locator(`a[href*="${hidden.id}"]`),
+    ).toHaveCount(0);
     await page.goto(`${f.base}/gestao/conferencia/${hidden.id}`);
     await expect(
       page.getByText('Seu perfil não permite acessar esta página.', { exact: true }),
     ).toBeVisible();
     await page.goBack();
-    await expect(page.getByRole('link', { name: /Voltar a / })).toHaveCount(0);
+    await expect(
+      page.getByRole('navigation', { name: 'Você está em' }).locator(`a[href*="${hidden.id}"]`),
+    ).toHaveCount(0);
   });
   await test.step('api: foreign custody remains untouched and its identity is absent from the current ledger', async () => {
     expect(
@@ -981,7 +999,7 @@ test('[W11] all queue groups, 101 sessions and a midnight transition retain the 
         'Rejeitados / precisam de correção · 1',
         expect.stringMatching(/^Não enviados/),
         'Exceções de diferença de caixa',
-        'Bloqueios do fechamento mensal',
+        expect.stringMatching(/^Bloqueios do fechamento mensal — /),
         expect.stringMatching(/^Transações em rascunho/),
         expect.stringMatching(/^Solicitações de vínculo/),
       ]),
@@ -1013,10 +1031,12 @@ test('[W11] all queue groups, 101 sessions and a midnight transition retain the 
     ).toBeGreaterThan(0);
   });
   await test.step('assert: mean precision and stable selected date', async () => {
-    const { formatDecimal } = await import('@loto/core');
     await productLogin(page, f, f.manager, `/gestao/fila?data=${today}`);
-    const mean = `${source.meanVariance < 0 ? '−' : source.meanVariance > 0 ? '+' : ''}R$ ${formatDecimal(Math.abs(source.meanVariance))}`;
-    await expect(page.getByText('Total do dia:', { exact: false })).toContainText(`Média: ${mean}`);
+    const mean = await queueMeanText(page);
+    expect(mean.length).toBeGreaterThan(20);
+    await expect(page.getByText('Total do dia:', { exact: false })).toHaveText(
+      new RegExp(`Média: ${mean.replace(/[+$]/g, '\\$&')}$`),
+    );
     await page.goto(`${f.base}/gestao/fila?data=${yesterday}`);
     await branchClock(today, '23:59');
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -1469,9 +1489,18 @@ test('[W11] a gross-shortage alert keeps overage separate and opens the person-s
       exact: true,
     });
     await expect(alert).toBeVisible();
-    await expect(alert.locator('..')).toContainText('Faltas');
-    await expect(alert.locator('..')).toContainText('Sobras');
-    await expect(alert.locator('..')).toContainText('2 ocorrências');
+    const alerts = page.getByRole('table', { name: 'Limite de faltas atingido', exact: true });
+    await expect(alerts.getByRole('columnheader')).toHaveText([
+      'Pessoa',
+      'Faltas',
+      'Sobras',
+      'Origens',
+      'Abrir',
+    ]);
+    const cells = alerts.getByRole('row').filter({ has: alert }).getByRole('cell');
+    await expect(cells.nth(1)).toContainText('1,00');
+    await expect(cells.nth(2)).toContainText('2,00');
+    await expect(cells.nth(3)).toHaveText('2 ocorrências');
     const scoped = page.waitForRequest(
       (request) =>
         request.url().includes('/report/personal-differences?') &&
@@ -1495,7 +1524,10 @@ test('[W11] a gross-shortage alert keeps overage separate and opens the person-s
       .first()
       .click();
     await expect(page).toHaveURL(new RegExp(`/fechamentos/${source.entries[0]!.sessionId}`));
-    await page.getByRole('link', { name: /^Voltar a / }).click();
+    await page
+      .getByRole('navigation', { name: 'Você está em' })
+      .locator(`a[href="${new URL(origin).pathname}${new URL(origin).search}"]`)
+      .click();
     await expect(page).toHaveURL(origin);
     await expect(
       page.getByText('Exibindo as diferenças da pessoa selecionada.', { exact: true }),
@@ -1700,11 +1732,10 @@ test('[W11] the queue date accepts character-by-character pt-BR input without qu
   expect(source.meanVariance).toBeLessThan(0);
   await productLogin(page, f, f.manager, `/gestao/fila?data=${f.today}`);
   await test.step('assert: negative mean keeps its sign before the currency and preserves every decimal', async () => {
-    const { formatDecimal } = await import('@loto/core');
-    const value = formatDecimal(Math.abs(source.meanVariance));
-    expect(value.split(',')[1]!.length).toBeGreaterThan(2);
-    await expect(page.getByText('Total do dia:', { exact: false })).toContainText(
-      `Média: −R$ ${value}`,
+    const mean = await queueMeanText(page);
+    expect(mean).toMatch(/^−R\$\u00a0\d+,\d{3,}$/);
+    await expect(page.getByText('Total do dia:', { exact: false })).toHaveText(
+      new RegExp(`Média: ${mean.replace(/[+$]/g, '\\$&')}$`),
     );
   });
   await test.step('assert: queue date typing commits a valid pt-BR day only on blur', async () => {
@@ -1725,9 +1756,10 @@ test('[W11] the queue date accepts character-by-character pt-BR input without qu
     await date.press('Tab');
     await query;
     await expect(page).toHaveURL(new RegExp(`data=${previous}$`));
-    await expect(
-      page.getByText(formatDate(parseCalendarDate(previous)!), { exact: true }),
-    ).toBeVisible();
+    // The queue day is the header's context line, in the long pt-BR form.
+    await expect(page.locator('main header')).toContainText(
+      new RegExp(`(?<!\\d)${formatLongDate(parseCalendarDate(previous)!)} ·`),
+    );
     await date.fill('31/02/2026');
     await date.press('Tab');
     await expect(date).toHaveAttribute('aria-invalid', 'true');
