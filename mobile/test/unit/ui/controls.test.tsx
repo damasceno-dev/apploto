@@ -213,8 +213,10 @@ describe('FormField state inheritance', () => {
     }
     renderThemed(<Harness />);
     expect((await screen.findByTestId('pw')).props.secureTextEntry).toBe(true);
+    expect(screen.getByTestId('pw').props.contextMenuHidden).toBe(false);
     fireEvent.press(screen.getByRole('button', { name: 'Mostrar senha' }));
     expect(screen.getByTestId('pw').props.secureTextEntry).toBe(false);
+    expect(screen.getByTestId('pw').props.contextMenuHidden).toBe(true);
     expect(screen.getByRole('button', { name: 'Ocultar senha' })).toBeTruthy();
     fireEvent.press(screen.getByRole('button', { name: 'Limpar busca' }));
     expect(screen.getByTestId('search').props.value).toBe('');

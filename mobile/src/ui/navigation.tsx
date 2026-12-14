@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 import { formatCount } from '@loto/core';
 import { useTheme } from '@/theme/provider';
-import { radius, spacing } from '@/theme/style';
+import { isCompact, radius, spacing } from '@/theme/style';
 import { FocusRing, useFocusState, PressableBox } from './focus';
 import { Overlay } from './overlay';
 import { AppText, Glyph } from './text';
@@ -124,20 +124,21 @@ export function SegmentedControl<V extends string>({
   readonly disabled?: boolean;
   readonly testID?: string;
 }) {
-  const { colors } = useTheme();
+  const { colors, width, fontScale } = useTheme();
+  const stacked = fontScale >= 1.5 && isCompact(width, fontScale);
   return (
     <View
       testID={testID}
       accessibilityRole="radiogroup"
       accessibilityLabel={accessibilityLabel}
       style={{
-        flexDirection: 'row',
-        flexWrap: 'wrap',
+        flexDirection: stacked ? 'column' : 'row',
+        flexWrap: stacked ? 'nowrap' : 'wrap',
         borderWidth: spacing.size['border-width'],
         borderColor: colors.sem.border.control,
         borderRadius: radius.control,
         overflow: 'hidden',
-        alignSelf: 'flex-start',
+        alignSelf: stacked ? 'stretch' : 'flex-start',
       }}
     >
       {options.map((option, index) => {
@@ -160,8 +161,9 @@ export function SegmentedControl<V extends string>({
               alignItems: 'center',
               gap: spacing.inline.xs,
               backgroundColor: selected ? colors.sem.surface.selected : colors.sem.surface.default,
-              borderLeftWidth: index === 0 ? 0 : spacing.size['border-width'],
-              borderLeftColor: colors.sem.border.control,
+              borderTopWidth: stacked && index > 0 ? spacing.size['border-width'] : 0,
+              borderLeftWidth: !stacked && index > 0 ? spacing.size['border-width'] : 0,
+              borderColor: colors.sem.border.control,
             }}
           >
             {selected ? <Glyph name="check" color={colors.sem.selection.indicator} /> : null}

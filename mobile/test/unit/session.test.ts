@@ -1,4 +1,10 @@
-import { getBranchCurrent, getUserProfile, postTransaction, isApiError } from '@loto/api';
+import {
+  getBranchCurrent,
+  getUserProfile,
+  postInvitationPreview,
+  postTransaction,
+  isApiError,
+} from '@loto/api';
 import { clockRefreshMs, clockStaleMs, SessionEngine } from '../../src/session/engine';
 import { branchId, otherBranch, rig, response, deferred, profile } from './support';
 
@@ -245,6 +251,58 @@ it('an offline logout clears local authority while reporting unconfirmed server 
   expect(r.engine.getSnapshot()).toMatchObject({ status: 'anonymous', user: null, branch: null });
   expect(r.credentials.value).toBeNull();
 });
+it.each(['logout', 'password change'] as const)(
+  'keeps the session closing during %s until an invitation preview can dispatch',
+  async (operation) => {
+    const r = rig();
+    await r.ready();
+    const cleanupStarted = deferred<void>();
+    const finishCleanup = deferred<void>();
+    r.options.clearSelections.mockImplementationOnce(() => {
+      cleanupStarted.resolve();
+      return finishCleanup.promise;
+    });
+    r.intercept(async (path) => {
+      if (path === '/invitation/preview') return response({ branchName: 'Filial de teste' });
+      return undefined;
+    });
+    const finished =
+      operation === 'logout'
+        ? r.engine.logout()
+        : r.engine.endAfterPassword('Entre com a nova senha.', r.engine.identityRevision());
+    await cleanupStarted.promise;
+    expect(r.credentials.value).toBeNull();
+    expect(r.engine.getSnapshot()).toMatchObject({ status: 'closing', user: null, branch: null });
+
+    finishCleanup.resolve();
+    await finished;
+    expect(r.engine.getSnapshot().status).toBe('anonymous');
+    await expect(
+      postInvitationPreview({ token: 'a'.repeat(43) }, { client: r.engine.client() }),
+    ).resolves.toMatchObject({ data: { branchName: 'Filial de teste' } });
+    expect(r.calls.find(({ path }) => path === '/invitation/preview')?.authorization).toBeNull();
+  },
+);
+it.each(['logout', 'password change'] as const)(
+  'keeps the identity fenced if secure storage fails during %s',
+  async (operation) => {
+    const r = rig();
+    await r.ready();
+    r.credentials.failClear = true;
+    const finished =
+      operation === 'logout'
+        ? r.engine.logout()
+        : r.engine.endAfterPassword('Entre com a nova senha.', r.engine.identityRevision());
+
+    await expect(finished).rejects.toThrow('secure clear failed');
+    expect(r.engine.getSnapshot()).toMatchObject({
+      status: 'storage-error',
+      user: null,
+      branch: null,
+      writesPaused: true,
+    });
+  },
+);
 it('a stale branch clock prevents dispatch even before the next foreground event', async () => {
   const r = rig();
   await r.ready();
@@ -353,6 +411,65 @@ it('a branch-clock 401 with still-valid identity performs one bounded renewal an
     branch: { id: branchId },
   });
   expect(r.calls.filter((call) => call.path === '/user/renew-token')).toHaveLength(1);
+});
+it('an operator-link 401 with still-valid identity renews once and ends verified in the same scope', async () => {
+  const r = rig();
+  await r.ready();
+  const { scope } = r.engine.getSnapshot();
+  let refused = false;
+  r.intercept(async (path) => {
+    if (path === '/operator/self-context' && !refused) {
+      refused = true;
+      return response({ errorMessages: ['Sessão expirada.'] }, 401);
+    }
+    return undefined;
+  });
+  await r.engine.recheckSelfContext();
+  expect(refused).toBe(true);
+  expect(r.engine.getSnapshot()).toMatchObject({
+    status: 'branch',
+    scope,
+    branch: { id: branchId },
+    selfStatus: 'ready',
+    selfMessages: [],
+    writesPaused: false,
+  });
+  expect(r.calls.filter((call) => call.path === '/user/renew-token')).toHaveLength(1);
+});
+it('a repeated operator-link 401 stops after one renewal and keeps the server messages', async () => {
+  const r = rig();
+  await r.ready();
+  r.intercept(async (path) =>
+    path === '/operator/self-context'
+      ? response({ errorMessages: ['Vínculo recusado.'] }, 401)
+      : undefined,
+  );
+  await r.engine.recheckSelfContext();
+  expect(r.engine.getSnapshot()).toMatchObject({
+    status: 'branch',
+    branch: { id: branchId },
+    selfContext: null,
+    selfStatus: 'failed',
+    selfMessages: ['Vínculo recusado.'],
+  });
+  expect(r.calls.filter((call) => call.path === '/user/renew-token')).toHaveLength(1);
+});
+it('does not rotate a second time when clock recovery meets a self-context refusal', async () => {
+  const r = rig();
+  await r.ready();
+  let refusedClock = false;
+  r.intercept(async (path) => {
+    if (path === '/branch/current' && !refusedClock) {
+      refusedClock = true;
+      return response({ errorMessages: ['Sessão expirada.'] }, 401);
+    }
+    return path === '/operator/self-context'
+      ? response({ errorMessages: ['Vínculo recusado.'] }, 401)
+      : undefined;
+  });
+  await r.engine.refresh({ selfContext: true, background: true });
+  expect(r.calls.filter((call) => call.path === '/user/renew-token')).toHaveLength(1);
+  expect(r.engine.getSnapshot()).toMatchObject({ status: 'branch', selfStatus: 'failed' });
 });
 it('a second branch-clock 401 after rebuilding stops recovery and preserves definitive backend messages', async () => {
   const r = rig();
@@ -506,6 +623,34 @@ it('logout and a new branch choice clear active selections while device input re
   await r.engine.selectBranch(branchId);
   expect(r.options.clearSelections).toHaveBeenCalledWith(profile.userId, branchId);
 });
+it('keeps branch entry pending and prevents competing reads until its first clock is verified', async () => {
+  const r = rig();
+  await r.login();
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  r.intercept(async (path) => {
+    if (path === '/branch/current') {
+      entered.resolve();
+      await release.promise;
+    }
+    return undefined;
+  });
+  const choosing = r.engine.selectBranch(branchId);
+  await entered.promise;
+  expect(r.engine.getSnapshot()).toMatchObject({
+    status: 'recovering',
+    branch: null,
+    writesPaused: true,
+  });
+  const before = r.calls.length;
+  await r.engine.verifyEntry({ selfContext: true });
+  await r.engine.foreground(true);
+  expect(r.calls).toHaveLength(before);
+  release.resolve();
+  await choosing;
+  expect(r.engine.getSnapshot()).toMatchObject({ status: 'branch', branch: { id: branchId } });
+});
+
 it('branch-session recovery cannot replace an unknown rotation with an identity-ready state', async () => {
   const r = rig();
   await r.login();

@@ -134,7 +134,7 @@ export function notSubmittedRoute(row: ResponseManagerQueueNotSubmittedJson, dat
 export const draftTransactionsPath = () =>
   '/transacoes?' + new URLSearchParams({ status: 'Draft' });
 /** The real operators screen; the per-request resolution itself belongs to M11. */
-export const linkRequestsPath = () => '/gestao/operadores';
+export const linkRequestsPath = () => '/gestao/operadores?section=solicitacoes';
 /** Validated custody exception/offer links reuse the real M5 session routes. */
 export const sessionPath = (id: string) => `/fechamentos/${id}`;
 export const discrepancyReviewPath = (sessionId: string, discrepancyId: string) => {

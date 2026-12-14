@@ -84,7 +84,7 @@ export function FilterBar({
       ) : null}
     </View>
   );
-  const summary = (
+  const summary = appliedSummary.length ? (
     <AppText
       variant="helper"
       tone="secondary"
@@ -92,7 +92,7 @@ export function FilterBar({
     >
       {appliedSummary.join(' · ')}
     </AppText>
-  );
+  ) : null;
   if (compact)
     return (
       <View testID={testID} accessibilityLabel={title} style={{ gap: spacing.stack.sm }}>

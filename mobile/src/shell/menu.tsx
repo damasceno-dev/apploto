@@ -5,7 +5,10 @@ import { useGetBranchMyBranches } from '@loto/api/queries';
 import { roleLabels } from '@loto/core';
 import { useSession, useScopedApiClient } from '@/session/provider';
 import { AppText, Button, ConfirmDialog, Notice, Overlay, SegmentedControl } from '@/ui';
+import { useTheme } from '@/theme/provider';
+import { radius, spacing } from '@/theme/style';
 import { whenNoModal } from '@/ui/overlay';
+import { TopBarAction } from '@/ui/top-bar-action';
 import { ThemeControl } from './entry';
 import { useShell, nativeHref } from './provider';
 import { useLeaving } from './leave';
@@ -14,8 +17,13 @@ import { useLeaving } from './leave';
 const DevelopmentTools = __DEV__ ? require('../probes/entry-tools').DevelopmentTools : () => null;
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-export function SessionMenu({ suspended = false }: { suspended?: boolean } = {}) {
+export function SessionMenu({
+  suspended = false,
+  switchIdentity,
+  avatar = false,
+}: { suspended?: boolean; switchIdentity?: () => void; avatar?: boolean } = {}) {
   const { engine, snapshot, store } = useSession();
+  const { colors } = useTheme();
   const client = useScopedApiClient();
   const shell = useShell();
   const leaving = useLeaving();
@@ -33,6 +41,16 @@ export function SessionMenu({ suspended = false }: { suspended?: boolean } = {})
   const linked = Boolean(snapshot.selfContext?.operatorId);
   const elevated = snapshot.branch && snapshot.branch.role !== 'Member';
   const modeLabel = shell.mode === 'management' ? 'Gestão' : 'Meu turno';
+  const accountLabel = `Conta de ${snapshot.user?.name ?? ''}${snapshot.branch ? `, ${modeLabel}` : ''}`;
+  const nameParts = snapshot.user?.name.trim().split(/\s+/).filter(Boolean) ?? [];
+  const initials = [nameParts[0], nameParts.length > 1 ? nameParts.at(-1) : undefined]
+    .map((part) => (part ? Array.from(part)[0] : ''))
+    .join('')
+    .toLocaleUpperCase('pt-BR');
+  const openMenu = () => {
+    setOpen(true);
+    if (snapshot.branch) void engine.refresh({ selfContext: true, background: true });
+  };
   async function logout() {
     if (command.current) return;
     // Something typed after the person was asked (or while this menu was open) is only on the
@@ -58,8 +76,11 @@ export function SessionMenu({ suspended = false }: { suspended?: boolean } = {})
       if (result.localCleared) {
         setConfirm(false);
         setOpen(false);
-        if (router.canDismiss()) router.dismissAll();
-        router.replace('/');
+        if (switchIdentity) switchIdentity();
+        else {
+          if (router.canDismiss()) router.dismissAll();
+          router.replace('/');
+        }
       }
     } catch {
       setFailure('Não foi possível concluir a saída. Tente novamente.');
@@ -97,20 +118,73 @@ export function SessionMenu({ suspended = false }: { suspended?: boolean } = {})
     router.push(nativeHref(path));
     shell.leaving(path);
   }
+  const logoutConfirmation = (
+    <ConfirmDialog
+      visible={confirm}
+      title="Sair da conta?"
+      consequence="Há alterações ou operações não confirmadas guardadas neste dispositivo. Elas continuam isoladas por conta e filial. Sair não confirma nem cancela operações no servidor."
+      confirmLabel="Sair e manter os dados"
+      busyLabel="Saindo…"
+      busy={busy}
+      onConfirm={() => void logout()}
+      onDismiss={() => setConfirm(false)}
+    />
+  );
+  if (switchIdentity)
+    return (
+      <>
+        {failure ? <Notice kind="danger" title={failure} /> : null}
+        <Button
+          label="Sair e usar outra conta"
+          disabled={suspended}
+          variant="link"
+          loading={busy}
+          onPress={() => void requestLogout()}
+        />
+        {logoutConfirmation}
+      </>
+    );
   return (
     <>
-      <Button
-        ref={trigger}
-        label="Conta"
-        testID="session-menu"
-        disabled={suspended}
-        accessibilityLabel={`Conta de ${snapshot.user?.name ?? ''}${snapshot.branch ? `, ${modeLabel}` : ''}`}
-        variant="secondary"
-        onPress={() => {
-          setOpen(true);
-          if (snapshot.branch) void engine.refresh({ selfContext: true, background: true });
-        }}
-      />
+      {avatar ? (
+        <TopBarAction
+          ref={trigger}
+          testID="session-menu"
+          label={accountLabel}
+          disabled={suspended}
+          onPress={openMenu}
+        >
+          <View
+            aria-hidden
+            style={{
+              width: spacing.size.avatar,
+              height: spacing.size.avatar,
+              borderRadius: radius.avatar,
+              backgroundColor: colors.sem.surface.selected,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <AppText
+              variant="label"
+              tone={suspended ? 'disabled' : 'link'}
+              maxFontSizeMultiplier={1}
+            >
+              {initials || '—'}
+            </AppText>
+          </View>
+        </TopBarAction>
+      ) : (
+        <Button
+          ref={trigger}
+          label="Conta"
+          testID="session-menu"
+          disabled={suspended}
+          accessibilityLabel={accountLabel}
+          variant="secondary"
+          onPress={openMenu}
+        />
+      )}
       <Overlay
         visible={open && !suspended}
         title="Sua conta"
@@ -227,16 +301,7 @@ export function SessionMenu({ suspended = false }: { suspended?: boolean } = {})
           onPress={() => void requestLogout()}
         />
         <DevelopmentTools />
-        <ConfirmDialog
-          visible={confirm}
-          title="Sair da conta?"
-          consequence="Há alterações ou operações não confirmadas guardadas neste dispositivo. Elas continuam isoladas por conta e filial. Sair não confirma nem cancela operações no servidor."
-          confirmLabel="Sair e manter os dados"
-          busyLabel="Saindo…"
-          busy={busy}
-          onConfirm={() => void logout()}
-          onDismiss={() => setConfirm(false)}
-        />
+        {logoutConfirmation}
       </Overlay>
     </>
   );

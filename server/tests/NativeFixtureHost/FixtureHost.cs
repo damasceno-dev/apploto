@@ -1,10 +1,14 @@
 using System.Globalization;
 using System.Net;
+using System.Runtime.InteropServices;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using server.Application.Services.Security;
 using server.Application.Services.Transactions;
+using server.Domain.Interfaces;
 
 namespace NativeFixtureHost;
 
@@ -13,7 +17,8 @@ namespace NativeFixtureHost;
 /// use case, guard and migration-owned constraint — on a loopback port, replacing only the scoped
 /// <see cref="IBranchClock"/> with a settable instant (the same seam the WebApi tests use). Synthetic history
 /// (closed months, past handovers, locked sources) is then created through the ordinary commands, as if they had
-/// been issued on that branch-local day. It adds no route, bypasses no rule and never touches a device clock.
+/// been issued on that branch-local day. It adds no route, bypasses no rule and never touches a device clock. An explicit, separate account-proof mode
+/// installs the signed synthetic Google verifier. Both modes leave authentication time on the server clock.
 /// Guards: an owned disposable database on loopback only, an explicit opt-in variable and a loopback listener.
 /// </summary>
 public static class FixtureHost
@@ -40,10 +45,40 @@ public static class FixtureHost
         }
 
         var clock = new FixtureClockState();
-        await using var factory = new FixtureFactory(clock);
+        byte[]? googleKey = null;
+        var configuredKey = Environment.GetEnvironmentVariable("LOTO_NATIVE_ACCOUNT_FIXTURE_KEY");
+        if (configuredKey is not null)
+        {
+            if (configuredKey.Length != 64 || !configuredKey.All(Uri.IsHexDigit))
+            {
+                Console.Error.WriteLine("Refused: the native account fixture key is invalid.");
+                return 2;
+            }
+            googleKey = Convert.FromHexString(configuredKey);
+        }
+        var accountExpiryProof = Environment.GetEnvironmentVariable("LOTO_NATIVE_ACCOUNT_EXPIRY_PROOF") == "1";
+        await using var factory = new FixtureFactory(clock, googleKey, accountExpiryProof);
         factory.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
         factory.StartServer();
         Console.WriteLine($"ready http://127.0.0.1:{port}");
+
+        if ((googleKey is not null || accountExpiryProof) && Console.IsInputRedirected
+            && Environment.GetEnvironmentVariable("LOTO_NATIVE_ACCOUNT_FIXTURE_DETACHED") == "1")
+        {
+            var lifetime = factory.Services.GetRequiredService<IHostApplicationLifetime>();
+            using var termination = OperatingSystem.IsWindows() ? null : PosixSignalRegistration.Create(
+                PosixSignal.SIGTERM, signal =>
+                {
+                    signal.Cancel = true;
+                    lifetime.StopApplication();
+                });
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, lifetime.ApplicationStopping);
+            }
+            catch (OperationCanceledException) when (lifetime.ApplicationStopping.IsCancellationRequested) { }
+            return 0;
+        }
 
         // One command per line on standard input: the owning fixture process is the only controller.
         while (await Console.In.ReadLineAsync() is { } line)
@@ -123,7 +158,7 @@ public sealed class FixtureBranchClock(FixtureClockState state) : IBranchClock
     public bool IsSameLocalDay(DateTime localBusinessDate, DateTime utcInstant) => _production.IsSameLocalDay(localBusinessDate, utcInstant);
 }
 
-internal sealed class FixtureFactory(FixtureClockState clock) : WebApplicationFactory<Program>
+internal sealed class FixtureFactory(FixtureClockState clock, byte[]? googleKey, bool accountExpiryProof = false) : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -133,6 +168,22 @@ internal sealed class FixtureFactory(FixtureClockState clock) : WebApplicationFa
             services.RemoveAll<IBranchClock>();
             services.AddSingleton(clock);
             services.AddScoped<IBranchClock, FixtureBranchClock>();
+            if (accountExpiryProof)
+            {
+                var options = services.Single(descriptor => descriptor.ServiceType == typeof(AccountSecurityOptions));
+                if (options.ImplementationInstance is not AccountSecurityOptions configured)
+                    throw new InvalidOperationException("Expected the real account security configuration.");
+                services.Replace(ServiceDescriptor.Singleton(configured with
+                {
+                    ResetLifetime = TimeSpan.FromMinutes(1),
+                    InvitationLifetime = TimeSpan.FromMinutes(1),
+                }));
+            }
+            if (googleKey is not null)
+            {
+                services.RemoveAll<IGoogleIdentityVerifier>();
+                services.AddSingleton<IGoogleIdentityVerifier>(new FixtureGoogleVerifier(googleKey));
+            }
         });
     }
 }

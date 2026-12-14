@@ -111,7 +111,8 @@ export function SessionProvider({
       void engine.connectivity(online).catch(() => undefined);
     });
     const timer = setInterval(() => {
-      if (AppState.currentState === 'active') void engine.refresh().catch(() => undefined);
+      if (AppState.currentState === 'active')
+        void engine.refresh({ background: true }).catch(() => undefined);
     }, clockRefreshMs);
     return () => {
       active.remove();

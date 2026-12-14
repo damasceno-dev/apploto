@@ -11,7 +11,7 @@ import { nativeNodes } from './native-ui.mjs';
 import { imeWindowVisible, keypadOverEditor } from './native-ime.mjs';
 import { nativeAppId } from './native-app.mjs';
 import { commandSpec } from './native-command-spec.mjs';
-import { ascii, elementOf, names } from './native-android-target.mjs';
+import { ascii, elementOf, hasOverlay, names, overlayScroll } from './native-android-target.mjs';
 const [serial, flow, directory] = process.argv.slice(2);
 const root = fileURLToPath(new URL('../../', import.meta.url));
 if (
@@ -42,8 +42,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const devUrl =
   'exp+lotero://expo-development-client/?url=' +
   encodeURIComponent('http://127.0.0.1:' + (process.env.LOTO_METRO_PORT ?? '8083'));
-const [width, height] = /(\d+)x(\d+)/
-  .exec(sh('shell', 'wm', 'size'))
+const [width, height] = [...sh('shell', 'wm', 'size').matchAll(/(\d+)x(\d+)/g)]
+  .at(-1)
   .slice(1)
   .map(Number);
 const log = [];
@@ -103,7 +103,7 @@ const onScreen = (n) =>
   n.box[2] > n.box[0] &&
   n.box[1] >= 60 &&
   n.box[3] <= bottom &&
-  (n.box[1] >= header || n.box[3] <= header);
+  (hasOverlay(lastNodes) || n.box[1] >= header || n.box[3] <= header);
 const matches = (n, selector) =>
   names(selector, { id: n['resource-id'], text: n.text, desc: n['content-desc'] });
 const find = (selector, list = nodes()) => list.find((n) => matches(n, selector) && onScreen(n));
@@ -113,7 +113,11 @@ const partly = (n) =>
   !!n.box && n.box[3] > n.box[1] && n.box[2] > n.box[0] && n.box[3] > 60 && n.box[1] < bottom;
 const findPartly = (selector, list = nodes()) =>
   list.find((n) => matches(n, selector) && partly(n));
-const present = (selector, list = nodes()) => list.some((n) => matches(n, selector) && n.box);
+function present(selector, list = nodes()) {
+  if (selector.index === undefined) return list.some((node) => matches(node, selector) && node.box);
+  const eligible = (node) => matches(node, selector) && partly(node);
+  return outermost(list.filter(eligible))[selector.index] !== undefined;
+}
 const dragAt = (x, fromY, toY) =>
   // `input swipe` ignores fractional coordinates: always integers.
   sh(
@@ -129,34 +133,14 @@ const dragAt = (x, fromY, toY) =>
 // The page drag runs along the left page margin: one starting on a text field is taken by the
 // EditText instead of the scroll view.
 const drag = (fromY, toY) => dragAt(width * 0.03, fromY, toY);
-/**
- * An open overlay (sheet, dialog) is dragged only inside its own scroll view: a drag that starts on
- * its backdrop is a backdrop press, which dismisses it. `undefined` when no overlay is open, `null`
- * when the open overlay has nothing to scroll.
- */
-function overlayScroll(list) {
-  const backdrop = list.find((n) => /-backdrop$/.test(n['resource-id'] ?? ''));
-  if (!backdrop) return undefined;
-  const id = backdrop['resource-id'].replace(/-backdrop$/, '');
-  const surface = list.find((n) => n['resource-id'] === id && n.box);
-  if (!surface) return null;
-  return (
-    list.find(
-      (n) =>
-        n.scrollable === 'true' &&
-        n.box &&
-        n.box[1] >= surface.box[1] &&
-        n.box[3] <= surface.box[3] + 1 &&
-        n.box[3] - n.box[1] > 120,
-    ) ?? null
-  );
-}
 /** One reveal step; false when an open overlay has nothing to scroll. */
 function revealDrag(list, down, low, high) {
   const inside = overlayScroll(list);
   if (inside === null) return false;
   if (inside) {
-    const [left, top, , end] = inside.box;
+    const [left, top, , limit] = inside.box;
+    const end = Math.min(limit, bottom);
+    if (end - top <= 120) return false;
     const [a, b] = [top + (end - top) * 0.85, top + (end - top) * 0.15];
     dragAt(left + 12, down ? a : b, down ? b : a);
   } else if (down) drag(low, high);
@@ -242,6 +226,19 @@ const tapNode = (n) => {
   sh('shell', 'input', 'tap', String(at[0]), String(at[1]));
   return at;
 };
+
+/** Taps only a position held by two reads; `found` is the first one when no drag followed it. */
+async function settledTarget(read, found) {
+  await sleep(900);
+  let previous = found;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const current = read();
+    if (current && onScreen(current) && current.box.join() === previous?.box.join()) return current;
+    previous = current && onScreen(current) ? current : undefined;
+    await sleep(400);
+  }
+  throw new Error('Tap target did not hold a visible position.');
+}
 /** A long press where the element is: down, held, up, without moving. */
 const holdNode = (n, ms) => {
   const at = [Math.round((n.box[0] + n.box[2]) / 2), Math.round((n.box[1] + n.box[3]) / 2)];
@@ -273,6 +270,7 @@ function errorToast() {
 async function dismissToasts() {
   let dismissed = 0;
   for (let toast = errorToast(); toast && dismissed < 5; toast = errorToast()) {
+    if (hasOverlay(nodes())) break;
     sh('shell', 'input', 'tap', String(toast[0]), String(toast[1]));
     dismissed++;
     await sleep(700);
@@ -310,11 +308,13 @@ async function run(list, depth = 0) {
         ? raw
         : Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'label'));
     const seq = ++step;
-    // Typed text is never logged (synthetic passwords among it), only its length.
+    // Text input and capability fragments stay out of the readable runner log.
     const shown =
       name === 'inputText'
         ? `<${String(arg).length} caracteres>`
-        : JSON.stringify(arg).slice(0, 120);
+        : JSON.stringify(
+            name === 'openLink' ? { ...arg, link: arg.link.replace(/#.*$/, '#[privado]') } : arg,
+          ).slice(0, 120);
     const label = `${String(seq).padStart(3, '0')} ${name} ${shown}`;
     const result = {
       seq,
@@ -447,7 +447,7 @@ async function run(list, depth = 0) {
           const selector = arg.id ? { id: arg.id } : { text: arg.text };
           const dismissed = await dismissToasts();
           if (dismissed) result.toasts = dismissed;
-          if (arg.index) {
+          if (arg.index !== undefined) {
             // Maestro's index: the n-th match in screen-tree order, a button and its own label being
             // one match; that match itself is brought fully on screen (the on-screen order of matches
             // shifts with the scroll position).
@@ -467,17 +467,14 @@ async function run(list, depth = 0) {
               }
             }
             if (!hit) throw new Error('Tap index missing: ' + label);
-            // A drag can leave fling momentum: re-read the settled position before tapping.
-            await sleep(900);
-            const settled = nth(nodes());
-            const pressed = settled && onScreen(settled) ? settled : hit;
+            const pressed = await settledTarget(() => nth(nodes()));
             const at = tapNode(pressed);
             await sleep(900);
             result.ran = { tapped: { ...elementOf(selector, pressed), at } };
             break;
           }
           // An optional tap (a control that may already be gone) gives up after a short search.
-          let hit = (await reveal(selector, 60, arg.optional ? 3 : Infinity)) ?? null;
+          const hit = await reveal(selector, 60, arg.optional ? 3 : Infinity);
           if (!hit && arg.optional) {
             result.status = 'WARNED';
             result.ran = { missing: true };
@@ -488,24 +485,13 @@ async function run(list, depth = 0) {
           // there once (a fixed footer does not move and is tapped where it is). Never inside an open
           // overlay (sheet, dialog): it sits above the toast, and a drag that starts on its backdrop
           // is a backdrop press, which dismisses it.
-          const overlay = lastNodes.some((n) => /-backdrop$/.test(n['resource-id'] ?? ''));
-          if (!overlay && (hit.box[1] + hit.box[3]) / 2 > height - 300) {
+          let found = hit;
+          if (!hasOverlay(lastNodes) && (hit.box[1] + hit.box[3]) / 2 > height - 300) {
             drag(height * 0.6, height * 0.45);
             await sleep(700);
-            hit = find(selector) ?? hit;
+            found = undefined;
           }
-          // A drag can leave fling momentum, and a notice that appears or leaves above the target (a
-          // screen re-reading after a renewal) moves it: tap only a position that held across two reads.
-          await sleep(900);
-          let target = find(selector) ?? hit;
-          for (let settle = 0; settle < 5; settle++) {
-            await sleep(400);
-            const again = find(selector);
-            if (!again) break;
-            const held = again.box.join() === target.box.join();
-            target = again;
-            if (held) break;
-          }
+          const target = await settledTarget(() => find(selector), found);
           const at = tapNode(target);
           await sleep(900);
           result.ran = { tapped: { ...elementOf(selector, target), at } };

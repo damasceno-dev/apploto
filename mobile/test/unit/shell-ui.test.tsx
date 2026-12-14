@@ -7,6 +7,7 @@ import { ShellNavigationStore } from '../../src/shell/navigation';
 import { nativeDeviceStore, emailPartitionKey } from '../../src/storage/native';
 import { ScopedDeviceStore } from '../../src/storage/scoped';
 import { BranchPicker } from '../../src/shell/entry';
+import { capabilityLinks } from '../../src/account/capability';
 import { NavigationIntentStore } from '../../src/data/navigation';
 import { managerServer } from './manager-server';
 import { rig, branch, branchId, otherBranch, profile, response, deferred, userId } from './support';
@@ -62,6 +63,61 @@ it('real Login composition keeps e-mail and clears password after a verbatim inv
   expect(screen.getByLabelText('Senha').props.value).toBe('');
   expect(r.calls.filter((c) => c.path === '/user/login')).toHaveLength(1);
   expect(r.calls.filter((c) => c.path === '/branch/current')).toHaveLength(0);
+});
+it('clears the refused current password and keeps the two new-password fields', async () => {
+  const r = rig();
+  await r.login();
+  const refusal = 'A senha ou o e-mail estão incorretos';
+  r.intercept(async (path) =>
+    path === '/user/change-password' ? response({ errorMessages: [refusal] }, 401) : undefined,
+  );
+  mockPath = '/conta/senha';
+  mount(r);
+  await waitFor(() => expect(r.engine.getSnapshot().status).toBe('identity'));
+  const current = 'account-current-password';
+  const next = 'account-new-password';
+  const repeat = 'account-repeat-password';
+  fireEvent.changeText(await screen.findByTestId(current), 'wrong-fixture');
+  fireEvent.changeText(screen.getByTestId(next), 'new-fixture');
+  fireEvent.changeText(screen.getByTestId(repeat), 'new-fixture');
+  fireEvent.press(screen.getByTestId('account-save-password'));
+
+  expect(await screen.findByText(refusal)).toBeTruthy();
+  expect(screen.getByTestId(current).props.value).toBe('');
+  expect(screen.getByTestId(next).props.value).toBe('new-fixture');
+  expect(screen.getByTestId(repeat).props.value).toBe('new-fixture');
+  expect(r.calls.filter(({ path }) => path === '/user/change-password')).toHaveLength(1);
+});
+it('releases an abandoned reset so the next system invitation can open', async () => {
+  jest.useFakeTimers();
+  try {
+    const r = rig();
+    const token = 'a'.repeat(43);
+    mockPath = '/reset-password';
+    capabilityLinks.receive(`lotero://reset-password#token=${token}`, undefined, true);
+    const view = mount(r);
+    expect(await screen.findByText('Definir nova senha')).toBeTruthy();
+    expect(screen.getByText('Voltar para entrar')).toBeTruthy();
+
+    mockPath = '/entrar';
+    view.rerenderThemed(
+      <SessionProvider engine={r.engine} lifecycle={false}>
+        <ShellProvider>
+          <MobileScreen />
+        </ShellProvider>
+      </SessionProvider>,
+    );
+
+    expect(capabilityLinks.get()).toEqual({ active: null, waiting: null });
+    await act(async () => {
+      await expect(capabilityLinks.receive(`lotero://invitation#token=${token}`)).resolves.toBe(
+        '/invitation',
+      );
+    });
+  } finally {
+    act(() => capabilityLinks.clear());
+    jest.useRealTimers();
+  }
 });
 it.each([0, 1, 2])(
   'renders %i memberships and auto-opens only the single branch',
@@ -1133,7 +1189,15 @@ it('ordinary focus and clock refresh do not insert the session-verification rail
   const r = rig();
   // The home is the real queue now: answer its reads (an unmodelled 403 would force a re-verify).
   const queueServer = managerServer();
-  r.intercept((path, init) => queueServer.handle(path, init, r.calls));
+  r.intercept((path, init) => {
+    if (path === '/account') return Promise.resolve(response({ accounts: [] }));
+    if (path === '/operator') return Promise.resolve(response({ operators: [] }));
+    if (path === '/transaction-type') return Promise.resolve(response({ items: [] }));
+    if (path === '/branch/users') return Promise.resolve(response({ branchUsers: [] }));
+    if (path === '/holiday' || path === '/invitation')
+      return Promise.resolve(response({ items: [], totalCount: 0 }));
+    return queueServer.handle(path, init, r.calls);
+  });
   await r.ready();
   mockPath = '/gestao/fila';
   mount(r);

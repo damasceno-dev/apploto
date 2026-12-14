@@ -9,6 +9,8 @@ export const releaseMarkers = [
   'Medir Intl no Hermes',
   'DEV fixture response intentionally lost',
   '/__native-fixture',
+  '/__lotero-account-provider-fixture',
+  'loto-native-test',
   'Galeria técnica de componentes',
   'Demonstração técnica: aritmética restrita',
 ];
@@ -61,6 +63,14 @@ async function check(root) {
       '/shared/core/src/labels/enums.ts',
       '/mobile/src/theme/provider.tsx',
       '/mobile/src/ui/feedback.tsx',
+      '/mobile/src/account/password.tsx',
+      '/mobile/src/account/capability.ts',
+      '/mobile/src/account/invitation.tsx',
+      '/mobile/src/account/google-provider.ts',
+      '/mobile/src/team/add.tsx',
+      '/mobile/src/team/offboard.tsx',
+      '/mobile/src/team/link-requests.tsx',
+      '/mobile/src/team/checklist.tsx',
     ])
       assert.ok(
         map.sources.some((source) => source.endsWith(entry)),

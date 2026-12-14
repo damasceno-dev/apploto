@@ -13,6 +13,7 @@ import {
   type AuthTier,
   type RequestUserLoginJson,
   type ResponseUserProfileJson,
+  type ResponseUserLoginJson,
   type ResponseGetCurrentBranchSummaryJson,
 } from '@loto/api';
 import { parseCalendarDate, formatWallDateTime } from '@loto/core';
@@ -51,6 +52,7 @@ export const clockRefreshMs = 45_000;
 export class SessionEngine {
   private envelope: CredentialEnvelope | null = null;
   private profile: ResponseUserProfileJson | null = null;
+  private profileRevision = 0;
   private identityGeneration = 0;
   private scopeGeneration = 0;
   private scopeAbort = new AbortController();
@@ -96,6 +98,7 @@ export class SessionEngine {
     };
   };
   getSnapshot = () => this.snapshot;
+  canSelectBranch = () => !this.commandActive && !this.closing;
   get baseUrl() {
     return this.options.baseUrl;
   }
@@ -200,6 +203,8 @@ export class SessionEngine {
       return await action();
     } finally {
       this.commandActive = false;
+      // Authentication can make the picker visible before the enclosing command settles.
+      if (this.snapshot.status === 'identity') this.publish({});
     }
   }
   async start(): Promise<void> {
@@ -237,8 +242,35 @@ export class SessionEngine {
       }
     });
   }
-  async login(request: RequestUserLoginJson): Promise<void> {
+  login(request: RequestUserLoginJson): Promise<void> {
+    return this.authenticate(async (client) => (await postUserLogin(request, { client })).data);
+  }
+  /** Password, invitation registration and Google share one verified credential adoption path. */
+  async authenticate(
+    execute: (client: ApiClient) => Promise<ResponseUserLoginJson>,
+    current?: () => boolean,
+  ): Promise<void> {
     return this.command(async () => {
+      // Alternate methods issue credentials only when the anonymous flow still owns the result.
+      // Keep that flow mounted for refusals (including repeated Google password proof).
+      if (current) {
+        const generation = this.identityGeneration;
+        if (this.snapshot.status !== 'anonymous' || !this.snapshot.online || !current())
+          throw new SessionGateError();
+        const data = await execute(this.direct(null));
+        this.assertIdentity(generation);
+        if (!current()) throw new SessionSupersededError();
+        const adoption = ++this.identityGeneration;
+        this.boundary();
+        this.publish({ status: 'starting', messages: [], recovery: null });
+        try {
+          await this.adoptLogin(data, adoption);
+        } catch (error) {
+          await this.handleVerificationFailure(error, adoption);
+          throw error;
+        }
+        return;
+      }
       const previousSelection = this.envelope?.branch
         ? { userId: this.envelope.user.userId, branchId: this.envelope.branch.id }
         : null;
@@ -253,23 +285,9 @@ export class SessionEngine {
       await this.durable(null, generation);
       if (previousSelection) await this.cleanupSelections(previousSelection, generation);
       try {
-        const { data } = await postUserLogin(request, { client: this.direct(null) });
+        const data = await execute(this.direct(null));
         this.assertIdentity(generation);
-        if (
-          !isServerId(data.userId) ||
-          !data.email ||
-          !data.responseToken.token ||
-          !data.responseToken.refreshToken
-        )
-          throw new SessionGateError('A resposta de autenticação é inválida.');
-        this.envelope = {
-          v: 1,
-          user: { userId: data.userId, name: data.name, email: data.email },
-          tokens: data.responseToken,
-          branch: null,
-        };
-        await this.durable(this.envelope, generation);
-        await this.verifyIdentity(generation);
+        await this.adoptLogin(data, generation);
       } catch (error) {
         if (generation === this.identityGeneration && this.snapshot.status !== 'storage-error') {
           if (this.envelope) await this.handleVerificationFailure(error, generation);
@@ -286,8 +304,50 @@ export class SessionEngine {
       }
     });
   }
+  private async adoptLogin(data: ResponseUserLoginJson, generation: number) {
+    if (
+      !isServerId(data?.userId) ||
+      !data.email ||
+      !data.responseToken?.token ||
+      !data.responseToken.refreshToken
+    )
+      throw new SessionGateError('A resposta de autenticação é inválida.');
+    this.envelope = {
+      v: 1,
+      user: { userId: data.userId, name: data.name, email: data.email },
+      tokens: data.responseToken,
+      branch: null,
+    };
+    await this.durable(this.envelope, generation);
+    await this.verifyIdentity(generation);
+  }
+  updateVerifiedProfile(profile: ResponseUserProfileJson, scope: number) {
+    if (this.scopeGeneration !== scope || this.closing) throw new SessionSupersededError();
+    if (profile.userId !== this.profile?.userId || profile.email !== this.profile.email)
+      throw new SessionGateError('A resposta do perfil não corresponde à sua conta.');
+    this.profileRevision++;
+    this.profile = profile;
+    this.publish({ user: profile });
+  }
+  /** Password changes revoke refresh credentials at the API. Fence authorized UI immediately. */
+  async endAfterPassword(recovery: string, identity: number) {
+    if (identity !== this.identityGeneration || this.closing) return false;
+    this.closing = true;
+    this.navigationSuppressed = true;
+    this.boundary();
+    this.publish({ status: 'closing', user: null });
+    try {
+      await this.renewal?.catch(() => false);
+      await this.clearIdentity([], recovery);
+    } finally {
+      this.closing = false;
+    }
+    this.publish({ status: 'anonymous' });
+    return true;
+  }
   private async verifyIdentity(generation: number) {
     if (!this.envelope) throw new SessionGateError();
+    const revision = this.profileRevision;
     let profile;
     try {
       profile = (await getUserProfile({ client: this.direct(this.envelope.tokens.token) })).data;
@@ -300,7 +360,7 @@ export class SessionEngine {
     this.assertIdentity(generation);
     if (profile.userId !== this.envelope?.user.userId || profile.email !== this.envelope.user.email)
       throw new SessionGateError('A identidade guardada não corresponde à sessão verificada.');
-    this.profile = profile;
+    if (this.profileRevision === revision || !this.profile) this.profile = profile;
     this.lastNavigationUser = profile.userId;
     this.navigationSuppressed = false;
     const branchReady =
@@ -312,7 +372,7 @@ export class SessionEngine {
     if (!branchReady && (this.snapshot.branch || this.snapshot.clock)) this.boundary();
     this.publish({
       status: branchReady ? 'branch' : 'identity',
-      user: profile,
+      user: this.profile,
       messages: [],
       recovery: null,
     });
@@ -343,15 +403,16 @@ export class SessionEngine {
           { userId: this.envelope.user.userId, branchId: id },
           generation,
         );
-      this.publish({ status: 'identity', user: this.profile });
-      if (id) {
-        try {
-          await this.openBranch(id, generation);
-          this.navigationSuppressed = false;
-        } catch (error) {
-          await this.branchFailure(error, generation);
-          throw error;
-        }
+      if (!id) {
+        this.publish({ status: 'identity', user: this.profile });
+        return;
+      }
+      try {
+        await this.openBranch(id, generation);
+        this.navigationSuppressed = false;
+      } catch (error) {
+        await this.branchFailure(error, generation);
+        throw error;
       }
     });
   }
@@ -383,7 +444,7 @@ export class SessionEngine {
     await this.durable(this.envelope, generation);
     const scope = this.scopeGeneration;
     try {
-      await this.readClock(generation, recover);
+      if (await this.readClock(generation, recover)) return;
     } catch (error) {
       // A concurrent poll may already have verified this same branch. Finish self
       // verification without abandoning the branch or repeating its session command.
@@ -400,7 +461,7 @@ export class SessionEngine {
       )
         throw error;
     }
-    await this.recheckSelfContext();
+    await this.recheckSelfContext({ recover });
   }
   private async readClock(generation: number, recover = true) {
     const branch = this.envelope?.branch;
@@ -419,7 +480,7 @@ export class SessionEngine {
       )
         throw new SessionSupersededError();
       if (recover && isApiError(error) && error.status === 401 && (await this.renewIdentity()))
-        return;
+        return true;
       throw error;
     }
     this.assertIdentity(generation);
@@ -460,9 +521,10 @@ export class SessionEngine {
       recovery: null,
     });
     this.lastNavigationBranch = data.branch.id;
+    return false;
   }
   /** Fresh self-context is authority for own work, never inferred from the navigation mode. */
-  async recheckSelfContext({ background = false } = {}): Promise<void> {
+  async recheckSelfContext({ background = false, recover = true } = {}): Promise<void> {
     const scope = this.scopeGeneration;
     const generation = this.identityGeneration;
     const branch = this.envelope?.branch;
@@ -529,6 +591,16 @@ export class SessionEngine {
         sequence !== this.contextSequence
       )
         return;
+      // An expired token renews once, as the clock read does: reopening the branch reads this link
+      // again (without `recover`: a renewal never waits for itself).
+      if (recover && isApiError(error) && error.status === 401 && (await this.renewIdentity()))
+        return;
+      if (
+        generation !== this.identityGeneration ||
+        scope !== this.scopeGeneration ||
+        sequence !== this.contextSequence
+      )
+        return;
       this.publish({ selfContext: null, selfStatus: 'failed', selfMessages: messagesOf(error) });
     } finally {
       release();
@@ -559,6 +631,7 @@ export class SessionEngine {
   async refresh({ selfContext = false, background = false } = {}): Promise<void> {
     if (
       this.closing ||
+      (this.commandActive && background) ||
       !this.envelope ||
       !this.snapshot.online ||
       !this.snapshot.foreground ||
@@ -567,13 +640,14 @@ export class SessionEngine {
       return;
     const generation = this.identityGeneration;
     const scope = this.scopeGeneration;
+    const accessToken = this.envelope.tokens.token;
     const release = selfContext ? this.holdAuthorityWrites() : null;
     try {
       if (!(await this.verifyIdentity(generation))) return;
-      if (scope !== this.scopeGeneration) return;
+      if (scope !== this.scopeGeneration || this.envelope?.tokens.token !== accessToken) return;
       if (this.envelope?.branch) {
         try {
-          await this.readClock(generation);
+          if (await this.readClock(generation)) return;
         } catch (error) {
           // A newer clock-only poll may win the clock read; it cannot satisfy this
           // foreground/reconnect check's mandatory self-context verification.
@@ -743,7 +817,12 @@ export class SessionEngine {
     this.profile = null;
     this.baselineDate = null;
     this.observedServerMs = null;
-    this.publish({ status: 'anonymous', user: null, messages, recovery });
+    this.publish({
+      status: this.closing ? 'closing' : 'anonymous',
+      user: null,
+      messages,
+      recovery,
+    });
     await this.durable(null, generation);
     if (selection) await this.cleanupSelections(selection, generation);
   }
@@ -848,7 +927,7 @@ export class SessionEngine {
         localCleared = true;
       } finally {
         this.closing = false;
-        this.publish({});
+        this.publish(localCleared ? { status: 'anonymous' } : {});
       }
     }
     return { serverConfirmed, localCleared };

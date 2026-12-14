@@ -49,6 +49,7 @@ export function SentTextNotice({
       testID={testID}
       title="Este texto guardado já foi enviado ao servidor."
       body={`${details ? `${details} ` : ''}Este dispositivo não sabe se ele foi registrado. Confira nos dados atuais antes de usá-lo: restaure só se ele não foi registrado. Restaurar não envia nada.`}
+      actionLayout="stack"
       actions={
         <>
           <Checkbox

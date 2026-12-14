@@ -19,6 +19,9 @@ function buildInputsDigest(mobileRoot = path.join(path.dirname(module.filename),
   const inputs = [
     path.join(mobileRoot, 'app.config.ts'),
     ...files(path.join(mobileRoot, 'plugins')),
+    ...files(path.join(mobileRoot, 'modules')).filter((file) =>
+      /(?:expo-module\.config\.json|build\.gradle|\.kt|\.swift|\.podspec)$/.test(file),
+    ),
     path.join(mobileRoot, 'package.json'),
     path.join(repoRoot, 'pnpm-lock.yaml'),
   ];

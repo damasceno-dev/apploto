@@ -1,11 +1,13 @@
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { useEffect, useEffect as mockEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Modal } from 'react-native';
 import { LEAVE_WAIT_MS } from '../../src/shell/leave';
 import { SessionProvider } from '../../src/session/provider';
 import { ShellProvider } from '../../src/shell/provider';
 import { MobileScreen } from '../../src/shell/screen';
-import { ToastProvider } from '../../src/ui';
+import { Button, ToastProvider } from '../../src/ui';
+import { OwnerChecklist } from '../../src/team/checklist';
 import { nativeDeviceStore } from '../../src/storage/native';
 import { rig, response, deferred, userId, branchId } from './support';
 import { deviceSteps, upTo, type Stop } from './device-steps';
@@ -1636,17 +1638,167 @@ describe('Operators', () => {
     });
     expect(mockRouter.setParams).toHaveBeenCalledWith({ row: id(1), focus: id(1) });
   });
-  it('guided employee flows keep their truthful M11 destinations', async () => {
+  it('opening guided employee setup displays the first step without creating an operator', async () => {
     mockPath = '/gestao/funcionarios/novo';
     const r = rig();
     await r.ready();
     operatorServer(r);
     await open(r);
-    expect(
-      await screen.findByText('Esta função estará disponível em uma próxima etapa.'),
-    ).toBeTruthy();
+    expect(await screen.findByTestId('team-operator-name')).toBeTruthy();
+    expect(screen.getByTestId('team-create-operator').props.accessibilityState.disabled).toBe(true);
     expect(r.calls.some((c) => c.path === '/operator' && c.method === 'POST')).toBe(false);
   });
+  it.each([false, true])(
+    'retains a guided self-link through scope replacement (lost response %s)',
+    async (lost) => {
+      mockPath = '/gestao/funcionarios/novo';
+      const r = rig();
+      let linked = false;
+      const selected = () => operator(2, 'Operador sem conta', linked ? userId : null);
+      operatorServer(r, (path, init) => {
+        if (path === '/operator/self-context')
+          return response({
+            operatorId: linked ? id(2) : null,
+            availableAccounts: [],
+            primaryAccount: null,
+          });
+        if (path === '/operator') return response({ operators: [selected()] });
+        if (path === '/account') return response({ accounts: [] });
+        if (path === '/invitation') return response(envelope([]));
+        if (path === `/operator/${id(2)}/accounts`) return response({ operatorAccounts: [] });
+        if (path === `/operator/${id(2)}`) {
+          if (init.method === 'PUT') {
+            linked = true;
+            if (lost) throw new TypeError('connection lost after commit');
+          }
+          return response(selected());
+        }
+        return undefined;
+      });
+      await r.ready();
+      const before = r.engine.getSnapshot().scope;
+      await open(r);
+      fireEvent.press(await screen.findByText('Operador existente sem login'));
+      fireEvent.press(await screen.findByRole('combobox', { name: /^Operador, Escolha/ }));
+      fireEvent.press(await screen.findByText('Operador sem conta'));
+      fireEvent.press(await screen.findByText('Continuar'));
+      fireEvent.press(await screen.findByText('Continuar para acesso'));
+      fireEvent.press(
+        await screen.findByRole('combobox', { name: /^Membro ativo para vincular, Escolha/ }),
+      );
+      fireEvent.press(await screen.findByText('Pessoa de teste · fixture@example.invalid'));
+      fireEvent.press(await screen.findByText('Vincular membro'));
+      if (lost) fireEvent.press(await screen.findByText('Reler dados para conferir'));
+      expect(
+        await screen.findByText('Seu vínculo de operador nesta filial foi atualizado no servidor.'),
+      ).toBeTruthy();
+      expect(await screen.findByText('Login vinculado')).toBeTruthy();
+      expect(r.engine.getSnapshot().scope).not.toBe(before);
+      expect(writes(r, `/operator/${id(2)}`, 'PUT')).toHaveLength(1);
+      expect(screen.queryByTestId('team-operator-name')).toBeNull();
+    },
+  );
+  it('creates an operator for a link request and carries the exact operator into assignment', async () => {
+    mockPath = '/gestao/operadores';
+    mockParams = { section: 'solicitacoes', focus: id(8) };
+    const r = rig();
+    let created = false;
+    let resolved = false;
+    const request = {
+      id: id(8),
+      userId: otherUser,
+      userName: 'Bia',
+      status: 'Pending',
+      createdAt: '2026-10-27T10:00:00Z',
+      operatorId: null,
+      hasUsableAccount: false,
+    };
+    operatorServer(r, (path, init) => {
+      if (path === '/operator' && init.method === 'POST') {
+        created = true;
+        return response(operator(2, 'Bia', otherUser), 201);
+      }
+      if (path === '/operator')
+        return response({ operators: created ? [operator(2, 'Bia', otherUser)] : [] });
+      if (path === '/operator-link-request')
+        return response(
+          envelope(resolved ? [] : [{ ...request, operatorId: created ? id(2) : null }]),
+        );
+      if (path === `/operator-link-request/${id(8)}/resolve`) {
+        resolved = true;
+        return response({ ...request, status: 'Resolved', operatorId: id(2) });
+      }
+      return undefined;
+    });
+    await r.ready();
+    await open(r);
+    fireEvent.press(await screen.findByText('Criar operador para Bia'));
+    expect(await screen.findByText('Operador vinculado: Bia')).toBeTruthy();
+    fireEvent.press(await screen.findByTestId('operator-link-resolve'));
+    expect(await screen.findByText('Solicitação resolvida.')).toBeTruthy();
+    fireEvent.press(await screen.findByText('Atribuir terminal'));
+    await waitFor(() =>
+      expect(mockRouter.push).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pathname: '/gestao/contas-dos-operadores',
+          params: expect.objectContaining({ operatorId: id(2) }),
+        }),
+      ),
+    );
+    expect(writes(r, '/operator', 'POST')).toHaveLength(1);
+  });
+});
+
+it('reports a checklist read as loading and keeps completed setup collapsed during refresh', async () => {
+  const r = rig();
+  const first = deferred<void>();
+  const refresh = deferred<void>();
+  let accountReads = 0;
+  serve(r, async (path) => {
+    if (path === '/account') {
+      await (++accountReads === 1 ? first : refresh).promise;
+      return response({ accounts: [{ id: id(1), name: 'Caixa', type: 'Terminal' }] });
+    }
+    if (path === '/operator') return response({ operators: [{ id: id(2), name: 'Bia' }] });
+    if (path === `/operator/${id(2)}/accounts`)
+      return response({ operatorAccounts: [{ accountType: 'Terminal' }] });
+    if (path === '/transaction-type') return response(envelope([]));
+    if (path === '/holiday' || path === '/invitation') return response(envelope([]));
+    if (path === '/branch/users') return response({ branchUsers: [] });
+    if (path === '/session/opening-proposal') return response({ isMissing: true });
+    return undefined;
+  });
+  function Checklist() {
+    const query = useQueryClient();
+    return (
+      <>
+        <Button
+          label="Atualizar leituras"
+          onPress={() => void query.refetchQueries({ queryKey: ['owner-setup', 'accounts'] })}
+        />
+        <OwnerChecklist />
+      </>
+    );
+  }
+  await r.ready();
+  renderThemed(
+    <ToastProvider>
+      <SessionProvider engine={r.engine} lifecycle={false}>
+        <ShellProvider>
+          <Checklist />
+        </ShellProvider>
+      </SessionProvider>
+    </ToastProvider>,
+  );
+  expect((await screen.findAllByText('Verificando…')).length).toBeGreaterThan(0);
+  expect(screen.queryByText('Não foi possível verificar')).toBeNull();
+  await act(async () => first.resolve());
+  expect(await screen.findByText('Configuração inicial concluída')).toBeTruthy();
+  fireEvent.press(screen.getByText('Atualizar leituras'));
+  await waitFor(() => expect(accountReads).toBe(2));
+  expect(screen.getByText('Configuração inicial concluída')).toBeTruthy();
+  expect(screen.queryByText('Não foi possível verificar')).toBeNull();
+  await act(async () => refresh.resolve());
 });
 
 describe('Products', () => {

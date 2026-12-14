@@ -97,13 +97,14 @@ async function capability(mailUrl, email, seen) {
     return null;
   });
 }
-export async function startStack() {
+export async function startStack({ accountProof = false, accountExpiryProof = false } = {}) {
+  const accountHost = accountProof || accountExpiryProof;
   const directory = await mkdtemp(path.join(tmpdir(), 'loto-mobile-shell-'));
   const id = randomBytes(4).toString('hex');
   const containers = [];
   const pids = [];
   const stateFile = path.join(directory, 'state.json');
-  const persist = async (state) => writeFile(stateFile, JSON.stringify(state));
+  const persist = async (state) => writeFile(stateFile, JSON.stringify(state), { mode: 0o600 });
   const owned = () => ({ containers, pids, directory });
   await persist({ owned: owned() });
   process.env.LOTO_MOBILE_SHELL_STATE = stateFile;
@@ -114,6 +115,7 @@ export async function startStack() {
     freePort(),
     freePort(),
   ]);
+  const accountFixtureKey = accountProof ? randomBytes(32).toString('hex') : undefined;
   const dbPassword = randomBytes(16).toString('hex');
   const db = `loto-mobile-shell-db-${id}`;
   const mail = `loto-mobile-shell-mail-${id}`;
@@ -176,6 +178,7 @@ export async function startStack() {
   for (const project of [
     'server/server.API/server.API.csproj',
     'server/server.Cli/server.Cli.csproj',
+    ...(accountHost ? ['server/tests/NativeFixtureHost/NativeFixtureHost.csproj'] : []),
   ]) {
     await run('dotnet', ['build', project, '-v', 'quiet', '-nologo'], {
       cwd: repoRoot,
@@ -218,11 +221,21 @@ export async function startStack() {
   };
   const api = start(
     'dotnet',
-    ['run', '--project', 'server/server.API', '--no-launch-profile', '--no-build'],
+    accountHost
+      ? ['server/tests/NativeFixtureHost/bin/Debug/net10.0/NativeFixtureHost.dll', String(apiPort)]
+      : ['run', '--project', 'server/server.API', '--no-launch-profile', '--no-build'],
     {
       ...baseEnv,
       ASPNETCORE_ENVIRONMENT: 'Development',
       ASPNETCORE_URLS: apiUrl,
+      ...(accountHost
+        ? {
+            LOTO_NATIVE_FIXTURE_HOST: 'owned-disposable',
+            LOTO_NATIVE_ACCOUNT_FIXTURE_DETACHED: '1',
+          }
+        : {}),
+      ...(accountProof ? { LOTO_NATIVE_ACCOUNT_FIXTURE_KEY: accountFixtureKey } : {}),
+      ...(accountExpiryProof ? { LOTO_NATIVE_ACCOUNT_EXPIRY_PROOF: '1' } : {}),
       ConnectionStrings__DefaultConnection: connection,
       Token__ExpirationTimeInMinutes: String(tokenMinutes),
       AccountSecurity__ApplicationUrl: `${accountUrl}/`,
@@ -419,6 +432,8 @@ export async function startStack() {
     apiUrl,
     mailUrl,
     tokenMinutes,
+    ...(accountFixtureKey ? { accountFixtureKey } : {}),
+    ...(accountExpiryProof ? { accountExpiryProof: true } : {}),
     users,
     branches: { alfa: alfa.branchId, beta: beta.branchId, gama: gama.branchId },
     transaction: { accountId: account.id, transactionTypeId, operatorId },
@@ -428,19 +443,18 @@ export async function startStack() {
   await persist(state);
   return stateFile;
 }
-/** Stops only what `startStack` started (by recorded name/pid), then forgets the state. */
+/** Stops only what `startStack` started and waits for its processes before removing containers. */
 export async function stopStack() {
   const file = process.env.LOTO_MOBILE_SHELL_STATE;
   if (!file) return;
   const state = JSON.parse(await readFile(file, 'utf8'));
-  for (const pid of [
-    ...state.owned.pids,
-    ...(state.faultProxy?.pid ? [state.faultProxy.pid] : []),
-  ]) {
+  const stopped = [];
+  for (const pid of state.owned.pids) {
     try {
       process.kill(-pid, 'SIGTERM');
-    } catch {
-      // Already gone.
+      stopped.push(pid);
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error;
     }
   }
   // A fault proxy started on its own (fixed app-facing port) leads no process group: it is stopped
@@ -451,11 +465,27 @@ export async function stopStack() {
     if (command && /native-fault-proxy\.mjs serve /.test(String(command.stdout ?? command))) {
       try {
         process.kill(proxy, 'SIGTERM');
-      } catch {
-        // Already gone.
+        stopped.push(proxy);
+      } catch (error) {
+        if (error.code !== 'ESRCH') throw error;
       }
     }
   }
+  await waitFor(
+    'owned fixture processes to exit',
+    async () => {
+      for (const pid of stopped) {
+        try {
+          process.kill(pid, 0);
+          return null;
+        } catch (error) {
+          if (error.code !== 'ESRCH') throw error;
+        }
+      }
+      return true;
+    },
+    30_000,
+  );
   for (const name of state.owned.containers) {
     await run('docker', ['rm', '-f', name]).catch(() => undefined);
   }

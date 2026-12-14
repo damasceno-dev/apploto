@@ -5,6 +5,7 @@ import { useTheme } from '@/theme/provider';
 import { isCompact, radius, spacing } from '@/theme/style';
 import type { DomainColors } from '@/theme/theme';
 import { Button } from './button';
+import { usePageScopeValue } from './page-scope';
 import { AppText, Glyph, moveFocusTo } from './text';
 
 // ------------------------------------------------------------------------------------------------
@@ -12,6 +13,34 @@ import { AppText, Glyph, moveFocusTo } from './text';
 // ------------------------------------------------------------------------------------------------
 
 export type CardVariant = 'section' | 'next-action' | 'checklist' | 'sheet';
+
+export function RuledSection({
+  title,
+  children,
+  testID,
+}: {
+  readonly title: string;
+  readonly children: ReactNode;
+  readonly testID?: string;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View
+      testID={testID}
+      style={{
+        paddingTop: spacing.stack.sm,
+        gap: spacing.stack.sm,
+        borderTopWidth: spacing.size['border-width'],
+        borderTopColor: colors.sem.border.default,
+      }}
+    >
+      <AppText variant="section-title" accessibilityRole="header">
+        {title}
+      </AppText>
+      {children}
+    </View>
+  );
+}
 
 /**
  * A bounded panel used sparingly (card.md). Never a whole-card press target: actions are explicit
@@ -464,6 +493,7 @@ export function PageHeader({
   variant = 'record',
   focusOnMount = true,
   testID,
+  scopeFromContent = false,
 }: {
   readonly title: string;
   readonly context?: string;
@@ -477,9 +507,13 @@ export function PageHeader({
   readonly variant?: 'record' | 'list' | 'auth';
   readonly focusOnMount?: boolean;
   readonly testID?: string;
+  readonly scopeFromContent?: boolean;
 }) {
   const { colors, width, fontScale } = useTheme();
   const compact = isCompact(width, fontScale);
+  const currentScope = usePageScopeValue();
+  const scope = scopeFromContent ? currentScope : null;
+  const scopeText = scope?.text ?? context;
   const heading = useRef(null);
   const [focused, setFocused] = useState(false);
   useEffect(() => {
@@ -494,11 +528,10 @@ export function PageHeader({
     <View
       testID={testID}
       style={{
-        gap: spacing.stack.sm,
-        paddingBottom: spacing.stack.md,
+        gap: spacing.stack.xs,
+        paddingBottom: spacing.stack.sm,
         borderBottomWidth: spacing.size['border-width'],
         borderBottomColor: colors.sem.border.default,
-        marginBottom: spacing.page['section-gap'],
       }}
     >
       {origin && variant !== 'auth' ? (
@@ -532,11 +565,16 @@ export function PageHeader({
       <AppText
         ref={heading}
         variant={compact ? 'page-title-compact' : 'page-title'}
+        // iOS scales each ramp from its own base size: title1 starts at 28 pt and title2 at 22 pt,
+        // the same as page-title and page-title-compact. largeTitle starts at 34 pt, so it grew a
+        // 22 pt title less than 17 pt body text, and at accessibility sizes the title came out
+        // smaller than the links around it.
+        dynamicTypeRamp={compact ? 'title2' : 'title1'}
         accessibilityRole="header"
       >
-        {title}
+        {scope?.title ?? title}
       </AppText>
-      {context || badge ? (
+      {scopeText || badge ? (
         <View
           style={{
             flexDirection: 'row',
@@ -545,9 +583,9 @@ export function PageHeader({
             alignItems: 'center',
           }}
         >
-          {context ? (
-            <AppText variant="body" tone="secondary">
-              {context}
+          {scopeText ? (
+            <AppText testID={scope?.testID} variant="body" tone="secondary">
+              {scopeText}
             </AppText>
           ) : null}
           {badge}

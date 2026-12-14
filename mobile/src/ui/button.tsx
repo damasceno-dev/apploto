@@ -35,6 +35,7 @@ export interface ButtonProps {
   readonly accessibilityLabel?: string;
   readonly leading?: ReactNode;
   readonly fullWidth?: boolean;
+  readonly compact?: boolean;
   readonly onNavigation?: boolean;
   readonly testID?: string;
 }
@@ -56,6 +57,7 @@ export const Button = forwardRef<View, ButtonProps>(function Button(
     accessibilityLabel,
     leading,
     fullWidth = false,
+    compact = false,
     onNavigation = false,
     testID,
   },
@@ -75,9 +77,10 @@ export const Button = forwardRef<View, ButtonProps>(function Button(
   const off = colors.sem.action.disabled;
   const isLink = variant === 'link';
   const container = (pressed: boolean): ViewStyle => ({
-    minHeight: isLink ? spacing.size['touch-target-min'] : spacing.size['control-height-touch'],
+    minHeight:
+      isLink || compact ? spacing.size['touch-target-min'] : spacing.size['control-height-touch'],
     minWidth: loading ? idleWidth.current : undefined,
-    paddingHorizontal: isLink ? 0 : spacing.inset['button-x'],
+    paddingHorizontal: isLink ? 0 : compact ? spacing.inline.sm : spacing.inset['button-x'],
     paddingVertical: spacing.inline.sm,
     borderRadius: radius.control,
     borderWidth: tokens.border || disabled ? spacing.size['border-width'] : 0,

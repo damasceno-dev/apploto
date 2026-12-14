@@ -1,4 +1,4 @@
-import { getSessionSessionId } from '@loto/api';
+import { getBranchUsers, getOperatorOperatorId, getSessionSessionId } from '@loto/api';
 import type { SessionEngine } from '@/session/engine';
 import { matchDestination } from '@/shell/policy';
 import { validateTimeResource } from '@/time/resources';
@@ -27,10 +27,34 @@ export async function validateDayResource(engine: SessionEngine, path: string): 
     return false;
   }
 }
+/** A guided offboard resource can only enter under fresh management authority. */
+async function validateTeamResource(engine: SessionEngine, path: string): Promise<boolean> {
+  const pathname = path.split('?')[0]!;
+  const destination = matchDestination(pathname);
+  const { scope, branch } = engine.getSnapshot();
+  if (
+    !branch ||
+    branch.role === 'Member' ||
+    !['offboard', 'offboard-member'].includes(destination?.key ?? '')
+  )
+    return false;
+  const id = pathname.split('/')[3]!;
+  const client = engine.client();
+  try {
+    const accessible =
+      destination?.key === 'offboard'
+        ? (await getOperatorOperatorId(id, { client })).data.branchId === branch.id
+        : (await getBranchUsers({ client })).data.branchUsers.some((member) => member.id === id);
+    return accessible && engine.getSnapshot().scope === scope;
+  } catch {
+    return false;
+  }
+}
 /** Every shipped feature-owned resource validator (M9 time, M5 sessions, M6 ledger, M7 review, M8 reports). Others stay refused. */
 export async function validateResource(engine: SessionEngine, path: string): Promise<boolean> {
   return (
     (await validateTimeResource(engine, path)) ||
+    (await validateTeamResource(engine, path)) ||
     (await validateDayResource(engine, path)) ||
     (await validateLedgerResource(engine, path)) ||
     (await validateManagerResource(engine, path)) ||

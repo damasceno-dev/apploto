@@ -87,7 +87,8 @@ function serve(apiUrl, appPort, controlPort) {
         });
         if (armed.remaining <= 0) armed = null;
       }
-      const search = new URL(req.url, 'http://x').search;
+      const security = /^\/(?:user(?:\/|$)|invitation(?:\/|$))/i.test(pathname);
+      const search = security ? '' : new URL(req.url, 'http://x').search;
       const entry = {
         at: new Date().toISOString(),
         client,
@@ -101,7 +102,7 @@ function serve(apiUrl, appPort, controlPort) {
         entry.keyDigest = typeof key === 'string' ? digest(key) : null;
         entry.ifMatch =
           typeof req.headers['if-match'] === 'string' ? req.headers['if-match'] : null;
-        entry.bodyDigest = digest(body);
+        entry.bodyDigest = security ? null : digest(body);
       }
       record(entry);
       // When the whole answer was handed to the app's connection (never, if the app dropped it).
@@ -112,6 +113,11 @@ function serve(apiUrl, appPort, controlPort) {
         entry.status = 503;
         res.writeHead(503, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ errorMessages: [] }));
+        return;
+      }
+      if (fault === 'drop-before') {
+        entry.forwarded = false;
+        req.socket.destroy();
         return;
       }
       const upstream = http.request(
@@ -196,7 +202,7 @@ function serve(apiUrl, appPort, controlPort) {
         if (req.method === 'POST' && req.url === '/arm') {
           const value = JSON.parse(Buffer.concat(chunks).toString() || '{}');
           if (
-            !['lose', 'fail-read', 'delay', 'omit-item'].includes(value.mode) ||
+            !['lose', 'drop-before', 'fail-read', 'delay', 'omit-item'].includes(value.mode) ||
             !value.method ||
             !value.pattern ||
             !['ios', 'android', undefined].includes(value.client)

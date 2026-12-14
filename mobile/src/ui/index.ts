@@ -52,6 +52,7 @@ export {
   DetailList,
   EmptyState,
   PageHeader,
+  RuledSection,
   Skeleton,
   SkeletonBlock,
   SummaryStrip,
@@ -80,6 +81,7 @@ export { NO_DEFAULT_PLACEHOLDER, OUT_OF_OPTIONS, Select, type SelectOption } fro
 export {
   DataTable,
   GroupedList,
+  GroupedRow,
   type Column,
   type ListItem,
   type RowLink,

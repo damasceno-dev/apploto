@@ -14,6 +14,31 @@ export const ascii = (value) =>
     .replace(/[‘’]/g, "'")
     .replace(/[“”]/g, '"')
     .replace(/[^\x20-\x7e]/g, '');
+
+const resource = (node) => node['resource-id'] ?? '';
+
+export function hasOverlay(nodes) {
+  return nodes.some(
+    (node) => resource(node) === 'surface-content' || /-backdrop$/.test(resource(node)),
+  );
+}
+
+/** Find the scroll viewport in the active Android modal window, including unnamed sheets. */
+export function overlayScroll(nodes) {
+  if (!hasOverlay(nodes)) return undefined;
+  const backdrop = nodes.find((node) => /-backdrop$/.test(resource(node)));
+  const surfaceId = backdrop ? resource(backdrop).replace(/-backdrop$/, '') : 'surface-content';
+  const surface = nodes.find((node) => resource(node) === surfaceId && node.box);
+  return (
+    nodes.find(
+      (node) =>
+        node.scrollable === 'true' &&
+        node.box &&
+        node.box[3] - node.box[1] > 120 &&
+        (!surface || (node.box[1] >= surface.box[1] && node.box[3] <= surface.box[3] + 1)),
+    ) ?? null
+  );
+}
 const plain = (selector) => (typeof selector === 'string' ? { text: selector } : (selector ?? {}));
 /** Whether a selector names an element (its resource id, or its text or description in full). */
 export function names(selector, element) {

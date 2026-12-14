@@ -45,6 +45,7 @@ export interface NoticeProps {
   /** `ResponseErrorJson.ErrorMessages` verbatim and in order — one item per string. */
   readonly messages?: readonly string[];
   readonly actions?: ReactNode;
+  readonly actionLayout?: 'wrap' | 'stack';
   /** A failure that blocks the action is announced assertively once; others politely. */
   readonly blocking?: boolean;
   readonly onDismiss?: () => void;
@@ -58,6 +59,7 @@ export function Notice({
   body,
   messages,
   actions,
+  actionLayout = 'wrap',
   blocking,
   onDismiss,
   testID,
@@ -91,7 +93,7 @@ export function Notice({
       }}
     >
       <Glyph name={glyphFor[kind]} color={tone.fg} size={18} />
-      <View style={{ flex: 1, gap: spacing.stack.sm }}>
+      <View style={{ flex: 1, minWidth: 0, gap: spacing.stack.sm }}>
         <AppText variant="body-strong">{title}</AppText>
         {text ? <AppText variant="body">{text}</AppText> : null}
         {list.length > 0 ? (
@@ -114,8 +116,8 @@ export function Notice({
         {actions || onDismiss ? (
           <View
             style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
+              flexDirection: actionLayout === 'stack' ? 'column' : 'row',
+              flexWrap: actionLayout === 'stack' ? 'nowrap' : 'wrap',
               gap: spacing.size['touch-target-gap'],
             }}
           >

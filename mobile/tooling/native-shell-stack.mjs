@@ -6,7 +6,13 @@ import { startStack, stopStack, stateEnv } from './native-stack.mjs';
 const [mode, stateFile] = process.argv.slice(2);
 if (mode === 'start') {
   try {
-    console.log('Private fixture state: ' + (await startStack()));
+    console.log(
+      'Private fixture state: ' +
+        (await startStack({
+          accountProof: stateFile === '--account-proof',
+          accountExpiryProof: stateFile === '--account-expiry-proof',
+        })),
+    );
   } catch {
     await stopStack();
     throw new Error('Owned fixture setup failed; inspect its private logs.');
@@ -23,4 +29,7 @@ if (mode === 'start') {
   process.env[stateEnv] = file;
   await stopStack();
   console.log('Stopped only the resources recorded by this fixture run.');
-} else throw new Error('Use start or stop <private-state.json>.');
+} else
+  throw new Error(
+    'Use start [--account-proof|--account-expiry-proof] or stop <private-state.json>.',
+  );

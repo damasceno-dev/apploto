@@ -10,6 +10,8 @@ import {
   type ReactNode,
 } from 'react';
 import { Keyboard, Linking } from 'react-native';
+import Constants from 'expo-constants';
+import { capabilityLinks, parseSystemLink } from '@/account/capability';
 // Expo Router's own queue of route changes (expo-router 57.0.29): `router.back()`, `push`, `replace`
 // and the rest wait there until an effect after the next render dispatches them. No public API tells
 // when one is asked; the router tests (`handoff-router.test.tsx`) cover this import.
@@ -93,8 +95,11 @@ function useShellState() {
   const address = navigationAddress(pathname, params);
   const [mode, setMode] = useState<WorkMode>('management');
   const [origins, setOrigins] = useState<readonly string[]>([]);
+  useEffect(() => capabilityLinks.guard(() => mayLeave()), [mayLeave]);
   useEffect(() => {
-    const listener = Linking.addEventListener('url', () => {
+    const listener = Linking.addEventListener('url', ({ url }) => {
+      if (parseSystemLink(url, Constants.expoConfig?.extra?.accountLinkHost).kind !== 'ordinary')
+        return;
       engine.incomingNavigation();
       setOrigins([]);
     });
@@ -565,6 +570,14 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   return session ? <ConfiguredShellProvider>{children}</ConfiguredShellProvider> : children;
 }
 function ConfiguredShellProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const previous = useRef(pathname);
+  useLayoutEffect(() => {
+    if (previous.current === '/reset-password' && pathname !== previous.current) {
+      capabilityLinks.clearPath(previous.current);
+    }
+    previous.current = pathname;
+  }, [pathname]);
   return (
     <LeaveProvider>
       <ShellStateProvider>{children}</ShellStateProvider>

@@ -1,9 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ascii, didCommand, elementOf, names } from './native-android-target.mjs';
+import {
+  ascii,
+  didCommand,
+  elementOf,
+  hasOverlay,
+  names,
+  overlayScroll,
+} from './native-android-target.mjs';
 
 const done = (command, ran, status = 'COMPLETED') => didCommand(command, { status, ran });
 const box = [0, 100, 200, 180];
+
+test('unnamed modal sheets are recognized before a bottom-edge action is touched', () => {
+  const sheet = { 'resource-id': 'surface-content', box: [0, 0, 1080, 2400] };
+  const scroll = { scrollable: 'true', box: [0, 600, 1080, 2360] };
+  assert.equal(hasOverlay([sheet, scroll]), true);
+  assert.equal(overlayScroll([sheet, scroll]), scroll);
+  assert.equal(overlayScroll([sheet]), null);
+  assert.equal(overlayScroll([scroll]), undefined);
+});
 test('a selector names an element by its whole id, or its whole text or description', () => {
   assert.ok(names({ id: 'save' }, { id: 'save' }));
   assert.ok(!names({ id: 'save' }, { id: 'save-day' }));

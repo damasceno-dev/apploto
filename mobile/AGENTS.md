@@ -34,6 +34,15 @@ Milestones for this area live in `mobile/docs/milestones.md`.
 - Build mobile components using the same design tokens and component contract (`design/specs/components/`), but let mobile own its implementation
 - Mobile clones web: the screen set and its semantics are identical (`design/docs/screens.md`); interaction patterns are platform-appropriate, and dense screens adapt to small screens instead of being redesigned
 
+## Design conformance
+
+The design folder sets the layout as well as the tokens. A screen is not done until it matches its blueprint, and correct behaviour alone does not make it done.
+
+- Before building or changing a screen, read its blueprint in `design/specs/screens/` (the README maps every screen), the contract of every component it uses in `design/specs/components/`, and the references in `design/references/`.
+- Compose screens from the shared pieces the contracts define: the compact top bar (**Menu**, compact title, avatar), PageHeader (origin link, title, a context line naming this screen's scope, such as date, account, status or mode), SummaryStrip for totals, compact grouped rows with a trailing action for lists, and ruled sections with headings. The blueprints say "not a grid of oversized Cards": do not wrap every section in a card or give every row its own full-size button.
+- Fix a deviation in the shared component when it repeats across screens, not screen by screen.
+- Close every milestone with a screenshot review of each new or changed screen on both OSs (light and dark, 375 px width, largest text size), compared with its blueprint. Record any deviation that remains, and why, in the milestone.
+
 ## M1 implementation baseline (2026-10-21)
 
 - Stable SDK line selected for NativeWind's explicit compatibility: Expo `57.0.31`, React / React DOM `19.2.3`, React Native `0.86.3`, Router `57.0.29`, NativeWind `4.2.7`, CSS interop `0.2.7`, Tailwind `3.4.19`, Reanimated `4.5.1`, Worklets `0.10.1`, safe-area-context `5.7.0`, screens `4.26.2`. Expo 58 was available, but was not used to infer NativeWind 4 compatibility. Full exact dependency/tooling pins are in `package.json` and the lockfile.

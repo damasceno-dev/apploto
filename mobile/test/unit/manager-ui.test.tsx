@@ -6,7 +6,7 @@ import { ShellProvider } from '../../src/shell/provider';
 import { ToastProvider } from '../../src/ui';
 import { ManagerSurface, type ManagerSurfaceKey } from '../../src/manager/surface';
 import { nativeDeviceStore } from '../../src/storage/native';
-import { deferred, rig } from './support';
+import { deferred, response, rig } from './support';
 import { renderThemed } from './ui/support';
 import { ids, managerServer } from './manager-server';
 
@@ -96,6 +96,41 @@ const press = async (testID: string) => {
 };
 
 describe('Fila de trabalho', () => {
+  it('checks at most 50 operator grants and shows that the read is partial', async () => {
+    const { r, server } = await setup();
+    const operators = Array.from({ length: 51 }, (_, index) => ({
+      id: `50000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+      name: `Operador ${index + 1}`,
+    }));
+    const withoutTerminal = operators[49]!;
+    const terminal = { id: ids.box, name: 'Caixa de teste', type: 'Terminal' };
+    r.intercept(async (path, init) => {
+      if (path === '/operator') return response({ operators });
+      if (path === '/account') return response({ accounts: [terminal] });
+      if (/^\/operator\/[^/]+\/accounts$/.test(path)) {
+        return response({
+          operatorAccounts: path.includes(withoutTerminal.id)
+            ? []
+            : [{ accountId: terminal.id, accountType: 'Terminal' }],
+        });
+      }
+      return server.handle(path, init, r.calls);
+    });
+
+    mount(r, 'queue');
+    expect(
+      await screen.findByText(
+        `Até 50 de 51 operadores verificados por leitura. ${withoutTerminal.name}`,
+      ),
+    ).toBeTruthy();
+    expect(r.calls.filter(({ path }) => /^\/operator\/[^/]+\/accounts$/.test(path))).toHaveLength(
+      50,
+    );
+    expect(r.calls.some(({ path }) => path === `/operator/${operators[50]!.id}/accounts`)).toBe(
+      false,
+    );
+  });
+
   it('refuses a Member before any read', async () => {
     const { r } = await setup('Member');
     mount(r, 'queue');
@@ -893,15 +928,17 @@ describe('Revisão independente M7', () => {
     expect(target).not.toContain('"from"');
   });
 
-  it('does not offer a dead link for link requests', async () => {
+  it('opens the Operators link-request section from the queue', async () => {
     const { r, server } = await setup();
     server.add({ id: ids.s1 });
     server.state.pendingLinks = 1;
     mount(r, 'queue');
     await press('queue-open-requests');
     await waitFor(() => expect(mockRouter.push).toHaveBeenCalled());
-    expect(JSON.stringify(mockRouter.push.mock.calls[0])).not.toContain('tab=requests');
-    expect(screen.getByTestId('queue-requests-boundary')).toBeTruthy();
+    expect(mockRouter.push.mock.calls[0]![0]).toMatchObject({
+      pathname: '/gestao/operadores',
+      params: { section: 'solicitacoes' },
+    });
   });
 
   it('the official difference is the persisted row, and a failed history read cannot be cleared by the fallback', async () => {

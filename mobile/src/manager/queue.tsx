@@ -1,3 +1,4 @@
+import { OwnerChecklist } from '@/team/checklist';
 import {
   createContext,
   useCallback,
@@ -20,16 +21,19 @@ import {
   type ResponseManagerQueueJson,
   type ResponseManagerQueueNotSubmittedJson,
 } from '@loto/api';
-import { parseCalendarDate } from '@loto/core';
+import { formatDateWithWeekday, parseCalendarDate } from '@loto/core';
 import { useSession, useScopedApiClient } from '@/session/provider';
 import { useShell } from '@/shell/provider';
 import { spacing } from '@/theme/style';
+import { usePageScope } from '@/ui/page-scope';
 import {
   AppText,
   Badge,
   Button,
   Card,
   DayStepper,
+  GroupedRow,
+  RuledSection,
   EmptyState,
   Notice,
   moveFocusTo,
@@ -115,23 +119,35 @@ function CloseRow({
     <View
       ref={(view) => register(row.dailyCloseId, view)}
       testID={`queue-row-${group}-${row.dailyCloseId}`}
-      style={{ gap: spacing.stack.xs, paddingVertical: spacing.stack.sm }}
     >
-      <AppText variant="body-strong">{row.accountName}</AppText>
-      <Badge kind="status" domain="daily-close-status" value={row.status} context="Situação" />
-      <Identity row={row} group={group} />
-      {showVariance || row.varianceValue ? (
-        <AppText variant="helper" testID={`queue-variance-${group}-${row.dailyCloseId}`}>
-          {`Diferença informada pelo servidor: ${money(row.varianceValue)}`}
-        </AppText>
-      ) : null}
-      <Button
-        label={label}
-        role="link"
-        variant="secondary"
-        accessibilityLabel={`${label} — ${row.accountName}`}
-        testID={`queue-open-${group}-${row.dailyCloseId}`}
-        onPress={() => onOpen(row)}
+      <GroupedRow
+        title={row.accountName}
+        details={
+          <>
+            <Badge
+              kind="status"
+              domain="daily-close-status"
+              value={row.status}
+              context="Situação"
+            />
+            <Identity row={row} group={group} />
+            {showVariance || row.varianceValue ? (
+              <AppText variant="helper" testID={`queue-variance-${group}-${row.dailyCloseId}`}>
+                {`Diferença informada pelo servidor: ${money(row.varianceValue)}`}
+              </AppText>
+            ) : null}
+          </>
+        }
+        action={
+          <Button
+            label={label}
+            role="link"
+            variant="link"
+            accessibilityLabel={`${label} — ${row.accountName}`}
+            testID={`queue-open-${group}-${row.dailyCloseId}`}
+            onPress={() => onOpen(row)}
+          />
+        }
       />
     </View>
   );
@@ -151,25 +167,34 @@ function NotSubmittedRow({
   const id = row.dailyCloseId ?? `${row.accountId}-${row.operatorId}`;
   const register = useContext(RowRegistry);
   return (
-    <View
-      ref={(view) => register(id, view)}
-      testID={`queue-missing-${id}`}
-      style={{ gap: spacing.stack.xs, paddingVertical: spacing.stack.sm }}
-    >
-      <AppText variant="body-strong">{row.accountName}</AppText>
-      <AppText variant="helper">{`Operador: ${row.operatorName}`}</AppText>
-      {row.status ? (
-        <Badge kind="status" domain="daily-close-status" value={row.status} context="Situação" />
-      ) : (
-        <AppText variant="helper">Sem fechamento aberto.</AppText>
-      )}
-      <Button
-        label={label}
-        role="link"
-        variant="secondary"
-        accessibilityLabel={`${label} — ${row.accountName}`}
-        testID={`queue-missing-open-${id}`}
-        onPress={onOpen}
+    <View ref={(view) => register(id, view)} testID={`queue-missing-${id}`}>
+      <GroupedRow
+        title={row.accountName}
+        details={
+          <>
+            <AppText variant="helper">{`Operador: ${row.operatorName}`}</AppText>
+            {row.status ? (
+              <Badge
+                kind="status"
+                domain="daily-close-status"
+                value={row.status}
+                context="Situação"
+              />
+            ) : (
+              <AppText variant="helper">Sem fechamento aberto.</AppText>
+            )}
+          </>
+        }
+        action={
+          <Button
+            label={label}
+            role="link"
+            variant="link"
+            accessibilityLabel={`${label} — ${row.accountName}`}
+            testID={`queue-missing-open-${id}`}
+            onPress={onOpen}
+          />
+        }
       />
     </View>
   );
@@ -188,9 +213,9 @@ function Group({
   children: ReactNode;
 }) {
   return (
-    <Card title={`${title} (${count})`} testID={testID}>
+    <RuledSection title={`${title} (${count})`} testID={testID}>
       {count === 0 ? <AppText variant="helper">{empty}</AppText> : children}
-    </Card>
+    </RuledSection>
   );
 }
 
@@ -273,6 +298,13 @@ export function QueueScreen() {
     return () => clearTimeout(timer);
   }, [focusId, loaded]);
   const groups = useMemo(() => (queue.data ? queueGroups(queue.data) : null), [queue.data]);
+  const parsed = parseCalendarDate(date)!;
+  const lockDate = setting.isSuccess ? setting.data.lockDate : undefined;
+  const dateContext =
+    formatDateWithWeekday(parsed) +
+    (date === today ? ' (hoje na filial)' : '') +
+    (lockDate && !noLockSet(lockDate) ? ` · data de bloqueio ${day(lockDate)}` : '');
+  const scopeInHeader = usePageScope(dateContext, 'queue-date-context');
 
   if (!access) return <Notice kind="danger" title="Seu perfil não tem acesso a este destino." />;
   const data: ResponseManagerQueueJson | undefined = queue.data;
@@ -298,7 +330,6 @@ export function QueueScreen() {
   // A failed reconciliation read leaves the blockers UNKNOWN — never an empty list.
   const blockers =
     reconciliation.data && !reconciliation.isError ? reconciliation.data.blockers : null;
-  const parsed = parseCalendarDate(date)!;
 
   return (
     <RowRegistry.Provider value={register}>
@@ -309,9 +340,11 @@ export function QueueScreen() {
           onValueChange={(next) => goDate(String(next))}
           testID="queue-day-stepper"
         />
-        <AppText testID="queue-date-context" variant="helper">
-          {date === today ? `Hoje · ${day(date)}` : `${day(date)} (hoje é ${day(today)})`}
-        </AppText>
+        {!scopeInHeader ? (
+          <AppText testID="queue-date-context" variant="helper">
+            {dateContext}
+          </AppText>
+        ) : null}
         <Button label="Atualizar fila" variant="link" testID="queue-refresh" onPress={refreshAll} />
         <Button
           label="Dashboard"
@@ -320,6 +353,7 @@ export function QueueScreen() {
           testID="queue-open-dashboard"
           onPress={() => open('/relatorios/dashboard')}
         />
+        <OwnerChecklist />
         {batchReceipt ? (
           <Notice
             kind="success"
@@ -472,15 +506,14 @@ export function QueueScreen() {
               count={data.pendingOperatorLinkRequestCount}
             >
               {(requests.data?.items ?? []).map((r) => (
-                <AppText
+                <Button
                   key={r.id}
-                  variant="helper"
-                >{`${r.userName} · ${day(r.createdAt)}`}</AppText>
+                  ref={(view) => register(r.id, view)}
+                  label={`${r.userName} · ${day(r.createdAt)}`}
+                  variant="link"
+                  onPress={() => open(`${linkRequestsPath()}&focus=${r.id}`, r.id)}
+                />
               ))}
-              <AppText variant="helper" testID="queue-requests-boundary">
-                A resolução de cada solicitação chega no M11; aqui você vê quem pediu e abre
-                Operadores.
-              </AppText>
               <Button
                 label="Abrir Operadores"
                 role="link"

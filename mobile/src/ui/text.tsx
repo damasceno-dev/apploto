@@ -50,6 +50,7 @@ const glyphs = {
   dash: '–',
   calendar: '▦',
   menu: '≡',
+  theme: '◐',
 } as const;
 
 export function Glyph({
@@ -67,6 +68,7 @@ export function Glyph({
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden
       allowFontScaling
+      maxFontSizeMultiplier={1.5}
       style={{ color, fontSize: size, lineHeight: Math.round(size * 1.25), fontWeight: '600' }}
     >
       {glyphs[name]}

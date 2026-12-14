@@ -11,6 +11,8 @@ import { MembersScreen } from './members';
 import { OperatorsScreen } from './operators';
 import { ProductsScreen } from './products';
 import { SettingsScreen } from './settings';
+import { AddEmployee } from '@/team/add';
+import { OffboardEmployee } from '@/team/offboard';
 
 const surfaces = [
   'operators',
@@ -22,9 +24,11 @@ const surfaces = [
   'holidays',
   'settings',
   'members',
+  'employee-new',
+  'offboard',
+  'offboard-member',
 ] as const;
 export type AdminSurfaceKey = (typeof surfaces)[number];
-/** The nine M10 surfaces. The guided M11 flows (Add/Offboard employee) keep their availability. */
 export function isAdminSurface(key: DestinationKey): key is AdminSurfaceKey {
   return (surfaces as readonly string[]).includes(key);
 }
@@ -46,6 +50,9 @@ export function AdminSurface({
   const entry = destinations.find((d) => d.key === destination);
   if (!entry || !canEnter(entry, snapshot.branch.role))
     return <Notice kind="danger" title="Seu perfil não tem acesso a este destino." />;
+  if (destination === 'employee-new') return <AddEmployee />;
+  if (destination === 'offboard' || destination === 'offboard-member')
+    return <OffboardEmployee byMember={destination === 'offboard-member'} />;
   if (destination === 'operators') return <OperatorsScreen />;
   if (destination === 'assignments') return <AssignmentsScreen />;
   if (destination === 'accounts') return <AccountsScreen />;

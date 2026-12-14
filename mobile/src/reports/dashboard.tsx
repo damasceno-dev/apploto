@@ -18,7 +18,18 @@ import {
 import { useScopedApiClient, useSession } from '@/session/provider';
 import { spacing } from '@/theme/style';
 import { useTheme } from '@/theme/provider';
-import { AppText, Badge, Button, Disclosure, FilterBar, FormField, MonthField, Notice } from '@/ui';
+import {
+  AppText,
+  Badge,
+  Button,
+  Disclosure,
+  FilterBar,
+  FormField,
+  MonthField,
+  Notice,
+  SummaryStrip,
+} from '@/ui';
+import { usePageScope } from '@/ui/page-scope';
 import {
   Explanation,
   ReportRow,
@@ -144,6 +155,7 @@ export function DashboardReport() {
   const open = useOpenFromReport();
   const explicit = params.year !== undefined || params.month !== undefined;
   const ref = monthParam(today, params.year, params.month);
+  usePageScope(ref ? monthText(ref) : 'Mês inválido');
   const [staged, setStaged] = useStaged<MonthRef | null>(`${ref?.year}-${ref?.month}`, ref);
   const read = useReport<ResponseManagementOverviewJson>(
     'management-overview',
@@ -162,7 +174,7 @@ export function DashboardReport() {
       <FilterBar
         title="Mês do Dashboard"
         testID="dashboard-filters"
-        appliedSummary={[ref ? monthText(ref) : 'Mês inválido']}
+        appliedSummary={explicit && ref ? [monthText(ref)] : []}
         activeCount={explicit ? 1 : 0}
         dirty={!!staged && !!ref && !sameMonth(staged, ref)}
         applying={read.phase === 'updating'}
@@ -265,7 +277,13 @@ export function DashboardReport() {
                     />
                   }
                 >
-                  <Line>{`Para conferir: ${count(o.queue.pendingApprovalCount)} · Rejeitados: ${count(o.queue.rejectedCount)} · Não enviados: ${count(o.queue.notSubmittedCount)}`}</Line>
+                  <SummaryStrip
+                    items={[
+                      { label: 'Para conferir hoje', value: count(o.queue.pendingApprovalCount) },
+                      { label: 'Rejeitados hoje', value: count(o.queue.rejectedCount) },
+                      { label: 'Não enviados hoje', value: count(o.queue.notSubmittedCount) },
+                    ]}
+                  />
                   <Line>{`Dias anteriores — enviados: ${count(o.queue.backlogSubmittedCount)} · rejeitados: ${count(o.queue.backlogRejectedCount)} · rascunhos: ${count(o.queue.backlogDraftCount)} · ${o.queue.oldestPendingDate ? `mais antigo em ${dayText(o.queue.oldestPendingDate)}` : 'Sem pendência anterior'}`}</Line>
                   <Line>{`Rascunhos em dias desbloqueados: ${count(o.queue.unlockedDraftTransactionCount)} · Pedidos de vínculo: ${count(o.queue.pendingOperatorLinkRequestCount)}`}</Line>
                 </Section>
@@ -291,7 +309,15 @@ export function DashboardReport() {
                     </>
                   }
                 >
-                  <Line>{`Fechamentos: ${count(o.recentCloses.totalCount)} · rascunho ${count(o.recentCloses.draftCount)} · enviados ${count(o.recentCloses.submittedCount)} · aprovados ${count(o.recentCloses.approvedCount)} · rejeitados ${count(o.recentCloses.rejectedCount)}`}</Line>
+                  <SummaryStrip
+                    items={[
+                      { label: 'Fechamentos no período', value: count(o.recentCloses.totalCount) },
+                      { label: 'Rascunhos', value: count(o.recentCloses.draftCount) },
+                      { label: 'Enviados', value: count(o.recentCloses.submittedCount) },
+                      { label: 'Aprovados', value: count(o.recentCloses.approvedCount) },
+                      { label: 'Rejeitados', value: count(o.recentCloses.rejectedCount) },
+                    ]}
+                  />
                   {o.recentCloses.items.length ? (
                     <Explanation>
                       {preview(
@@ -368,10 +394,18 @@ export function DashboardReport() {
                   }
                 >
                   {o.cashVariance.status !== 'Empty' ? (
-                    <>
-                      <Line>{`Total: ${varianceText(o.cashVariance.totalVariance)} · Média: ${varianceText(o.cashVariance.meanVariance)}`}</Line>
-                      <Line>{`Maior: ${varianceText(o.cashVariance.maxVariance)} · Menor: ${varianceText(o.cashVariance.minVariance)}`}</Line>
-                    </>
+                    <SummaryStrip
+                      variant="signed"
+                      items={[
+                        {
+                          label: 'Total no período',
+                          value: varianceText(o.cashVariance.totalVariance),
+                        },
+                        { label: 'Média', value: varianceText(o.cashVariance.meanVariance) },
+                        { label: 'Maior', value: varianceText(o.cashVariance.maxVariance) },
+                        { label: 'Menor', value: varianceText(o.cashVariance.minVariance) },
+                      ]}
+                    />
                   ) : null}
                   <Line>{`Diferenças oficiais: ${count(o.cashVariance.totalCount)} · enviados ${count(o.cashVariance.submittedCount)} · aprovados ${count(o.cashVariance.approvedCount)} · rejeitados ${count(o.cashVariance.rejectedCount)}`}</Line>
                   {o.cashVariance.largestVariances.length ? (
@@ -443,7 +477,22 @@ export function DashboardReport() {
                       ? 'Nunca bloqueado.'
                       : `Data de bloqueio ${dayText(reconciliation.lockDate)}.`}
                   </Line>
-                  <Line>{`Fechamentos não aprovados: ${count(reconciliation.unapprovedCloseBlockerCount)} · Dias com rascunhos: ${count(reconciliation.draftTransactionBlockerCount)} · Movimento sem fechamento: ${count(reconciliation.missingExpectedCloseBlockerCount)}`}</Line>
+                  <SummaryStrip
+                    items={[
+                      {
+                        label: 'Fechamentos não aprovados',
+                        value: count(reconciliation.unapprovedCloseBlockerCount),
+                      },
+                      {
+                        label: 'Dias com rascunhos',
+                        value: count(reconciliation.draftTransactionBlockerCount),
+                      },
+                      {
+                        label: 'Movimento sem fechamento',
+                        value: count(reconciliation.missingExpectedCloseBlockerCount),
+                      },
+                    ]}
+                  />
                   <Explanation>A verificação final é feita no bloqueio.</Explanation>
                 </Section>
 
@@ -474,10 +523,28 @@ export function DashboardReport() {
                 >
                   {o.fiado.status !== 'Empty' ? (
                     <>
-                      <Line>{`Clientes com saldo: ${count(o.fiado.totalCount)}`}</Line>
-                      <Line>{`Dívidas em aberto: ${money(o.fiado.totalDebt)} · ${plural(o.fiado.debtorCount, 'cliente', 'clientes')}`}</Line>
-                      <Line>{`Crédito dos clientes: ${money(o.fiado.totalCredit)} · ${plural(o.fiado.creditorCount, 'cliente', 'clientes')}`}</Line>
-                      <Line>{`Em aberto por idade: ${money(o.fiado.agingOutstandingTotal)} · ${o.fiado.oldestUnpaidDate ? `venda mais antiga em aberto em ${dayText(o.fiado.oldestUnpaidDate)}` : 'Sem venda em aberto'}`}</Line>
+                      <SummaryStrip
+                        items={[
+                          { label: 'Clientes com saldo', value: count(o.fiado.totalCount) },
+                          {
+                            label: 'Dívidas em aberto',
+                            value: money(o.fiado.totalDebt),
+                            caption: plural(o.fiado.debtorCount, 'cliente', 'clientes'),
+                          },
+                          {
+                            label: 'Crédito dos clientes',
+                            value: money(o.fiado.totalCredit),
+                            caption: plural(o.fiado.creditorCount, 'cliente', 'clientes'),
+                          },
+                          {
+                            label: 'Em aberto por idade',
+                            value: money(o.fiado.agingOutstandingTotal),
+                            caption: o.fiado.oldestUnpaidDate
+                              ? `Venda mais antiga em aberto em ${dayText(o.fiado.oldestUnpaidDate)}`
+                              : 'Sem venda em aberto',
+                          },
+                        ]}
+                      />
                       {o.fiado.agingByBucket.map((bucket) => (
                         <Line key={bucket.bucket}>
                           {`${agingBucketLabels[bucket.bucket]}: ${money(bucket.value)} · ${plural(bucket.rowCount, 'venda', 'vendas')}`}
@@ -537,7 +604,19 @@ export function DashboardReport() {
                 >
                   {o.openCheques.status !== 'Empty' ? (
                     <>
-                      <Line>{`Grupos em aberto: ${count(o.openCheques.totalCount)} · lançamentos em aberto: ${count(o.openCheques.openRowCount)} · total ${money(o.openCheques.outstandingTotal)}`}</Line>
+                      <SummaryStrip
+                        items={[
+                          { label: 'Grupos em aberto', value: count(o.openCheques.totalCount) },
+                          {
+                            label: 'Lançamentos em aberto',
+                            value: count(o.openCheques.openRowCount),
+                          },
+                          {
+                            label: 'Valor em aberto',
+                            value: money(o.openCheques.outstandingTotal),
+                          },
+                        ]}
+                      />
                       <Line>
                         {o.openCheques.oldestOpenDueDate
                           ? `Vencimento em aberto mais antigo: ${dayText(o.openCheques.oldestOpenDueDate)}`
@@ -644,7 +723,18 @@ export function DashboardReport() {
                     <>
                       {o.upcomingSettlements.status !== 'Empty' ? (
                         <>
-                          <Line>{`No intervalo: ${count(o.upcomingSettlements.totalCount)} · ${money(o.upcomingSettlements.totalValue)}`}</Line>
+                          <SummaryStrip
+                            items={[
+                              {
+                                label: 'Liquidações no intervalo',
+                                value: count(o.upcomingSettlements.totalCount),
+                              },
+                              {
+                                label: 'Valor no intervalo',
+                                value: money(o.upcomingSettlements.totalValue),
+                              },
+                            ]}
+                          />
                           {[...o.upcomingSettlements.byInstrument]
                             .sort(
                               (a, b) =>
@@ -859,8 +949,21 @@ export function DashboardReport() {
                   {o.hours.status !== 'Empty' ? (
                     <>
                       <Line>{`Operadores: ${count(o.hours.totalCount)} · Em turno agora: ${count(o.hours.liveNowCount)} · Dias com saída não registrada: ${count(o.hours.unresolvedOpenCount)}${o.hours.containsInProgress ? ' · Provisório' : ''}`}</Line>
-                      <Line>{`Saldos positivos: ${count(o.hours.positiveBalanceCount)} · ${formatSignedDuration(o.hours.positiveBalanceHours)}`}</Line>
-                      <Line>{`Saldos negativos: ${count(o.hours.negativeBalanceCount)} · ${formatSignedDuration(o.hours.negativeBalanceHours)}`}</Line>
+                      <SummaryStrip
+                        variant="signed"
+                        items={[
+                          {
+                            label: 'Saldos positivos',
+                            value: formatSignedDuration(o.hours.positiveBalanceHours),
+                            caption: plural(o.hours.positiveBalanceCount, 'operador', 'operadores'),
+                          },
+                          {
+                            label: 'Saldos negativos',
+                            value: formatSignedDuration(o.hours.negativeBalanceHours),
+                            caption: plural(o.hours.negativeBalanceCount, 'operador', 'operadores'),
+                          },
+                        ]}
+                      />
                     </>
                   ) : null}
                   {o.hours.mostBehind.length ? (
@@ -939,26 +1042,60 @@ export function DashboardReport() {
                     </>
                   }
                 >
-                  <Line>{`Diferença oficial: ${varianceText(o.monthlyFinancial.officialVarianceTotal)} · ${plural(o.monthlyFinancial.officialCloseCount, 'fechamento oficial', 'fechamentos oficiais')}`}</Line>
-                  <Line>
-                    {o.monthlyFinancial.bolaoServiceFeeTotal === null ||
-                    o.monthlyFinancial.bolaoServiceFeeTotal === undefined
-                      ? 'Tarifa de bolão não configurada'
-                      : `Tarifa de bolão: ${signedMoney(o.monthlyFinancial.bolaoServiceFeeTotal)}`}
-                  </Line>
-                  <Line>
-                    {o.monthlyFinancial.specialDrawServiceFeeTotal === null ||
-                    o.monthlyFinancial.specialDrawServiceFeeTotal === undefined
-                      ? 'Tarifa especial não configurada'
-                      : `Tarifa especial: ${signedMoney(o.monthlyFinancial.specialDrawServiceFeeTotal)}`}
-                  </Line>
-                  <Line>
-                    {o.monthlyFinancial.commercialLeftoverTotal === null ||
-                    o.monthlyFinancial.commercialLeftoverTotal === undefined
-                      ? 'Sobras não configuradas'
-                      : `Sobras (perda comercial): ${signedMoney(o.monthlyFinancial.commercialLeftoverTotal)}`}
-                  </Line>
-                  <Line>{`Horas apuradas: ${hours(o.monthlyFinancial.hoursTotal)}${o.monthlyFinancial.containsInProgress ? ' · inclui horas provisórias' : ''}`}</Line>
+                  <SummaryStrip
+                    variant="signed"
+                    items={[
+                      {
+                        label: 'Diferença oficial',
+                        value: varianceText(o.monthlyFinancial.officialVarianceTotal),
+                        caption: plural(
+                          o.monthlyFinancial.officialCloseCount,
+                          'fechamento oficial',
+                          'fechamentos oficiais',
+                        ),
+                      },
+                      {
+                        label: 'Tarifa de bolão',
+                        value:
+                          o.monthlyFinancial.bolaoServiceFeeTotal == null
+                            ? null
+                            : signedMoney(o.monthlyFinancial.bolaoServiceFeeTotal),
+                        caption:
+                          o.monthlyFinancial.bolaoServiceFeeTotal == null
+                            ? 'Tarifa de bolão não configurada'
+                            : undefined,
+                      },
+                      {
+                        label: 'Tarifa especial',
+                        value:
+                          o.monthlyFinancial.specialDrawServiceFeeTotal == null
+                            ? null
+                            : signedMoney(o.monthlyFinancial.specialDrawServiceFeeTotal),
+                        caption:
+                          o.monthlyFinancial.specialDrawServiceFeeTotal == null
+                            ? 'Tarifa especial não configurada'
+                            : undefined,
+                      },
+                      {
+                        label: 'Sobras (perda comercial)',
+                        value:
+                          o.monthlyFinancial.commercialLeftoverTotal == null
+                            ? null
+                            : signedMoney(o.monthlyFinancial.commercialLeftoverTotal),
+                        caption:
+                          o.monthlyFinancial.commercialLeftoverTotal == null
+                            ? 'Sobras não configuradas'
+                            : undefined,
+                      },
+                      {
+                        label: 'Horas apuradas',
+                        value: hours(o.monthlyFinancial.hoursTotal),
+                        caption: o.monthlyFinancial.containsInProgress
+                          ? 'Inclui horas provisórias'
+                          : undefined,
+                      },
+                    ]}
+                  />
                   <Explanation>Valores distintos; não somam entre si.</Explanation>
                 </Section>
               </ReportRows>

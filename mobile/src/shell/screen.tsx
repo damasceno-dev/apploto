@@ -25,11 +25,12 @@ import { loginForm } from './login';
 import { sessionGate, platformGate } from '@/session/gate';
 import { useOptionalSession, useSession, useScopedApiClient } from '@/session/provider';
 import { useTheme } from '@/theme/provider';
-import { isCompact, spacing, layer } from '@/theme/style';
+import { spacing, layer } from '@/theme/style';
 import {
   AppText,
   Button,
   EmptyState,
+  Glyph,
   Notice,
   Overlay,
   PageHeader,
@@ -38,6 +39,8 @@ import {
 } from '@/ui';
 import { ScreenScroll } from '@/ui/screen';
 import { FocusRing, PressableBox, useFocusState } from '@/ui/focus';
+import { PageScopeProvider } from '@/ui/page-scope';
+import { TopBarAction } from '@/ui/top-bar-action';
 import { BranchPicker, IdentitySheet, PasswordLogin } from './entry';
 import { SessionMenu } from './menu';
 import { validateResource } from '@/day/resources';
@@ -57,6 +60,10 @@ import {
   fallbackPath,
 } from './policy';
 import { useShell, nativeHref } from './provider';
+import { CapabilityEntry } from '@/account/entry';
+import { capabilityLinks } from '@/account/capability';
+import { ChangePassword, ForgotPassword, Profile } from '@/account/password';
+import { OwnOperatorLinkRequest } from '@/team/link-requests';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const DevelopmentTools = __DEV__ ? require('../probes/entry-tools').DevelopmentTools : () => null;
@@ -86,15 +93,19 @@ function FocusedRoute() {
   const focused = useIsFocused();
   const navigation = navigationOf();
   const { leaving } = useShell();
+  const path = usePathname();
   // The native stack says the screen shown is going (the iOS edge swipe, its back button) when its
   // closing transition starts, before the pop is dispatched: the visit shown ends there. A screen
   // covered by another one (no longer the focused route) ends nothing.
   useEffect(() => {
     if (!navigation) return;
     return navigation.addListener('transitionStart', (event) => {
-      if (event.data?.closing && navigation.isFocused()) leaving(null);
+      if (event.data?.closing && navigation.isFocused()) {
+        if (path === '/invitation') capabilityLinks.clearPath(path);
+        leaving(null);
+      }
     });
-  }, [navigation, leaving]);
+  }, [navigation, leaving, path]);
   return focused ? <GuardedScreen /> : null;
 }
 function GuardedScreen() {
@@ -130,8 +141,8 @@ function GuardedScreen() {
   }, [path]);
   const entry = matchDestination(path);
   const capability = ['/reset-password', '/invitation'].includes(path);
-  const anonymousAvailability = capability || path === '/entrar/esqueci-senha';
-  const identityAvailability = ['/conta', '/conta/senha', '/plataforma'].includes(path);
+  const profileRoute = path === '/conta' || path === '/conta/senha';
+  const identityAvailability = profileRoute || path === '/plataforma';
   const picker = path === '/filiais';
   const identityRoute = identityAvailability || picker;
   const gate = sessionGate(snapshot, identityRoute ? 'identity' : 'branch');
@@ -161,6 +172,11 @@ function GuardedScreen() {
     snapshot.clock &&
     !['starting', 'anonymous', 'identity', 'closing'].includes(snapshot.status),
   );
+  const keepProfileView =
+    profileRoute &&
+    !!snapshot.user &&
+    verifiedEntry === verificationKey &&
+    !['starting', 'anonymous', 'closing'].includes(snapshot.status);
   const pauseTimeView =
     keepTimeView &&
     (gate !== 'allow' || snapshot.selfStatus === 'checking' || snapshot.selfStatus === 'idle');
@@ -307,32 +323,21 @@ function GuardedScreen() {
     shell,
     landAgain,
   ]);
-  if (anonymousAvailability)
-    return (
-      <IdentitySheet
-        title={
-          path === '/invitation'
-            ? 'Convite'
-            : path === '/reset-password'
-              ? 'Redefinir senha'
-              : 'Recuperar acesso'
-        }
-      >
-        <Availability title="conta e acesso" />
-        <Button label="Voltar para Entrar" onPress={() => router.replace('/')} />
-      </IdentitySheet>
-    );
+  if (capability)
+    return <CapabilityEntry path={path === '/invitation' ? '/invitation' : '/reset-password'} />;
+  if (path === '/entrar/esqueci-senha')
+    return <ForgotPassword fromProfile={params.section === 'conta'} />;
   if (gate === 'login') return <PasswordLogin />;
   if (choice.pending !== null && snapshot.user) return <BranchPicker menu={null} />;
   if (gate === 'branch') return <BranchPicker menu={<SessionMenu />} />;
   if (snapshot.status === 'starting' && loginForm(engine).get().pending) return <PasswordLogin />;
-  if ((gate === 'loading' || snapshot.status === 'starting') && !keepTimeView)
+  if ((gate === 'loading' || snapshot.status === 'starting') && !keepTimeView && !keepProfileView)
     return (
       <IdentitySheet title={snapshot.status === 'closing' ? 'Saindo…' : 'Verificando sessão…'}>
         <Skeleton />
       </IdentitySheet>
     );
-  if (gate === 'recovery' && !keepTimeView)
+  if (gate === 'recovery' && !keepTimeView && !keepProfileView)
     return (
       <IdentitySheet title="Verifique sua sessão">
         <Notice
@@ -352,6 +357,26 @@ function GuardedScreen() {
       </IdentitySheet>
     );
   if (picker) return <BranchPicker menu={<SessionMenu />} />;
+  if (profileRoute) {
+    const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
+    const title = path === '/conta' ? 'Minha conta' : 'Alterar senha';
+    const contents = path === '/conta' ? <Profile /> : <ChangePassword goBack={goBack} />;
+    return snapshot.branch ? (
+      <BranchFrame title={title} sessionPaused={gate !== 'allow'}>
+        <PageHeader
+          title={title}
+          context={path === '/conta/senha' ? snapshot.user?.email : undefined}
+          origin={{ label: path === '/conta' ? 'tela anterior' : 'minha conta', onPress: goBack }}
+        />
+        {contents}
+      </BranchFrame>
+    ) : (
+      <IdentitySheet title={title}>
+        {contents}
+        {path === '/conta' ? <Button label="Voltar" variant="link" onPress={goBack} /> : null}
+      </IdentitySheet>
+    );
+  }
   if (identityAvailability) {
     if (path === '/plataforma' && platformGate(snapshot) !== 'allow')
       return (
@@ -361,16 +386,11 @@ function GuardedScreen() {
         </IdentitySheet>
       );
     return (
-      <IdentitySheet
-        title={
-          path === '/conta'
-            ? 'Minha conta'
-            : path === '/conta/senha'
-              ? 'Alterar senha'
-              : 'Plataforma'
-        }
-      >
-        <Availability title="conta e acesso" />
+      <IdentitySheet title="Plataforma">
+        <Notice
+          kind="info"
+          title="A administração da plataforma não está disponível no aplicativo móvel."
+        />
         <Button
           label="Voltar"
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
@@ -439,7 +459,8 @@ function GuardedScreen() {
       key="screen-header"
       title={entry.title}
       focusOnMount
-      context={`${snapshot.branch.name} · ${roleLabels[snapshot.branch.role]}`}
+      scopeFromContent
+      context={ownShift ? 'Meu turno' : undefined}
       origin={
         entry.key !== homeKey(shell.mode)
           ? {
@@ -499,7 +520,9 @@ function GuardedScreen() {
                 : 'Para usar Meu turno, seu login precisa estar vinculado a um operador ativo desta filial. Seu perfil e os acessos de Gestão permanecem disponíveis. Vincule seu login em Operadores e atribua uma conta em Contas dos operadores.'
             }
           />
-          {snapshot.branch.role !== 'Member' ? (
+          {snapshot.branch.role === 'Member' ? (
+            <OwnOperatorLinkRequest />
+          ) : (
             <>
               <Button
                 label="Ir para Operadores"
@@ -516,10 +539,13 @@ function GuardedScreen() {
                 onPress={() => void shell.navigate('/gestao/fila')}
               />
             </>
-          ) : null}
+          )}
         </>
       ) : (
         <>
+          {entry.key === 'today' && snapshot.branch.role === 'Member' ? (
+            <OwnOperatorLinkRequest />
+          ) : null}
           {ownShift &&
           !isDaySurface(entry.key) &&
           !snapshot.selfContext?.availableAccounts.some((a) => a.accountType === 'Terminal') ? (
@@ -539,7 +565,11 @@ function GuardedScreen() {
                 preserveVerifiedView={keepTimeView}
               />
             ) : isAdminSurface(entry.key) ? (
-              <AdminSurface destination={entry.key} preserveVerifiedView={keepTimeView} />
+              <AdminSurface
+                key={path}
+                destination={entry.key}
+                preserveVerifiedView={keepTimeView}
+              />
             ) : isManagerSurface(entry.key) ? (
               <ManagerSurface
                 key={entry.key === 'approval' ? path : address}
@@ -589,8 +619,7 @@ function BranchFrame({
 }) {
   const { snapshot, engine, store } = useSession();
   const shell = useShell();
-  const { colors, width, fontScale } = useTheme();
-  const stackedHeader = isCompact(width, fontScale);
+  const { colors } = useTheme();
   const client = useScopedApiClient();
   const branches = useGetBranchMyBranches({
     request: { client },
@@ -701,31 +730,39 @@ function BranchFrame({
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.sem.background }}>
         <View
           style={{
+            flexDirection: 'row',
+            alignItems: 'center',
             gap: spacing.inline.sm,
+            minHeight: spacing.size['topbar-min'],
             paddingHorizontal: spacing.page['inline-compact'],
             backgroundColor: colors.sem.topbar.bg,
             borderBottomWidth: spacing.size['border-width'],
             borderBottomColor: colors.sem.topbar.border,
           }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.inline.sm }}>
-            <Button
-              ref={trigger}
-              label="Menu"
-              testID="navigation-menu"
-              variant="secondary"
-              onPress={() => setDrawer(true)}
-            />
-            {stackedHeader ? (
-              <View style={{ flex: 1 }} />
-            ) : (
-              <AppText variant="label" style={{ flex: 1 }}>
-                {title}
-              </AppText>
-            )}
-            <SessionMenu suspended={sessionPaused} />
-          </View>
-          {stackedHeader ? <AppText variant="label">{title}</AppText> : null}
+          <TopBarAction
+            ref={trigger}
+            label="Menu"
+            testID="navigation-menu"
+            onPress={() => setDrawer(true)}
+          >
+            <Glyph name="menu" color={colors.sem.text.secondary} />
+            {/* The bar stops growing at 200% text: beyond that, iOS accessibility sizes left the
+                title a column narrower than one word ("Alter / ar s…"). */}
+            <AppText variant="label" maxFontSizeMultiplier={2}>
+              Menu
+            </AppText>
+          </TopBarAction>
+          <AppText
+            variant="label"
+            numberOfLines={2}
+            align="center"
+            maxFontSizeMultiplier={2}
+            style={{ flex: 1 }}
+          >
+            {title}
+          </AppText>
+          <SessionMenu avatar suspended={sessionPaused} />
         </View>
         <ScreenScroll
           testID="branch-content"
@@ -768,7 +805,7 @@ function BranchFrame({
           {shell.notice ? (
             <Notice kind="info" title={shell.notice} onDismiss={() => shell.setNotice(null)} />
           ) : null}
-          {children}
+          <PageScopeProvider>{children}</PageScopeProvider>
         </ScreenScroll>
         {sessionPaused ? (
           <View

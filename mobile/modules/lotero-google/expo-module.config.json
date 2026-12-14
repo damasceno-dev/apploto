@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["LoteroGoogleModule"],
+    "appDelegateSubscribers": ["LoteroGoogleSubscriber"]
+  },
+  "android": {
+    "modules": ["expo.modules.loterogoogle.LoteroGoogleModule"]
+  }
+}

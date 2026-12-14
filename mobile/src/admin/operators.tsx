@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
-import type { View } from 'react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { View } from 'react-native';
 import { getOperatorOperatorId, type ResponseOperatorJson } from '@loto/api';
 import {
   useDeleteOperatorOperatorId,
@@ -10,17 +10,18 @@ import {
   usePutOperatorOperatorId,
 } from '@loto/api/queries';
 import { roleLabels } from '@loto/core';
+import { spacing } from '@/theme/style';
 import { useSession, useScopedApiClient } from '@/session/provider';
 import { useShell } from '@/shell/provider';
 import {
   AppText,
   Badge,
   Button,
-  Card,
   ConfirmDialog,
   EmptyState,
   FieldsLocked,
   FormField,
+  GroupedRow,
   moveFocusTo,
   Notice,
   Overlay,
@@ -44,6 +45,8 @@ import {
   useAdminReads,
 } from './common';
 
+import { OperatorLinkRequests } from '@/team/link-requests';
+
 export const UNLINK_CONSEQUENCE =
   'Remover o login desfaz somente o vínculo. O funcionário, o histórico, as contas atribuídas e o acesso da pessoa à filial continuam como estão.';
 const LINK_GRANTS_NOTHING =
@@ -58,7 +61,8 @@ type Editing =
   { readonly kind: 'new' } | { readonly kind: 'edit'; readonly operator: ResponseOperatorJson };
 
 export function OperatorsScreen() {
-  const params = useLocalSearchParams<{ focus?: string }>();
+  const params = useLocalSearchParams<{ focus?: string; section?: string }>();
+  const router = useRouter();
   const { snapshot, engine } = useSession();
   const client = useScopedApiClient();
   const shell = useShell();
@@ -108,8 +112,24 @@ export function OperatorsScreen() {
       await engine.recheckSelfContext();
     }
   };
+  if (params.section === 'solicitacoes')
+    return (
+      <>
+        <Button
+          label="Ver operadores"
+          variant="link"
+          onPress={() => router.setParams({ section: '', focus: '' })}
+        />
+        <OperatorLinkRequests />
+      </>
+    );
   return (
     <>
+      <Button
+        label="Solicitações de vínculo"
+        variant="link"
+        onPress={() => router.setParams({ section: 'solicitacoes' })}
+      />
       <Button
         label="Adicionar funcionário"
         onPress={() => void shell.navigate('/gestao/funcionarios/novo', true)}
@@ -162,83 +182,131 @@ export function OperatorsScreen() {
           {list.map((operator) => {
             const login = operatorLogin(operator, memberList);
             return (
-              <Card key={operator.id} title={operator.name} testID={`operator-row-${operator.id}`}>
-                {operator.id === selfId ? <Badge kind="feedback" tone="info" label="você" /> : null}
-                <AppText testID={`operator-login-${operator.id}`}>
-                  {login.kind === 'member'
-                    ? `Login: ${login.member.name} · ${login.member.email} · ${roleLabels[login.member.role]}`
-                    : login.kind === 'none'
-                      ? 'Login: Sem login'
-                      : 'Login: vinculado, mas não encontrado entre os membros ativos desta filial'}
-                </AppText>
-                <Button
-                  label={`Editar ${operator.name}`}
-                  testID={`operator-edit-${operator.id}`}
-                  disabled={!reads}
-                  ref={(node) => {
-                    if (node) rows.current.set(operator.id, node);
+              <GroupedRow
+                key={operator.id}
+                title={operator.name}
+                testID={`operator-row-${operator.id}`}
+                details={
+                  <>
+                    {operator.id === selfId ? (
+                      <Badge kind="feedback" tone="info" label="você" />
+                    ) : null}
+                    <AppText
+                      variant="helper"
+                      tone="secondary"
+                      testID={`operator-login-${operator.id}`}
+                    >
+                      {login.kind === 'member'
+                        ? `Login: ${login.member.name} · ${login.member.email} · ${roleLabels[login.member.role]}`
+                        : login.kind === 'none'
+                          ? 'Login: Sem login'
+                          : 'Login: vinculado, mas não encontrado entre os membros ativos desta filial'}
+                    </AppText>
+                  </>
+                }
+                action={
+                  <Button
+                    label="Editar"
+                    accessibilityLabel={`Editar ${operator.name}`}
+                    testID={`operator-edit-${operator.id}`}
+                    variant="link"
+                    disabled={!reads}
+                    ref={(node) => {
+                      if (node) rows.current.set(operator.id, node);
+                      else rows.current.delete(operator.id);
+                    }}
+                    onPress={() => setEditing({ kind: 'edit', operator })}
+                  />
+                }
+              >
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: spacing.inline.sm,
                   }}
-                  onPress={() => setEditing({ kind: 'edit', operator })}
-                />
-                <Button
-                  label={`Transações de ${operator.name}`}
-                  testID={`operator-summary-${operator.id}`}
-                  variant="secondary"
-                  onPress={() =>
-                    void shell.navigate(
-                      `/gestao/operadores/${operator.id}/transacoes`,
-                      true,
-                      false,
-                      operator.id,
-                    )
-                  }
-                />
-                <Button
-                  label={`Demonstrativo de ${operator.name}`}
-                  testID={`operator-statement-${operator.id}`}
-                  variant="secondary"
-                  onPress={() =>
-                    void shell.navigate(
-                      `/gestao/funcionarios/${operator.id}/demonstrativo`,
-                      true,
-                      false,
-                      operator.id,
-                    )
-                  }
-                />
-                <Button
-                  label={`Contas de ${operator.name}`}
-                  variant="secondary"
-                  onPress={() =>
-                    void shell.navigate(
-                      '/gestao/contas-dos-operadores?' +
-                        new URLSearchParams({ operatorId: operator.id }),
-                      true,
-                      false,
-                      operator.id,
-                    )
-                  }
-                />
-                <Button
-                  label={`Desligar ${operator.name}`}
-                  variant="secondary"
-                  onPress={() =>
-                    void shell.navigate(
-                      `/gestao/funcionarios/${operator.id}/desligar`,
-                      true,
-                      false,
-                      operator.id,
-                    )
-                  }
-                />
-                <Button
-                  label={`Desativar ${operator.name}`}
-                  testID={`operator-deactivate-${operator.id}`}
-                  variant="danger"
-                  disabled={!reads}
-                  onPress={() => setDeactivating(operator)}
-                />
-              </Card>
+                >
+                  <Button
+                    label="Transações"
+                    accessibilityLabel={`Transações de ${operator.name}`}
+                    testID={`operator-summary-${operator.id}`}
+                    variant="link"
+                    onPress={() =>
+                      void shell.navigate(
+                        `/gestao/operadores/${operator.id}/transacoes`,
+                        true,
+                        false,
+                        operator.id,
+                      )
+                    }
+                  />
+                  <Button
+                    label="Demonstrativo"
+                    accessibilityLabel={`Demonstrativo de ${operator.name}`}
+                    testID={`operator-statement-${operator.id}`}
+                    variant="link"
+                    onPress={() =>
+                      void shell.navigate(
+                        `/gestao/funcionarios/${operator.id}/demonstrativo`,
+                        true,
+                        false,
+                        operator.id,
+                      )
+                    }
+                  />
+                  <Button
+                    label="Contas"
+                    accessibilityLabel={`Contas de ${operator.name}`}
+                    variant="link"
+                    onPress={() =>
+                      void shell.navigate(
+                        '/gestao/contas-dos-operadores?' +
+                          new URLSearchParams({ operatorId: operator.id }),
+                        true,
+                        false,
+                        operator.id,
+                      )
+                    }
+                  />
+                  <Button
+                    label="Continuar configuração"
+                    accessibilityLabel={`Continuar configuração de ${operator.name}`}
+                    variant="link"
+                    onPress={() =>
+                      void shell.navigate(
+                        `/gestao/funcionarios/novo?operatorId=${operator.id}`,
+                        true,
+                        false,
+                        operator.id,
+                      )
+                    }
+                  />
+                  <Button
+                    label="Desligar"
+                    accessibilityLabel={`Desligar ${operator.name}`}
+                    testID={`operator-offboard-${operator.id}`}
+                    variant="link"
+                    onPress={() =>
+                      void shell.navigate(
+                        `/gestao/funcionarios/${operator.id}/desligar`,
+                        true,
+                        false,
+                        operator.id,
+                      )
+                    }
+                  />
+                  <Button
+                    label="Desativar"
+                    accessibilityLabel={`Desativar ${operator.name}`}
+                    testID={`operator-deactivate-${operator.id}`}
+                    variant="danger"
+                    compact
+                    disabled={!reads}
+                    onPress={() => setDeactivating(operator)}
+                  />
+                </View>
+              </GroupedRow>
             );
           })}
         </>

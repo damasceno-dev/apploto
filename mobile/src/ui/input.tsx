@@ -186,7 +186,11 @@ export const TextField = forwardRef<InputHandle, TextFieldProps>(function TextFi
           autoComplete: 'email',
         }
       : kind === 'password'
-        ? { ...passwordProps(passwordRole), secureTextEntry: !revealed }
+        ? {
+            ...passwordProps(passwordRole),
+            secureTextEntry: !revealed,
+            contextMenuHidden: revealed,
+          }
         : kind === 'search'
           ? { returnKeyType: 'search', autoCorrect: false }
           : kind === 'integer'

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Keyboard, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -14,7 +14,10 @@ import {
   Card,
   EmptyState,
   FormField,
+  Glyph,
   Notice,
+  Overlay,
+  PageHeader,
   SegmentedControl,
   Skeleton,
   TextField,
@@ -22,7 +25,9 @@ import {
 } from '@/ui';
 import { ScreenScroll } from '@/ui/screen';
 import { PressableBox } from '@/ui/focus';
+import { TopBarAction } from '@/ui/top-bar-action';
 import { branchForm } from './branches';
+import { useGoogleSignIn } from '@/account/google';
 import { loginForm } from './login';
 import { nativeHref, useShell } from './provider';
 
@@ -54,27 +59,54 @@ export function ThemeControl() {
 }
 export function IdentitySheet({ title, children }: { title: string; children: ReactNode }) {
   const { colors } = useTheme();
+  const [themeOpen, setThemeOpen] = useState(false);
+  const themeTrigger = useRef<View>(null);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.sem.background }}>
       <ScreenScroll
-        contentContainerStyle={{ padding: spacing.page['inline-compact'], gap: spacing.stack.lg }}
+        contentContainerStyle={{ padding: spacing.page['inline-compact'], gap: spacing.stack.sm }}
       >
         <View
           style={{
             backgroundColor: colors.sem.nav.bg,
-            padding: spacing.inset.panel,
-            gap: spacing.stack.sm,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: spacing.inline.sm,
+            minHeight: spacing.size['topbar-min'],
+            paddingHorizontal: spacing.inset.panel,
           }}
         >
-          <AppText variant="section-title" color={colors.sem.nav['text-strong']}>
+          <AppText
+            variant="section-title"
+            color={colors.sem.nav['text-strong']}
+            maxFontSizeMultiplier={1.5}
+          >
             Lotero
           </AppText>
+          <TopBarAction
+            ref={themeTrigger}
+            testID="identity-theme"
+            label="Tema"
+            onPress={() => setThemeOpen(true)}
+          >
+            <Glyph name="theme" color={colors.sem.nav['text-strong']} />
+          </TopBarAction>
         </View>
-        <ThemeControl />
-        <Card variant="sheet" title={title}>
+        <Card variant="sheet">
+          <PageHeader title={title} variant="auth" focusOnMount={false} />
           {children}
         </Card>
       </ScreenScroll>
+      <Overlay
+        title="Tema"
+        variant="bottom-sheet"
+        visible={themeOpen}
+        onDismiss={() => setThemeOpen(false)}
+        returnFocus={themeTrigger}
+      >
+        <ThemeControl />
+      </Overlay>
     </SafeAreaView>
   );
 }
@@ -102,6 +134,7 @@ export function PasswordLogin() {
   const shell = useShell();
   const router = useRouter();
   const form = loginForm(engine);
+  const google = useGoogleSignIn();
   const { email, password, pending, failure } = useSyncExternalStore(
     form.subscribe,
     form.get,
@@ -114,6 +147,7 @@ export function PasswordLogin() {
     if (failure) pass.current?.focus();
   }, [failure]);
   function submit() {
+    if (google.pending || google.form) return;
     if (!email.trim() || !password) {
       (email.trim() ? pass : emailField).current?.focus();
       return;
@@ -121,6 +155,7 @@ export function PasswordLogin() {
     Keyboard.dismiss();
     void form.submit();
   }
+  if (google.form) return <IdentitySheet title="Vincular conta">{google.form}</IdentitySheet>;
   return (
     <IdentitySheet title="Entrar">
       {snapshot.recovery && snapshot.status === 'anonymous' ? (
@@ -137,7 +172,7 @@ export function PasswordLogin() {
       {!failure && snapshot.messages.length ? (
         <Notice kind="danger" title="Não foi possível entrar" messages={snapshot.messages} />
       ) : null}
-      <FormField label="E-mail" required disabled={pending}>
+      <FormField label="E-mail" required disabled={pending || google.pending}>
         <TextField
           ref={emailField}
           testID="login-email"
@@ -149,7 +184,7 @@ export function PasswordLogin() {
           onSubmitEditing={() => pass.current?.focus()}
         />
       </FormField>
-      <FormField label="Senha" required disabled={pending}>
+      <FormField label="Senha" required disabled={pending || google.pending}>
         <TextField
           ref={pass}
           testID="login-password"
@@ -164,6 +199,7 @@ export function PasswordLogin() {
         testID="login-submit"
         label="Entrar"
         loading={pending}
+        disabled={google.pending}
         loadingLabel="Entrando…"
         fullWidth
         onPress={() => void submit()}
@@ -172,14 +208,13 @@ export function PasswordLogin() {
         label="Esqueci minha senha"
         variant="link"
         role="link"
-        disabled={pending}
+        disabled={pending || google.pending}
         onPress={() => router.push(nativeHref('/entrar/esqueci-senha'))}
       />
-      <Notice
-        kind="info"
-        title="Recuperação de acesso e Google"
-        body="Essas opções estarão disponíveis na etapa de conta e acesso. Primeiro acesso? Abra o link do convite recebido por e-mail."
-      />
+      {google.button(pending)}
+      <AppText variant="helper">
+        Primeiro acesso? Abra o link do convite recebido por e-mail.
+      </AppText>
       <DevelopmentTools />
     </IdentitySheet>
   );
@@ -208,6 +243,7 @@ export function BranchPicker({ menu }: { menu: ReactNode }) {
     if (loaded) form.list(loaded);
   }, [form, loaded]);
   async function choose(id: string, explicit = false) {
+    if (!engine.canSelectBranch()) return;
     await form.choose(id, async () => {
       if (explicit) {
         await shell.resetBranchNavigation(id);
@@ -225,6 +261,7 @@ export function BranchPicker({ menu }: { menu: ReactNode }) {
   useEffect(() => {
     if (
       branches?.length !== 1 ||
+      !engine.canSelectBranch() ||
       snapshot.status !== 'identity' ||
       !snapshot.user ||
       pending !== null
@@ -276,7 +313,10 @@ export function BranchPicker({ menu }: { menu: ReactNode }) {
           testID={`branch-${branch.id}`}
           accessibilityRole="button"
           accessibilityLabel={`${branch.name} — ${roleLabels[branch.role]}${branch.address ? `, ${branch.address}` : ''}${branch.cnpj ? `, ${formatCnpj(branch.cnpj)}` : ''}`}
-          accessibilityState={{ disabled: pending !== null, busy: pending === branch.id }}
+          accessibilityState={{
+            disabled: pending !== null || !engine.canSelectBranch(),
+            busy: pending === branch.id,
+          }}
           onPress={() => {
             if (pending === null) void choose(branch.id, true);
           }}
