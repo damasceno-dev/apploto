@@ -74,6 +74,7 @@ export function SessionBatch({
         {accountName} · {ids.length} turnos
       </h3>
       <Button
+        variant="secondary"
         disabled={refreshing}
         onClick={() => {
           setOpen(true);
@@ -95,7 +96,11 @@ export function SessionBatch({
             kind="danger"
             title="Não foi possível verificar todos os turnos."
             messages={'errorMessages' in read.error ? (read.error.errorMessages as string[]) : []}
-            actions={<Button onClick={() => void read.refetch()}>Verificar turnos</Button>}
+            actions={
+              <Button variant="secondary" onClick={() => void read.refetch()}>
+                Verificar turnos
+              </Button>
+            }
           />
         )}
         {read.isFetching && (
@@ -134,6 +139,7 @@ export function SessionBatch({
           será aprovado.
         </p>
         <Button
+          variant="primary"
           disabled={
             operation.blocked ||
             refreshing ||

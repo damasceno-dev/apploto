@@ -1,5 +1,6 @@
 'use client';
 
+import { useScreenOrigin } from '@/components/shell/screen-header';
 import {
   createContext,
   useContext,
@@ -9,13 +10,16 @@ import {
   type ReactNode,
 } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getSessionSessionIdReview,
   getTransactionTransactionId,
   getTransactionInstallmentOriginTransactionId,
   getClientClientIdFiadoStatement,
   getBankReceiptReceiptId,
+  getOperatorOperatorId,
+  getReportHourBank,
+  getReportOperatorSummary,
   type ApiClient,
   type Role,
 } from '@loto/api';
@@ -44,6 +48,12 @@ const allowedQueries = new Set([
   'mine',
   'cliente',
   'categoria',
+  'posicao',
+  'aba',
+  'base',
+  'corte',
+  'classe',
+  'extrato',
 ]);
 interface Position {
   href: string;
@@ -95,6 +105,31 @@ export async function verifyOperationalAddress(
       case 'bank-receipt':
         await getBankReceiptReceiptId(id, options);
         return true;
+      case 'operator-transactions': {
+        const query = new URL(href, 'https://navigation.invalid').searchParams;
+        const from = query.get('de') ?? '';
+        const to = query.get('ate') ?? from;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return false;
+        await getReportOperatorSummary({ OperatorId: id, DateFrom: from, DateTo: to }, options);
+        return true;
+      }
+      case 'employee-statement':
+      case 'employee-hours': {
+        // Historical (inactive) employees remain readable through the report's own 404 boundary.
+        const query = new URL(href, 'https://navigation.invalid').searchParams;
+        const year = Number(query.get('ano'));
+        const month = Number(query.get('mes'));
+        try {
+          await getOperatorOperatorId(id, options);
+        } catch (error) {
+          if (!(year >= 2000 && month >= 1 && month <= 12)) throw error;
+          await getReportHourBank(
+            { OperatorId: id, Year: year, Month: month, PageSize: 1 },
+            options,
+          );
+        }
+        return true;
+      }
       default:
         return false;
     }
@@ -129,9 +164,19 @@ function validPosition(value: Position | undefined, branch: string, role: Role):
   );
 }
 const Navigation = createContext<((target: string) => Promise<void>) | null>(null);
+const Origin = createContext<string | null>(null);
+/** The validated origin of this address (filters, page and focus included), or null. */
+/** The recorded navigation (positions and focus kept), or null outside operational screens. */
+export function useOperationalNavigate(): ((target: string) => Promise<void>) | null {
+  return useContext(Navigation);
+}
+export function useOperationalOrigin(): string | null {
+  return useContext(Origin);
+}
 
 export function OperationalNavigation({ mode, children }: { mode: WorkMode; children: ReactNode }) {
   const client = useScopedApiClient();
+  const queries = useQueryClient();
   const { snapshot } = useSession();
   const router = useRouter();
   const pathname = usePathname();
@@ -188,11 +233,30 @@ export function OperationalNavigation({ mode, children }: { mode: WorkMode; chil
   useEffect(() => {
     if (!saved.data) return;
     const position = saved.data;
-    const frame = requestAnimationFrame(() => {
+    let observer: MutationObserver | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The source row may render only after its report read completes: wait for it (bounded).
+    const restore = () => {
       window.scrollTo(0, position.scroll);
-      if (position.focus) document.getElementById(position.focus)?.focus();
+      if (!position.focus) return true;
+      const target = document.getElementById(position.focus);
+      if (!target) return false;
+      target.focus();
+      return true;
+    };
+    const frame = requestAnimationFrame(() => {
+      if (restore()) return;
+      observer = new MutationObserver(() => {
+        if (restore()) observer?.disconnect();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      timer = setTimeout(() => observer?.disconnect(), 10_000);
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      if (timer) clearTimeout(timer);
+    };
   }, [saved.data]);
   const persist = (target: string, position: Position) => {
     try {
@@ -229,25 +293,29 @@ export function OperationalNavigation({ mode, children }: { mode: WorkMode; chil
           focus: null,
         });
     }
+    // Positions are cached per address for the life of the page; drop the others so a return
+    // reads the position (focus, scroll) persisted when that address was left, not its first visit.
+    queries.removeQueries({
+      predicate: (query) =>
+        query.queryKey[0] === 'operational-return' && query.queryKey[2] !== href,
+    });
     router.push(target as never);
   }
   const origin = saved.data?.origins.at(-1);
-  const fallback = `/f/${branch}/${mode === 'management' ? 'gestao/fila' : 'turno/hoje'}`;
+  // The validated origin chain is the header's origin line (breadcrumb on wide layouts, one
+  // **Voltar para {origem}** on compact), followed through `navigate` so positions are kept.
+  const crumbs = saved.data?.origins.length
+    ? saved.data.origins.map((href) => ({
+        href,
+        label: scopedDestination(href, branch)?.title ?? 'Origem',
+      }))
+    : null;
+  useScreenOrigin(crumbs, (target) => void navigate(target));
   return (
     <Navigation.Provider value={navigate}>
-      <div className="flex flex-col gap-stack-md">
-        <ButtonLink
-          href={(origin ?? fallback) as never}
-          onClick={(event) => {
-            event.preventDefault();
-            void navigate(origin ?? fallback);
-          }}
-        >
-          Voltar{' '}
-          {origin ? `a ${scopedDestination(origin, branch)?.title ?? 'origem'}` : 'ao início'}
-        </ButtonLink>
-        {children}
-      </div>
+      <Origin.Provider value={origin ?? null}>
+        <div className="flex flex-col gap-stack-md">{children}</div>
+      </Origin.Provider>
     </Navigation.Provider>
   );
 }

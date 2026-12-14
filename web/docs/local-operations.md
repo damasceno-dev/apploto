@@ -1,6 +1,6 @@
 # Local operations development
 
-M5–M7 run as one local cycle. Local proof and independent acceptance are separate: a reviewer handoff requires all W01–W18 groups, production checks and a fresh owner scenario. The executable proof records the actual exit code, report hash, source/contract hashes and Next build ID; it refuses skipped, failed, flaky, incomplete or stale evidence. Canonical v68/design v67 reconciliation and spoken/physical-device acceptance remain separate.
+M5–M7 run as one local cycle. Local proof and independent acceptance are separate: a reviewer handoff requires all W01–W18 groups, production checks and a fresh owner scenario. The executable proof records the actual exit code, report hash, source/contract hashes and Next build ID; it refuses skipped, failed, flaky, incomplete or stale evidence. Spoken/physical-device acceptance remains separate.
 
 ## Route and contract inventory
 
@@ -29,7 +29,7 @@ Queue refreshes retain mounted forms while decisions wait for valid reads. Confi
 
 Command recovery checks run one at a time and retain uncertainty when renewal pauses writes during a read. Financial controls also disable dispatch while writes are paused. Regression coverage is in `test/unit/operational-command.test.tsx`.
 
-There is no global receipt/claim discovery endpoint. Supported workflows select a verified transaction ID or open the exact receipt returned by a command. Full OFX matching, reports, M11 setup and deployment are outside this delivery claim.
+There is no global receipt/claim discovery endpoint. Supported workflows select a verified transaction ID or open the exact receipt returned by a command. OFX matching and reports are Web M8 ([local reports](local-reports.md)); M11 setup and deployment are outside this delivery claim.
 
 ## Run and verify
 
@@ -90,4 +90,4 @@ pnpm --filter @loto/web e2e:stack start
 
 Stop only the state returned by this checkout's owned launcher. The command removes its recorded processes/containers, including an ordinary production Web process if recorded there. Restart builds current source and returns fresh resources, URLs and credentials. Temporary state is not guaranteed to survive reboot or cleanup. Other checkouts, mobile resources and user devices are not reset.
 
-`docs/check-loto-doc-sync.sh` separately reports the inherited canonical v68/design v67 review mismatch. No marker is bumped mechanically; a green operational proof is not semantic or independent acceptance.
+`docs/check-loto-doc-sync.sh` checks the canonical and design revisions separately. No marker is bumped mechanically; a green operational proof is not semantic or independent acceptance.

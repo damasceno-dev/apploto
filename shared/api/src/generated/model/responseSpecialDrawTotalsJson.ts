@@ -7,6 +7,7 @@
 import type { ResponseSpecialDrawAllocationJson } from './responseSpecialDrawAllocationJson';
 import type { ResponseSpecialDrawJson } from './responseSpecialDrawJson';
 import type { ResponseSpecialDrawTotalJson } from './responseSpecialDrawTotalJson';
+import type { ResponseSpecialFeeSourceJson } from './responseSpecialFeeSourceJson';
 
 export interface ResponseSpecialDrawTotalsJson {
   asOfDate: string;
@@ -19,4 +20,5 @@ export interface ResponseSpecialDrawTotalsJson {
   history: ResponseSpecialDrawJson[];
   draws: ResponseSpecialDrawTotalJson[];
   allocations: ResponseSpecialDrawAllocationJson[];
+  fees: ResponseSpecialFeeSourceJson[];
 }

@@ -22,6 +22,8 @@ import { bffErrorResponse, noStoreHeaders } from './responses';
 
 export const maxForwardBodyBytes = 1024 * 1024;
 export const maxGoLiveBodyBytes = 100_000_000;
+/** A 2 MiB OFX file travels as base64 (4/3) inside JSON with its account binding identifiers. */
+export const maxStatementImportBodyBytes = 3 * 1024 * 1024;
 
 /** Request headers the contract depends on; everything else (cookies, hop-by-hop) stays behind. */
 const forwardedRequestHeaders = ['accept', 'content-type'] as const;
@@ -98,7 +100,9 @@ export async function forward(
       (operation.template === '/go-live/imports' ||
         operation.template === '/go-live/imports/{id}/mapping')
         ? maxGoLiveBodyBytes
-        : maxForwardBodyBytes;
+        : operation.method === 'POST' && operation.template === '/bank-statement/import'
+          ? maxStatementImportBodyBytes
+          : maxForwardBodyBytes;
     const declared = Number(request.headers.get('content-length') ?? '0');
     if (declared > limit) return refused('body-too-large');
     const reader = request.body?.getReader();

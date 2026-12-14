@@ -315,19 +315,19 @@ The server's flow-alignment plan (`server/docs/milestones.md`, *Flow-alignment p
 - [ ] **4.9.12** **Authored 2026-11-05; semantic scope independently accepted 2026-11-08; both review markers are v67; real-app UI acceptance remains pending.** v64 report/responsibility DTO mapping, gross-shortage threshold policy, source/posting dates, append-only offsets, no payroll and bank-subledger limits are reconciled in product/catalog/copy and affected report/queue/transaction blueprints; no app UI acceptance. **P&L** by financial class and posting date, frozen locked months; **shortage tracking** per person (informational, threshold alert; unattributed opening discrepancies with or without handover listed separately, with the manager's attribution action and the pending after-lock adjustment owned by server M9.7 P7 7.3–7.4); revisions to Upcoming settlements, Open-cheque aging and Monthly financial for settlement events, per-session attribution and frozen classification.
 
 **Lane 2 — Batch D, people and go-live** *(blueprint gate: the M9.6 Phase 3, M9.8 and M10 phase each screen draws on is shipped and reconciled)*
-- [ ] **4.9.13** **Authored 2026-11-06; semantic scope independently accepted 2026-11-08; both review markers are v67; real-app UI acceptance remains pending.** **Employee statement** (sessions, differences, hours, pay items, effective-dated commission, no automatic deduction, printable) and the **special-draws catalog**.
+- [ ] **4.9.13** **Authored 2026-11-06; semantic scope independently accepted 2026-11-08; both review markers are v67; real-app UI acceptance remains pending.** **Employee statement** (sessions, differences, hours, pay items, effective-dated commission, no automatic deduction, printable) and the **special-draws catalog**. v68 (2026-12-12): the statement's special-fee list is reconciled in the product, catalog, both blueprints and copy; semantics independently accepted.
 - [ ] **4.9.14** **Authored 2026-11-06; semantic scope independently accepted 2026-11-08; both review markers are v67; real-app UI acceptance remains pending.** Hour bank: carry-over balance and manager *Pagamento/Ajuste de horas* entries, as a revision of Time-entry management and My time-entry balance.
-- [ ] **4.9.15** Authored/reconciled to M10 v68 candidate; independent review and Mobile/native evidence pending. Go-live: **Opening count** (server M9.6 Phase 3), **opening fiado balances and opening receivables** (M10 Part A) and **Access import** (M10 Part B: export guide, mapping step, dry run with explained exceptions, confirmation).
+- [ ] **4.9.15** Authored/reconciled to M10 v68; semantics independently accepted 2026-12-12, both review markers are v68; Mobile/native evidence pending. Go-live: **Opening count** (server M9.6 Phase 3), **opening fiado balances and opening receivables** (M10 Part A) and **Access import** (M10 Part B: export guide, mapping step, dry run with explained exceptions, confirmation).
 - [ ] **4.9.16** Inventory, index and checks: every new or revised screen has its row below and in `design/specs/screens/README.md`; full design-doc, contrast and doc-sync gates green; independent acceptance per batch.
 
 ### Blueprint inventory
 
 | Screen (catalog entry) | Blueprint | App milestone | Current contract (server) | Remainder |
 |---|---|---|---|---|
-| Go-live | `go-live.md` | Project M10 scoped Web; Mobile later | M10 v68 candidate + OpeningCount | Independent review; native/customer-data evidence |
-| Employee statement | `reports-and-month-lock.md` | Web/Mobile M8 | M9.8 v67 DTOs | App/native execution |
-| Special draws | `administration.md` | Web/Mobile M10 | M9.8 v67 DTOs | App/native execution |
-| Hour-bank management | `time-and-self-service.md` | Web/Mobile M9 | M9.8 v67 DTOs | App/native execution |
+| Go-live | `go-live.md` | Project M10 scoped Web; Mobile later | M10 v68 + OpeningCount | Native/customer-data evidence |
+| Employee statement | `reports-and-month-lock.md` | Web/Mobile M8 | M9.8 v67 DTOs; v68 special-fee list | App/native acceptance |
+| Special draws | `administration.md` | Web/Mobile M8 | M9.8 v67 DTOs; v68 special-fee list | App/native acceptance |
+| Hour-bank management | `time-and-self-service.md` | Web/Mobile M8 | M9.8 v67 DTOs | App/native acceptance |
 | Login | `shell-and-identity.md` | Web/Mobile M4 (Google: M11) | M8 Ph 2, 7 (password + verified Google) | — |
 | Branch picker / session | `shell-and-identity.md` | Web/Mobile M4 | M1 session; M7.7 Ph 6 branch clock; M8 profile flag | — |
 | Session menu | `shell-and-identity.md` | Web/Mobile M4 (account items: M11) | M8 Ph 2 (profile, logout); self-context | — |

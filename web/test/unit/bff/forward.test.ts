@@ -190,6 +190,44 @@ describe('forwarder target constraints', () => {
       expect(h.sent[0]?.body?.length).toBe(body.length);
     },
   );
+  it('forwards a 2 MiB OFX statement (base64 in JSON) and nothing above 3 MiB', async () => {
+    const h = harness(() => json({}));
+    const body = JSON.stringify({
+      contentBase64: 'A'.repeat(Math.ceil((2 * 1024 * 1024) / 3) * 4),
+    });
+    const { response } = await forward(
+      request('/bank-statement/import', {
+        method: 'POST',
+        body,
+        headers: { 'content-type': 'application/json' },
+      }),
+      h.cookies,
+      h.config(),
+    );
+    expect(response.status).toBe(200);
+    expect(h.sent[0]?.body?.length).toBe(body.length);
+    const over = await forward(
+      request('/bank-statement/import', {
+        method: 'POST',
+        body: 'x'.repeat(3 * 1024 * 1024 + 1),
+        headers: { 'content-type': 'application/json' },
+      }),
+      h.cookies,
+      h.config(),
+    );
+    expect(over.response.status).toBe(413);
+    const other = await forward(
+      request('/bank-statement/propose', {
+        method: 'POST',
+        body: 'x'.repeat(1024 * 1024 + 1),
+        headers: { 'content-type': 'application/json' },
+      }),
+      h.cookies,
+      h.config(),
+    );
+    expect(other.response.status).toBe(413);
+    expect(h.sent).toHaveLength(1);
+  });
   it('rejects an upload above its declared cap before forwarding', async () => {
     const h = harness(() => json({}));
     const { response } = await forward(

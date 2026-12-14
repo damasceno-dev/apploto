@@ -47,6 +47,47 @@ export function TableRegion({
   readonly className?: string;
   readonly children: ReactNode;
 }) {
+  return (
+    <section className={cn('flex min-w-0 flex-col gap-stack-sm', className)}>
+      <h2
+        ref={headingRef}
+        tabIndex={-1}
+        className="type-section-title text-text-primary outline-none focus-visible:outline-2"
+      >
+        {caption}
+      </h2>
+      {toolbar}
+      <span role="status" aria-live="polite" className="sr-only">
+        {updating ? updatingLabel : ''}
+      </span>
+      {updating ? (
+        <p className="type-helper text-text-muted" aria-hidden="true">
+          {updatingLabel}
+        </p>
+      ) : null}
+      <TableScroll label={scrollLabel} updating={updating}>
+        {children}
+      </TableScroll>
+      {footer}
+    </section>
+  );
+}
+
+/**
+ * The labelled, keyboard-scrollable region a table lives in, with a visible edge shadow on the side
+ * where more columns sit. Columns are never squeezed or dropped: the table keeps its natural width
+ * and this region scrolls.
+ */
+export function TableScroll({
+  label,
+  updating = false,
+  children,
+}: {
+  /** **Tabela de transações, role horizontalmente**. */
+  readonly label: string;
+  readonly updating?: boolean;
+  readonly children: ReactNode;
+}) {
   const scroller = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ start: false, end: false });
   useEffect(() => {
@@ -67,55 +108,36 @@ export function TableRegion({
     };
   }, []);
   return (
-    <section className={cn('flex min-w-0 flex-col gap-stack-sm', className)}>
-      <h2
-        ref={headingRef}
-        tabIndex={-1}
-        className="type-section-title text-text-primary outline-none focus-visible:outline-2"
+    <div className="relative min-w-0">
+      <div
+        ref={scroller}
+        role="region"
+        aria-label={label}
+        // Focusable so keyboard users can scroll it (only when it overflows is it a useful stop).
+        tabIndex={0}
+        className={cn(
+          'min-w-0 overflow-x-auto rounded-panel border border-border-default bg-surface-default focus-visible:outline-2 focus-visible:outline-focus-ring',
+          updating && 'opacity-60',
+        )}
       >
-        {caption}
-      </h2>
-      {toolbar}
-      <span role="status" aria-live="polite" className="sr-only">
-        {updating ? updatingLabel : ''}
-      </span>
-      {updating ? (
-        <p className="type-helper text-text-muted" aria-hidden="true">
-          {updatingLabel}
-        </p>
-      ) : null}
-      <div className="relative min-w-0">
-        <div
-          ref={scroller}
-          role="region"
-          aria-label={scrollLabel}
-          // Focusable so keyboard users can scroll it (only when it overflows is it a useful stop).
-          tabIndex={0}
-          className={cn(
-            'min-w-0 overflow-x-auto rounded-panel border border-border-default bg-surface-default',
-            updating && 'opacity-60',
-          )}
-        >
-          {children}
-        </div>
-        {/* Visible affordance that more columns sit beyond an edge. */}
-        <span
-          aria-hidden="true"
-          className={cn(
-            'pointer-events-none absolute inset-y-px start-px w-3 rounded-s-panel shadow-raised transition-opacity',
-            edges.start ? 'opacity-100' : 'opacity-0',
-          )}
-        />
-        <span
-          aria-hidden="true"
-          className={cn(
-            'pointer-events-none absolute inset-y-px end-px w-3 rounded-e-panel shadow-raised transition-opacity',
-            edges.end ? 'opacity-100' : 'opacity-0',
-          )}
-        />
+        {children}
       </div>
-      {footer}
-    </section>
+      {/* Visible affordance that more columns sit beyond an edge. */}
+      <span
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none absolute inset-y-px start-px w-3 rounded-s-panel shadow-raised transition-opacity',
+          edges.start ? 'opacity-100' : 'opacity-0',
+        )}
+      />
+      <span
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none absolute inset-y-px end-px w-3 rounded-e-panel shadow-raised transition-opacity',
+          edges.end ? 'opacity-100' : 'opacity-0',
+        )}
+      />
+    </div>
   );
 }
 
@@ -153,12 +175,15 @@ const cellPadding =
 export function Th({
   align = 'start',
   sticky,
+  action = false,
   className,
   children,
   ...props
 }: Omit<ComponentPropsWithoutRef<'th'>, 'align'> & {
   readonly align?: 'start' | 'end';
   readonly sticky?: 'start' | 'end';
+  /** The trailing row-action column: never wraps, and stays visible at the end while scrolling. */
+  readonly action?: boolean;
 }) {
   return (
     <th
@@ -169,7 +194,8 @@ export function Th({
         'border-b border-border-subtle bg-surface-subtle type-table-header whitespace-nowrap text-text-muted',
         align === 'end' ? 'text-end' : 'text-start',
         sticky === 'start' && 'sticky start-0',
-        sticky === 'end' && 'sticky end-0',
+        (sticky === 'end' || action) && 'sticky end-0 whitespace-nowrap',
+        action && 'border-s',
         className,
       )}
     >
@@ -181,12 +207,15 @@ export function Th({
 export function Td({
   align = 'start',
   sticky,
+  action = false,
   className,
   children,
   ...props
 }: Omit<ComponentPropsWithoutRef<'td'>, 'align'> & {
   readonly align?: 'start' | 'end';
   readonly sticky?: 'start' | 'end';
+  /** The trailing row-action column: never wraps, and stays visible at the end while scrolling. */
+  readonly action?: boolean;
 }) {
   return (
     <td
@@ -196,9 +225,10 @@ export function Td({
         'border-b border-border-subtle align-top group-last/row:border-b-0',
         // Numbers never break; text cells wrap at enlarged text.
         align === 'end' ? 'text-end whitespace-nowrap tabular-nums' : 'text-start',
-        sticky && 'bg-inherit',
+        (sticky || action) && 'bg-inherit',
         sticky === 'start' && 'sticky start-0',
-        sticky === 'end' && 'sticky end-0',
+        (sticky === 'end' || action) && 'sticky end-0 whitespace-nowrap',
+        action && 'border-s',
         className,
       )}
     >

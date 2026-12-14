@@ -439,6 +439,7 @@ export * from './responseSpecialDrawAllocationJson';
 export * from './responseSpecialDrawJson';
 export * from './responseSpecialDrawTotalJson';
 export * from './responseSpecialDrawTotalsJson';
+export * from './responseSpecialFeeSourceJson';
 export * from './responseStartSessionJson';
 export * from './responseTerminalJson';
 export * from './responseTimeEntryBalanceOperatorJson';

@@ -16,8 +16,9 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   projects: [
-    { name: 'regressions', testIgnore: 'operations*.spec.ts' },
+    { name: 'regressions', testIgnore: ['operations*.spec.ts', 'reports*.spec.ts'] },
     { name: 'operations', testMatch: 'operations*.spec.ts', dependencies: ['regressions'] },
+    { name: 'reports', testMatch: 'reports*.spec.ts', dependencies: ['operations'] },
   ],
   timeout: 180_000,
   expect: { timeout: 15_000 },

@@ -208,6 +208,13 @@ export function LineIcon({ children }: { readonly children: ReactNode }) {
   return <span className="flex h-lh shrink-0 items-center">{children}</span>;
 }
 
+/**
+ * The width of a command form: two form columns (`spacing.form.column-min` + gap). Fields inside
+ * stack at that measure instead of spanning a wide content column.
+ */
+export const formMeasure =
+  'w-full max-w-[calc(2*var(--spacing-form-column-min)+var(--spacing-form-column-gap))]';
+
 /** Fields in columns at least `spacing.form.column-min` wide; they stack when two do not fit. */
 export function FormGrid({
   className,

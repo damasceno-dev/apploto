@@ -136,7 +136,7 @@ export async function apiFetch<T>(url: string, init: ApiFetchInit = {}): Promise
     data = text;
   } else if (text.length > 0) {
     try {
-      data = JSON.parse(text);
+      data = (client.parseJson ?? JSON.parse)(text);
     } catch (error) {
       throw fail('invalid-response', true, {
         status: response.status,

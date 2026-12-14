@@ -163,7 +163,13 @@ internal class EmployeeStatementSources(ServerDbContext db) : IEmployeeStatement
             .Select(e => new SpecialFeeSource(e.Id, e.SessionId, e.BranchId, e.Session.Date, e.Revision, e.Value, e.CurrentTransactionId,
                 e.Session.Status != DailyCloseStatus.Draft && (e.Value == 0 || e.CurrentTransaction != null && e.CurrentTransaction.Active && e.CurrentTransaction.Status == TransactionStatus.Active &&
                 e.CurrentTransaction.PostedMonthlyFinancialRole == MonthlyFinancialRole.SpecialDrawServiceFee && e.CurrentTransaction.PostedFinancialClass == FinancialClass.ShopFeesAndIncome),
-                e.Revisions.Where(r => r.CreatedTransactionId != null).Select(r => r.CreatedTransactionId!.Value).ToList())).ToListAsync(ct);
+                e.Revisions.Where(r => r.CreatedTransactionId != null).Select(r => r.CreatedTransactionId!.Value).ToList(),
+                e.Revisions.Select(r => new SpecialFeeRevisionState(r.Revision, r.Value, r.RecordedAt, r.CreatedTransactionId,
+                    db.EmployeeCommissionFeePostings.Where(p => p.TransactionId == r.CreatedTransactionId && p.Component == CommissionBasisComponent.SpecialDrawServiceFee)
+                        .Min(p => (DateTime?)p.PostedOn),
+                    db.Transactions.Where(t => t.Id == r.CreatedTransactionId).Select(t => t.CancelledAt).FirstOrDefault())).ToList(),
+                db.EmployeeCommissionFeePostings.Any(p => p.SessionId == e.SessionId),
+                e.Session.SubmittedAt)).ToListAsync(ct);
 
     public async Task<SpecialFeeSource?> SpecialFee(Guid branchId, Guid effectId, CancellationToken ct = default) =>
         await db.SessionFieldEffects.AsNoTracking().Where(e => e.BranchId == branchId && e.Id == effectId && e.Field == SessionCloseField.SpecialFee && e.Session.Active)

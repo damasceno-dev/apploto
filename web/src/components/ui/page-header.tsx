@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import { ArrowLeftIcon, ChevronRightIcon } from './icons';
 
@@ -24,6 +24,7 @@ export function PageHeader({
   actions,
   variant = 'record',
   focusOnMount = true,
+  onOriginNavigate,
   className,
 }: {
   readonly title: ReactNode;
@@ -35,6 +36,11 @@ export function PageHeader({
   readonly actions?: ReactNode;
   readonly variant?: 'record' | 'list' | 'auth';
   readonly focusOnMount?: boolean;
+  /**
+   * Follows an origin link through the caller's navigation (which records positions and restores
+   * focus on return) instead of a plain link visit. Modified clicks keep the native behaviour.
+   */
+  readonly onOriginNavigate?: (href: string) => void;
   readonly className?: string;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -42,6 +48,20 @@ export function PageHeader({
     if (focusOnMount) heading.current?.focus();
   }, [focusOnMount]);
   const back = origin?.at(-1);
+  const follow = (href: string) => (event: MouseEvent<HTMLAnchorElement>) => {
+    if (
+      !onOriginNavigate ||
+      event.defaultPrevented ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      event.button !== 0
+    )
+      return;
+    event.preventDefault();
+    onOriginNavigate(href);
+  };
   return (
     <header
       className={cn(
@@ -58,6 +78,7 @@ export function PageHeader({
                 <li key={crumb.href} className="flex items-center gap-inline-xs">
                   <Link
                     href={crumb.href as never}
+                    onClick={follow(crumb.href)}
                     className="text-text-link hover:text-text-link-hover hover:underline"
                   >
                     {crumb.label}
@@ -73,6 +94,7 @@ export function PageHeader({
           {back ? (
             <Link
               href={back.href as never}
+              onClick={follow(back.href)}
               className="inline-flex min-h-size-touch-target-min items-center gap-inline-xs type-helper text-text-link hover:text-text-link-hover medium:hidden"
             >
               <ArrowLeftIcon />
@@ -93,7 +115,7 @@ export function PageHeader({
             </h1>
             {status}
           </div>
-          {context ? <p className="type-body text-text-secondary">{context}</p> : null}
+          {context ? <div className="type-body text-text-secondary">{context}</div> : null}
         </div>
         {actions ? (
           <div className="flex flex-wrap items-center gap-inline-md">{actions}</div>

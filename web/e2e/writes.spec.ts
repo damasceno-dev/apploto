@@ -76,8 +76,15 @@ test('guarded update: ETag to If-Match, stale 409 verbatim with input kept and a
     JSON.stringify({ kind: 'conflict', messages: errorMessages, recovery: 'reload-and-review' }),
   );
   await expect(page.getByLabel('Horas')).toHaveValue('6');
+  // The reload is the fresh read itself: the cached version shows first, so wait for the response.
+  const reloaded = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'GET' && response.url().endsWith('/bff/api/setting'),
+  );
   await page.getByRole('button', { name: 'Recarregar e conferir' }).click();
-  await expect(page.getByTestId('setting-version')).not.toHaveText(String(saved));
+  const current = (await (await reloaded).json()) as { version: number };
+  await expect(page.getByTestId('setting-version')).toHaveText(String(current.version));
+  expect(current.version).not.toBe(saved);
   await page.getByRole('button', { name: 'Salvar configuração' }).click();
   await expect(page.getByTestId('setting-result')).toContainText('"kind":"saved"');
 });

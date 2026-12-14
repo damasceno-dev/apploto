@@ -309,6 +309,8 @@ M9.8 v67: missing hour-bank evidence reads **Não comprovado**, never a verified
 
 M9.8 v67: **Saldo sem distribuição negativo: há alocações publicadas neste período para tarifas publicadas em outro mês. O valor representa movimentos do período.** Classification divergence names the affected transaction and session, explains that commission follows the last official submission, and offers the manager-owned confer/resubmit action; never present the stale proposal as available.
 
-## Go-live — M10 candidate copy
+v68: a listed special fee reads **Oficial** or **Ainda não oficial** for the statement's date. When it has changed since, **Atual** introduces its present value and revision. The action is **Distribuir tarifa**.
+
+## Go-live — M10 copy
 
 Use **Implantação da filial**, **Contagem física inicial**, **Obrigações anteriores à implantação**, **Enviar para revisão**, **Salvar mapeamento**, **Gerar prévia**, **Confirmar ativação desta versão** and **Ativação confirmada**. Explain **Histórico desconhecido — bloqueia ativação** separately from a reviewed exclusion outside scope. **Valor original** is preserved exactly; **Valor validado de destino** is explicit, never silent rounding. A migrated Draft is not **Aprovado** and paid legacy evidence is not a new **Recebimento**. Uncertain results say **Resultado não confirmado** and preserve the exact attempt for verification. Render backend ErrorMessages verbatim; do not soften a lock, permission or precision refusal into success.

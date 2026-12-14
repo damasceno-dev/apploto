@@ -10,7 +10,8 @@ import {
 } from 'react';
 import { scopeExitEvent } from '../session/session-provider';
 import type { ApiClient } from '@loto/api';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, replaceEqualDeep } from '@tanstack/react-query';
+import { carryDecimalTexts } from '@/lib/exact-decimals';
 import {
   createBrowserApiClient,
   installBrowserApiClient,
@@ -21,7 +22,17 @@ import {
 export function createScopedQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
-      queries: { retry: shouldRetryRead, staleTime: 30_000, refetchOnWindowFocus: true },
+      queries: {
+        retry: shouldRetryRead,
+        staleTime: 30_000,
+        refetchOnWindowFocus: true,
+        // The default sharing, plus each field's exact decimal text moved onto the objects kept.
+        structuralSharing: (previous, next) => {
+          const shared = replaceEqualDeep(previous, next);
+          carryDecimalTexts(next, shared);
+          return shared;
+        },
+      },
       // Writes are never retried automatically (an idempotent replay is an explicit user action).
       mutations: { retry: 0 },
     },

@@ -49,7 +49,7 @@ Commands (from `shared/api`, or `pnpm --filter @loto/api <script>` from the root
 ### Client core contract (`src/client/`)
 
 - **Configuration is explicit and injected.** Nothing runs at import time, and `src` cannot read the environment: its tsconfig has `types: []`, so `process` and `import.meta.env` do not compile.
-  - `createApiClient({ baseUrl, getAccessToken, fetch? })` returns a frozen client. Pass it per call as `{ client }` in a generated function's last argument (`ApiRequestOptions`: `RequestInit` fields such as `signal`, `cache` and ordinary `headers`, without `method` or `body`); on a server, create one per request, and concurrent requests never share credentials.
+  - `createApiClient({ baseUrl, getAccessToken, fetch?, parseJson? })` returns a frozen client. `parseJson` replaces `JSON.parse` for successful JSON bodies only (Web keeps each field's exact decimal text with it). Pass it per call as `{ client }` in a generated function's last argument (`ApiRequestOptions`: `RequestInit` fields such as `signal`, `cache` and ordinary `headers`, without `method` or `body`); on a server, create one per request, and concurrent requests never share credentials.
   - `configureApiClient(config)` sets a process-wide default for single-credential runtimes (browser, mobile), and `clearApiClientConfiguration()` removes it.
   - Each request snapshots its client when it starts. A call with neither a per-call client nor a default rejects with `ApiConfigurationError`.
   - `baseUrl` may be an absolute origin or a same-origin prefix (for example a BFF route), and `fetch` defaults to the runtime's global, looked up per request.
