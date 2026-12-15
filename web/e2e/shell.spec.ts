@@ -132,6 +132,14 @@ test('every visible management destination resolves to its protected product or 
         '/gestao/implantacao',
         '/gestao/conferencia-extrato',
         '/gestao/sorteios-especiais',
+        '/gestao/operadores',
+        '/gestao/contas-dos-operadores',
+        '/gestao/contas',
+        '/gestao/categorias',
+        '/gestao/produtos',
+        '/gestao/feriados',
+        '/gestao/configuracoes',
+        '/gestao/membros',
       ].some((route) => link.href === `/f/${state.branches.alfa}${route}`) ||
       link.href.startsWith(`/f/${state.branches.alfa}/relatorios/`);
     const boundary = page.getByText('Esta função estará disponível em uma próxima etapa.');

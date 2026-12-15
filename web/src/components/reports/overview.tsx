@@ -37,7 +37,7 @@ import {
   useAddressState,
   useBase,
   MonthInput,
-  typeConfigurationLimit,
+  TypeConfigurationLink,
   moneyOf,
   signedMoneyOf,
   ReportFilters,
@@ -554,7 +554,7 @@ function OverviewContent({ today }: { readonly today: string }) {
                   kind="info"
                   title="Nenhum tipo de transação está classificado como cartão ou cheque."
                 >
-                  <p>{typeConfigurationLimit}</p>
+                  <TypeConfigurationLink />
                 </Notice>
               ) : (
                 <>
@@ -780,7 +780,7 @@ function OverviewContent({ today }: { readonly today: string }) {
                       <li>Nenhum tipo marcado como tarifa de sorteio especial.</li>
                     ) : null}
                   </ul>
-                  <p>{typeConfigurationLimit}</p>
+                  <TypeConfigurationLink />
                 </Notice>
               ) : null}
             </Region>

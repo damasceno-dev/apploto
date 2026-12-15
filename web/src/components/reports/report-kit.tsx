@@ -704,6 +704,13 @@ export function UpdatingNote({ read }: { readonly read: RefreshedRead }) {
   );
 }
 
-/** Category and type configuration is the Cadastros screen set (Web M10), not yet delivered. */
-export const typeConfigurationLimit =
-  'A classificação de tipos é feita em Cadastros › Categorias e tipos, que ainda não está disponível na web.';
+/** Where a type's classification is set, with this report recorded as the origin. */
+export function TypeConfigurationLink() {
+  const base = useBase();
+  return (
+    <p className="flex flex-wrap items-center gap-inline-sm">
+      <span>A classificação de cada tipo é feita em Cadastros.</span>
+      <SourceLink href={`${base}/gestao/categorias?aba=tipos`}>Abrir categorias e tipos</SourceLink>
+    </p>
+  );
+}

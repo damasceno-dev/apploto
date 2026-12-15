@@ -45,7 +45,7 @@ import {
   useAddressState,
   useBase,
   validDate,
-  typeConfigurationLimit,
+  TypeConfigurationLink,
   moneyOf,
   signedMoneyOf,
   ReportFilters,
@@ -207,7 +207,7 @@ function UpcomingContent({ today }: { readonly today: string }) {
           kind="info"
           title="Nenhum tipo de transação está classificado como cartão ou cheque."
         >
-          <p>{typeConfigurationLimit}</p>
+          <TypeConfigurationLink />
         </Notice>
       ) : (
         <>
@@ -480,7 +480,7 @@ function MonthlyFinancialContent({
                 lançamentos; uma reclassificação de período aberto exige motivo. Meses bloqueados
                 preservam os valores e a classificação registrados.
               </p>
-              <p>{typeConfigurationLimit}</p>
+              <TypeConfigurationLink />
             </details>
           </Section>
           {data.terminalDays.length === 0 &&

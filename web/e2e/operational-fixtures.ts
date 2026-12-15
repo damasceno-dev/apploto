@@ -47,7 +47,7 @@ export interface OperationalActor {
   apiOnly?: true;
 }
 
-async function capturedCapability(mailUrl: string, email: string): Promise<string> {
+export async function capturedCapability(mailUrl: string, email: string): Promise<string> {
   const origin = new URL(mailUrl);
   if (!['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname))
     throw new Error('Synthetic mail must use owned loopback capture.');

@@ -730,9 +730,9 @@ test('[B08] operator activity opens the authorized operator summary and returns 
     )
   ).data;
   await productLogin(page, f, f.manager, '/relatorios/dashboard');
-  await test.step('assert: the Dashboard links to the operator summary and to no placeholder', async () => {
+  await test.step('assert: the Dashboard links to the operator summary and asks for no type configuration', async () => {
     await expect(page.locator('section[aria-labelledby]').first()).toBeVisible();
-    // Category/type configuration is a later Web milestone: the Dashboard states it instead of linking to a placeholder.
+    // Every classification is set in this branch, so nothing sends the reader to configure a type.
     await expect(
       page.locator('section[aria-labelledby] a[href*="/gestao/categorias"]'),
     ).toHaveCount(0);
@@ -772,22 +772,21 @@ test('[B08] operator activity opens the authorized operator summary and returns 
   });
 });
 
-test('[B08] period reports state where type classification lives instead of linking to it', async ({
-  page,
-}) => {
+test('[B08] period reports link to where type classification lives', async ({ page }) => {
   const f = await operationalFixture('B08-types');
   const { year, month } = monthOf(f.today);
-  const limit =
-    'A classificação de tipos é feita em Cadastros › Categorias e tipos, que ainda não está disponível na web.';
   const categoryLinks = page.locator('main a[href*="/gestao/categorias"]');
   await productLogin(page, f, f.manager, `/relatorios/financeiro-mensal/${year}/${month}`);
-  await test.step('assert: the monthly financial report explains classification without an unavailable action', async () => {
+  await test.step('assert: the monthly financial report explains classification and links to its configuration', async () => {
     await page.getByText('Sobre as classificações').click();
-    await expect(page.getByText(limit)).toBeVisible();
-    await expect(categoryLinks).toHaveCount(0);
+    await expect(categoryLinks).toHaveCount(1);
+    await expect(categoryLinks).toHaveAttribute(
+      'href',
+      `/f/${f.branch.branchId}/gestao/categorias?aba=tipos`,
+    );
   });
   await page.goto(`${f.base}/relatorios/a-receber`);
-  await test.step('assert: upcoming settlements offer no unavailable configuration action', async () => {
+  await test.step('assert: upcoming settlements link to the configuration only when no type is classified', async () => {
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
     await expect(categoryLinks).toHaveCount(0);
@@ -803,7 +802,7 @@ test('[B08] period reports state where type classification lives instead of link
       { client: f.verifier.client },
     );
     expect(upcoming.status).toBe(200);
-    if (!upcoming.data.isConfigured) await expect(page.getByText(limit)).toBeVisible();
+    expect(upcoming.data.isConfigured).toBe(true);
   });
 });
 

@@ -182,7 +182,8 @@ export async function startStack(): Promise<string> {
   await persist({ owned: owned() });
   process.env[stateEnv] = stateFile;
 
-  const [dbPort, smtpPort, mailPort, apiPort, webPort] = await Promise.all([
+  const [dbPort, smtpPort, mailPort, apiPort, webPort, holidayPort] = await Promise.all([
+    freePort(),
     freePort(),
     freePort(),
     freePort(),
@@ -291,6 +292,16 @@ export async function startStack(): Promise<string> {
     Port: String(smtpPort),
     LocalCapture: 'true',
   };
+  // Holiday imports read this loopback stand-in, never the public services.
+  const holidays = start(
+    'node',
+    [path.join(webRoot, 'e2e/holiday-provider.mjs'), String(holidayPort)],
+    process.env,
+    webRoot,
+    path.join(directory, 'holidays.log'),
+  );
+  if (holidays.pid) pids.push(holidays.pid);
+  await persist({ owned: owned() });
   const api = start(
     'dotnet',
     [
@@ -314,6 +325,8 @@ export async function startStack(): Promise<string> {
       Token__ExpirationTimeInMinutes: String(tokenMinutes),
       AccountSecurity__ApplicationUrl: `${webUrl}/`,
       AccountSecurity__LoginRequestsPerMinute: '1000',
+      ExternalHolidaySources__BrasilApi__BaseUrl: `http://127.0.0.1:${holidayPort}/brasilapi/`,
+      ExternalHolidaySources__NagerDate__BaseUrl: `http://127.0.0.1:${holidayPort}/nager/`,
       ...Object.fromEntries(
         Object.entries(mailEnv).map(([key, value]) => [`SecurityMail__${key}`, value]),
       ),

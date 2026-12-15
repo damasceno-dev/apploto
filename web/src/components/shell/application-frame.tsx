@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { AdminSurface, adminKeys } from '@/components/admin/admin-surface';
 import { GoLiveDesk } from '@/components/go-live/go-live-desk';
 import { OperationalSurface, operationalKeys } from '@/components/operations/operational-surface';
 import { useEffect, useRef, useState } from 'react';
@@ -742,6 +743,13 @@ export function ApplicationFrame({
               ) : selfFailure !== null && entry.owner === 'shift' ? null : entry.key ===
                 'go-live' ? (
                 <GoLiveDesk today={initialDate} />
+              ) : adminKeys.has(entry.key) ? (
+                <AdminSurface
+                  key={`${session.snapshot.scope}:${pathname}`}
+                  screen={entry.key}
+                  mode={mode}
+                  today={date}
+                />
               ) : operationalKeys.has(entry.key) ? (
                 <OperationalSurface
                   key={`${session.snapshot.scope}:${pathname}:${entry.key === 'today' ? date : ''}`}

@@ -541,7 +541,7 @@ Inputs read: tokens and their README (all eight files), the 25-spec component in
 
 **Remaining design deviations.** M8: the monthly report's nine-column terminal table still scrolls inside its region at 1440 px. M4–M7 (shared fixes only): their buttons without an explicit variant still take the primary default, so several regions show more than one primary; their screens keep the fallback header without a context line; lists and tables outside M8 are not yet ui Table/Pagination.
 
-**Known limits:** no command creates a close for session-less cashbox rows, so a missing-close blocker opens that day's rows for correction. Category and type configuration is Web M10; the Dashboard states it instead of linking.
+**Known limits:** no command creates a close for session-less cashbox rows, so a missing-close blocker opens that day's rows for correction. Type classification is set in Categorias e tipos (Milestone 10), which the Dashboard and the period reports link to.
 
 **Next action:** Milestone 9.
 
@@ -568,6 +568,57 @@ Inputs read: tokens and their README (all eight files), the 25-spec component in
 ---
 
 ## Milestone 10 — Admin & Configuration
+
+**Execution status: Complete (2026-12-14).** Screens live in `web/src/components/admin`. The admin commands carry no `Idempotency-Key`, and only `PUT /setting` carries `If-Match`: each one is sent once, a lost response is read back, and nothing is resent automatically.
+
+### Phases
+
+1. **Frame and shared pieces** — dispatch, Management-only guard before any read, list, editor and confirmation patterns, single-dispatch command with read-back.
+2. **People and accounts** — Operadores, Contas dos operadores, Contas.
+3. **Clientes** — list, editor, deactivation, statement access, creation from Nova transação.
+4. **Classification and counting** — Categorias e tipos, reclassification, Produtos.
+5. **Calendar and rules** — Feriados with import, Configurações.
+6. **Access** — Membros da filial, read-only Convites.
+7. **Proof** — unit tests, A01–A16, screenshots, final gates.
+
+### Completion criteria
+
+- [x] **10.1 Frame.** Every M10 route renders a real screen with its scope in the PageHeader and one primary action. A Member is refused before any protected read; Clientes is open to every role. Loading, empty, error, saving, success and stale states exist on each list; below `breakpoint.medium` tables become grouped rows.
+- [x] **10.2 Operadores.** Login, **Sem login** and **você**; create, rename, link, unlink, deactivate; links to accounts and to the operator's records with exact return.
+- [x] **10.3 Contas dos operadores.** Picker, assign, remove, set primary; the fiado account is explained as a separate grant; empty state for an operator without accounts.
+- [x] **10.4 Contas.** Caixa with a new, existing or no fiado account and its Terminal CAIXA reference; bank account; cofre; pair, unpair, edit, deactivate. The type is immutable, busy coordination can be retried, and the OFX binding is reached on Conferência do extrato.
+- [x] **10.5 Clientes.** Full-list search with the count announced; create and edit with masks and CPF digits; deactivation for Manager/Admin; statement access rule; a client created from Nova transação returns selected to that form.
+- [x] **10.6 Categorias e tipos.** Both sections, immutable direction and category, every classification field, system types read-only with the reason, explicit **Sem classificação** and **Nenhuma**, and reclassification of the reviewed rows of an open period. The Dashboard links here.
+- [x] **10.7 Produtos.** Counting order with move up and down, partial and unknown reorder results, protected **Diferença Caixa**; nothing promised about retired products (gap AA).
+- [x] **10.8 Feriados.** Year selector, add, edit description, deactivate; import with source, preview, confirmation, counts, per-item status and provider outage.
+- [x] **10.9 Configurações.** Read-only lock date linked to the month; workday durations; no request when nothing changed; confirmation with the effect date; stale version reloaded and reviewed.
+- [x] **10.10 Membros da filial.** Role matrix, own-row and last-Admin protection with the reason; read-only Convites. Invite, resend, guided add/offboard and link requests stay with M11 and are never replaced by a direct removal.
+- [x] **10.11 Across areas.** Typed input survives a failed save and a renewal; a lost response is read back and never resent; a role or branch change closes open dialogs and ignores late answers; go-live agrees with these screens.
+
+### Acceptance — `web/e2e/admin*.spec.ts`, project `admin`, real browser and real API
+
+Every case reads the API back after a write.
+
+- [x] **A01** All routes by menu and direct link as Admin and Manager; Member refused before reads.
+- [x] **A02** Operator create, rename, link, unlink, deactivate; link conflict verbatim.
+- [x] **A03** Assign, primary, remove; the Member then sees exactly those accounts.
+- [x] **A04** Caixa with new, existing and no fiado account; pairing conflict and unpair.
+- [x] **A05** Bank account and cofre; edit; deactivation releases the pairing.
+- [x] **A06** Client create as Member, duplicate CPF, search, edit; deactivation only as Manager.
+- [x] **A07** A client created from Nova transação returns to the same form with its values kept.
+- [x] **A08** Category and type create, edit, deactivate; system types cannot be changed.
+- [x] **A09** Classification kept, changed and cleared; a past report behaves as the server defines.
+- [x] **A10** Product create and reorder, partial failure, protected product; the next count follows the new order.
+- [x] **A11** Holiday manual, import preview, import, repeated import and provider outage.
+- [x] **A12** Settings unchanged, target change, lunch change and stale version.
+- [x] **A13** Member role change by Manager and by Admin; own row and last Admin protected.
+- [x] **A14** Lost response and failed reread on a create and on an edit: no second write.
+- [x] **A15** Renewal during editing, role change with an open dialog, branch switch with a late reply.
+- [x] **A16** A new branch configured only through these screens, then a real operator day: start, sale, count and approval. Keyboard, focus return, 375 px, 200% text, both themes and axe on every admin screen.
+
+**Open items.** The server offers no recovery of a retired product (gap AA) and no cancellation of a pending invitation (gap AC). Durations are stored in hundredths of an hour, so only minutes divisible by 3 are accepted: the seeded 7h 20min (7.33) cannot be typed again once changed. `personalShortageThreshold` has no field in the Settings blueprint. Admin updates other than Configurações carry no version, so the last write wins. Invitations, guided add/offboard and link requests open their Milestone 11 notices. Spoken screen-reader and physical-touch checks were not done.
+
+**Checks.** `test:reports-proof` runs the whole suite, A01–A16 included, on a stack built from this source; commands in [local administration](local-admin.md).
 
 **Goal:** Operators, Account assignment, Accounts, Clients (also counter work), Categories & Transaction Types, Products, Holidays, Settings, and Branch members.
 

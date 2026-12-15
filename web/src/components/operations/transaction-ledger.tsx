@@ -14,6 +14,7 @@ import {
   type RequestCreateTransactionJson,
   type RequestUpdateTransactionJson,
   type ResponseCreateTransactionJson,
+  type ResponseClientJson,
   type ResponseTransactionJson,
   type TransactionStatus,
   type RequestSessionOpeningAcknowledgmentJson,
@@ -48,6 +49,7 @@ import { useFinancialCommand, useSingleDispatch } from './operation-feedback';
 import { useOperationalAccounts } from './use-operational-accounts';
 import { useRetainedCandidate } from './use-retained-candidate';
 import type { WorkMode } from '@/lib/destinations';
+import { NewClientForTransaction } from '@/components/admin/clients';
 import { ChoiceField, TextField } from './command-fields';
 import { ReceivableDetail } from './receivable-detail';
 import { OpeningAcknowledgment } from './operator-day';
@@ -334,6 +336,7 @@ export function TransactionCreate({ today, accountId }: { today: string; account
   const [account, setAccount] = useState(accountId);
   const [type, setType] = useState('');
   const [clientId, setClientId] = useState('');
+  const [newClient, setNewClient] = useState<ResponseClientJson | null>(null);
   const [amount, setAmount] = useState<CountInput>({ text: '', accepted: false });
   const [description, setDescription] = useState('');
   const [date, setDate] = useState(today);
@@ -556,10 +559,22 @@ export function TransactionCreate({ today, accountId }: { today: string; account
           options={[
             { value: '', label: 'Sem cliente selecionado' },
             ...(clients.data?.data.clients ?? []).map((x) => ({ value: x.id, label: x.name })),
+            // Confirmed by the server even if the list could not be read again.
+            ...(newClient && !clients.data?.data.clients.some((x) => x.id === newClient.id)
+              ? [{ value: newClient.id, label: newClient.name }]
+              : []),
           ]}
           onChange={(e) => setClientId(e.target.value)}
         />
       </FormField>
+      <NewClientForTransaction
+        clients={clients.data?.data.clients ?? []}
+        disabled={blocked || !clients.data}
+        onCreated={(row) => {
+          setNewClient(row);
+          setClientId(row.id);
+        }}
+      />
       <FormField label="Data (AAAA-MM-DD)">
         <Input
           value={date}
