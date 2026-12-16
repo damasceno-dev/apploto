@@ -1142,4 +1142,5 @@
 <data name="GOLIVE_SOURCE_DATE_INVALID" xml:space="preserve"><value>A data de origem está ausente ou é inválida. Resolva a evidência antes de ativar.</value></data>
   <data name="GOLIVE_OPENING_IMPORT_OWNED" xml:space="preserve"><value>Obrigações criadas pela importação são evidências de implantação e não podem ser substituídas ou canceladas pelos comandos manuais.</value></data>
   <data name="GOLIVE_IMPORT_INTERPRETATION_CONFLICT" xml:space="preserve"><value>Esta origem já foi recebida com outro perfil ou codificação. Use a interpretação registrada; a nova escolha não foi aplicada.</value></data>
+  <data name="TIMEENTRY_STALE_WRITE" xml:space="preserve"><value>O registro de ponto mudou desde a sua leitura. Atualize e tente novamente.</value></data>
 </root>

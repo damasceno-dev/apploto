@@ -53,6 +53,7 @@ const current: ResponseTimeEntryJson = {
   totalHours: 1,
   balanceHours: -7,
   isInProgress: false,
+  version: 1,
   active: true,
   createdAt: '2026-10-27T12:00:00Z',
   segments: [

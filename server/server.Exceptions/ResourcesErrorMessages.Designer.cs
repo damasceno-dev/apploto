@@ -2036,5 +2036,6 @@ namespace server.Exceptions {
         public static string GOLIVE_SOURCE_DATE_INVALID => ResourceManager.GetString("GOLIVE_SOURCE_DATE_INVALID", resourceCulture)!;
         public static string GOLIVE_OPENING_IMPORT_OWNED => ResourceManager.GetString("GOLIVE_OPENING_IMPORT_OWNED", resourceCulture)!;
         public static string GOLIVE_IMPORT_INTERPRETATION_CONFLICT => ResourceManager.GetString("GOLIVE_IMPORT_INTERPRETATION_CONFLICT", resourceCulture)!;
+        public static string TIMEENTRY_STALE_WRITE => ResourceManager.GetString("TIMEENTRY_STALE_WRITE", resourceCulture)!;
     }
 }

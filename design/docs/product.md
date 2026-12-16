@@ -1,8 +1,10 @@
 # Lotero — Product Framing (frontend)
 
 <!--
-Synced against loto-specs: v68
+Synced against loto-specs: v69
 -->
+
+> **v69 reconciliation (2026-12-15):** Reconciled `TimeEntry` optimistic concurrency (`Version` / `ETag` and optional `If-Match` returning 409 `TIMEENTRY_STALE_WRITE` on `PUT /timeentry` and `PUT /timeentry/segment/{segmentId}`) against `TimeEntryController`, `UpsertTimeEntryUseCase`, `UpdateTimeEntrySegmentUseCase`, and `@loto/api`. Both design markers are v69.
 
 > **v68 reconciliation — M10 / Design 4.9.15 (2026-11-09), special-fee sources added 2026-12-12; technical/semantic reconciliation independently accepted 2026-12-12.** Reconciled against current GoLiveController, opening/import stages, DTOs, generated clients and protected Web desk, and against `EmployeeSpecialDrawReader` and `ResponseSpecialFeeSourceJson` for the fees the employee statement now lists. Both markers are v68. Web local evidence does not imply Mobile/native, customer-data or production acceptance.
 

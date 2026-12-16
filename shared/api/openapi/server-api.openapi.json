@@ -25548,6 +25548,16 @@
         "tags": [
           "TimeEntry"
         ],
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Optional strong ETag containing the quoted decimal PostgreSQL xmin value (for example \"123\"). When supplied, the write fails with 409 Conflict if the entry changed since it was read.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -25571,6 +25581,14 @@
         "responses": {
           "200": {
             "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Strong ETag containing the quoted decimal PostgreSQL xmin value.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -25886,6 +25904,14 @@
         "responses": {
           "200": {
             "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Strong ETag containing the quoted decimal PostgreSQL xmin value.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -26154,6 +26180,14 @@
         "responses": {
           "201": {
             "description": "Created",
+            "headers": {
+              "ETag": {
+                "description": "Strong ETag containing the quoted decimal PostgreSQL xmin value.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -26297,6 +26331,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Optional strong ETag containing the quoted decimal PostgreSQL xmin value (for example \"123\"). When supplied, the write fails with 409 Conflict if the entry changed since it was read.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -26322,6 +26364,14 @@
         "responses": {
           "200": {
             "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Strong ETag containing the quoted decimal PostgreSQL xmin value.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -45140,6 +45190,7 @@
           "operatorName",
           "branchId",
           "createdAt",
+          "version",
           "active"
         ],
         "type": "object",
@@ -45200,6 +45251,10 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "uint32"
           },
           "active": {
             "type": "boolean"

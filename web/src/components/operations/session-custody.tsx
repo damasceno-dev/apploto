@@ -196,7 +196,9 @@ export function SessionCustody({
           kind="warning"
           title="Não foi possível verificar se há uma passagem pendente."
           actions={
-            <Button onClick={() => void history.refetch()}>Verificar histórico da custódia</Button>
+            <Button variant="secondary" onClick={() => void history.refetch()}>
+              Verificar histórico da custódia
+            </Button>
           }
         />
       )}
@@ -212,6 +214,7 @@ export function SessionCustody({
       {resolution.feedback}
       {resolution.uncertain && resolving && (
         <Button
+          variant="secondary"
           onClick={() =>
             void resolution.reconcile(async () => {
               const current = (await getSessionSessionIdHistory(review.id, { client })).data;
@@ -246,6 +249,7 @@ export function SessionCustody({
               }
             />
             <Button
+              variant="secondary"
               disabled={blocked || !reason.trim()}
               onClick={() => void run({ kind: 'exception', version: review.version, reason })}
             >
@@ -257,6 +261,7 @@ export function SessionCustody({
         )}
       {operation.receipt && 'incoming' in operation.receipt && operation.receipt.incoming && (
         <ButtonLink
+          variant="text"
           href={
             `/f/${snapshot.branch!.id}/fechamentos/${operation.receipt.incoming.session.id}` as never
           }
@@ -317,6 +322,7 @@ export function SessionCustody({
           )}
           <div className="flex flex-wrap gap-inline-md">
             <Button
+              variant="primary"
               disabled={
                 blocked ||
                 pending.state !== 'Offered' ||
@@ -343,6 +349,7 @@ export function SessionCustody({
               Receber caixa
             </Button>
             <Button
+              variant="danger"
               disabled={
                 blocked ||
                 pending.state !== 'Offered' ||
@@ -356,6 +363,7 @@ export function SessionCustody({
               Contestar passagem
             </Button>
             <Button
+              variant="secondary"
               disabled={blocked || !(own || manager) || !reason.trim()}
               onClick={() =>
                 void run({ kind: 'withdraw', id: pending.id, version: pending.version, reason })
@@ -368,6 +376,7 @@ export function SessionCustody({
       ) : (
         <>
           <Button
+            variant="secondary"
             disabled={!canEnd}
             onClick={() => void run({ kind: 'finish', version: review.version, reason })}
           >
@@ -388,6 +397,7 @@ export function SessionCustody({
                 />
               </FormField>
               <Button
+                variant="secondary"
                 disabled={!canEnd || directory.isError || directory.isFetching || !incoming}
                 onClick={() =>
                   void run({

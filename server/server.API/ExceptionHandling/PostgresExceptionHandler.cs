@@ -150,6 +150,12 @@ internal static class PostgresExceptionHandler
             return new ConflictException(ResourcesErrorMessages.SETTING_STALE_WRITE);
         }
 
+        if (exception is DbUpdateConcurrencyException timeEntryConcurrencyException
+            && timeEntryConcurrencyException.Entries.Any(entry => entry.Entity is TimeEntry))
+        {
+            return new ConflictException(ResourcesErrorMessages.TIMEENTRY_STALE_WRITE);
+        }
+
         // Only rewrite known Postgres unique-violation cases. Everything else
         // flows through unchanged so the generic API exception handler can decide
         if (exception is ServerException || exception is not DbUpdateException || postgresException is not

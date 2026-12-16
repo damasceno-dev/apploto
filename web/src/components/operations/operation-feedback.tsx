@@ -113,7 +113,7 @@ export function useFinancialCommand<P, R>(
               Os dados da tentativa estão guardados. Verifique a operação original antes de
               registrar outra.
             </p>
-            <Button disabled={busy} onClick={() => void run()}>
+            <Button variant="secondary" disabled={busy} onClick={() => void run()}>
               Verificar e tentar novamente
             </Button>
             <p>
@@ -125,7 +125,9 @@ export function useFinancialCommand<P, R>(
         )}
         {operation.storageProblem && (
           <Notice kind="warning" title="Não foi possível ler o registro de recuperação.">
-            <Button onClick={operation.retryStorage}>Verificar armazenamento</Button>
+            <Button variant="secondary" onClick={operation.retryStorage}>
+              Verificar armazenamento
+            </Button>
           </Notice>
         )}
         {!operation.durable && (

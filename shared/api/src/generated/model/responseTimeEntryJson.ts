@@ -23,5 +23,6 @@ export interface ResponseTimeEntryJson {
   updatedAt?: string | null;
   /** @nullable */
   updatedByUserId?: string | null;
+  version: number;
   active: boolean;
 }

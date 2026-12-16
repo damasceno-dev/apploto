@@ -65,6 +65,7 @@ export function ClaimPicker({
         disabled={disabled}
       />
       <Button
+        variant="secondary"
         disabled={disabled || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(candidate)}
         onClick={() => {
           setId(candidate);
@@ -96,6 +97,7 @@ export function ClaimPicker({
             />
           )}
           <Button
+            variant="secondary"
             disabled={
               disabled ||
               !eligible ||

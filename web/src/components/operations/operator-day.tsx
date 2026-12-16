@@ -31,7 +31,10 @@ import {
 } from '@loto/core';
 import { useSession } from '@/client/session/session-provider';
 import { useScopedApiClient } from '@/client/query/scoped-query-provider';
+import { ScreenHeader } from '@/components/shell/screen-header';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { LoadingRegion, Skeleton } from '@/components/ui/skeleton';
 import { OperationLink as ButtonLink } from './operational-navigation';
 import { Notice } from '@/components/ui/notice';
 import { FormField } from '@/components/ui/form-field';
@@ -108,10 +111,19 @@ export function OperatorDay({
     );
   if (!accounts.length)
     return <Notice kind="info" title="Você ainda não tem um terminal atribuído." />;
-  if (!loaded) return <p role="status">Verificando terminal…</p>;
+  if (!loaded)
+    return (
+      <LoadingRegion
+        loading
+        label="Verificando terminal…"
+        skeleton={<Skeleton className="h-size-control-height w-full" />}
+      />
+    );
+  const selectedAccount = accounts.find((x) => x.accountId === selected) ?? null;
+  const scope = `${formatDate(parseCalendarDate(today)!)}${selectedAccount ? ` · ${selectedAccount.accountName}` : ''}`;
   return (
     <div className="flex flex-col gap-stack-lg">
-      <p>{formatDate(parseCalendarDate(today)!)}</p>
+      <ScreenHeader context={scope} />
       {accounts.length > 1 ? (
         <FormField label="Em qual terminal você vai operar hoje?">
           <NativeSelect
@@ -131,17 +143,30 @@ export function OperatorDay({
           />
         </FormField>
       ) : (
-        <p>Terminal · {accounts[0]?.accountName}</p>
+        <p className="type-helper text-text-secondary">Terminal · {accounts[0]?.accountName}</p>
       )}
       {selected &&
         (sessions.isError ? (
           <Notice
             kind="danger"
             title="Não foi possível verificar os fechamentos."
-            actions={<Button onClick={() => void sessions.refetch()}>Tentar novamente</Button>}
+            actions={
+              <Button variant="secondary" onClick={() => void sessions.refetch()}>
+                Tentar novamente
+              </Button>
+            }
           />
         ) : !sessions.data || sessions.isFetching ? (
-          <p role="status">Verificando o próximo passo…</p>
+          <LoadingRegion
+            loading
+            label="Verificando o próximo passo…"
+            skeleton={
+              <div className="flex flex-col gap-stack-md">
+                <Skeleton className="h-size-touch-target-comfortable w-full" />
+                <Skeleton className="h-size-control-height w-full" />
+              </div>
+            }
+          />
         ) : (
           <CockpitWork today={today} selected={selected} self={self} all={sessions.data} />
         ))}
@@ -255,112 +280,158 @@ function CockpitWork({
   const mine = ownDrafts.data?.data.totalCount;
   const closeHref = (id: string, rejected = false) =>
     `${base}/fechamentos/${id}${rejected ? '/correcao' : ''}`;
+  const isMember = snapshot.branch?.role === 'Member';
   return (
-    <div className="flex flex-col gap-stack-lg">
-      <section className="rounded-panel border border-border-default p-4 flex flex-col gap-stack-sm">
-        <h2 className="type-section-title">Próximo passo</h2>
-        {!known ? (
-          <Notice
-            kind="warning"
-            title="Não foi possível verificar todos os dados do próximo passo."
-            actions={
-              <Button
-                onClick={() => {
-                  void settings.refetch();
-                  void details.refetch();
-                  void drafts.refetch();
-                  void ownDrafts.refetch();
-                }}
-              >
-                Verificar próximo passo
-              </Button>
-            }
-          />
-        ) : correction ? (
-          <>
-            <p>Fechamento de {correction.date.slice(0, 10)} precisa de correção.</p>
-            <p>
-              {correction.rejectionReason ?? 'O fechamento anterior foi corrigido; reconte este.'}
-            </p>
-            <ButtonLink href={closeHref(correction.id, true) as never}>
-              Corrigir fechamento
-            </ButtonLink>
-          </>
-        ) : earlier ? (
-          <>
-            <p>
-              Há um turno anterior ainda com custódia aberta. Confira este turno antes de iniciar
-              outro.
-            </p>
-            <ButtonLink href={closeHref(earlier.id) as never}>Ver turno anterior</ButtonLink>
-          </>
-        ) : !current ? (
-          <>
-            <p>Dia ainda não aberto.</p>
-            <ButtonLink href={`${base}/fechamentos/abrir?conta=${selected}` as never}>
-              Conferir abertura e iniciar
-            </ButtonLink>
-          </>
-        ) : current.status === 'Draft' && count! > 0 ? (
-          <>
-            <p>
-              {count} movimentações em rascunho · {mine} suas · {count! - mine!} de outros
-              operadores
-            </p>
-            <ButtonLink
-              href={
-                `${base}/transacoes?conta=${selected}&data=${today}&status=Draft&mine=${snapshot.branch?.role === 'Member' && mine! > 0}` as never
+    <div className="grid grid-cols-1 gap-stack-lg wide:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] wide:items-start">
+      <div className="flex min-w-0 flex-col gap-stack-lg wide:col-start-1 wide:row-start-1">
+        <Card variant="next-action" title="Próximo passo">
+          {!known ? (
+            <Notice
+              kind="warning"
+              title="Não foi possível verificar todos os dados do próximo passo."
+              actions={
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    void settings.refetch();
+                    void details.refetch();
+                    void drafts.refetch();
+                    void ownDrafts.refetch();
+                  }}
+                >
+                  Verificar próximo passo
+                </Button>
               }
-            >
-              {snapshot.branch?.role === 'Member' && mine === 0
-                ? 'Ver pendências de outros operadores'
-                : 'Resolver meus rascunhos'}
+            />
+          ) : correction ? (
+            <>
+              <p>Fechamento de {correction.date.slice(0, 10)} precisa de correção.</p>
+              <p>
+                {correction.rejectionReason ?? 'O fechamento anterior foi corrigido; reconte este.'}
+              </p>
+              <div>
+                <ButtonLink variant="primary" href={closeHref(correction.id, true) as never}>
+                  Corrigir fechamento
+                </ButtonLink>
+              </div>
+            </>
+          ) : earlier ? (
+            <>
+              <p>
+                Há um turno anterior ainda com custódia aberta. Confira este turno antes de iniciar
+                outro.
+              </p>
+              <div>
+                <ButtonLink variant="primary" href={closeHref(earlier.id) as never}>
+                  Ver turno anterior
+                </ButtonLink>
+              </div>
+            </>
+          ) : !current ? (
+            <>
+              <p>Dia ainda não aberto.</p>
+              <div>
+                <ButtonLink
+                  variant="primary"
+                  href={`${base}/fechamentos/abrir?conta=${selected}` as never}
+                >
+                  Conferir abertura e iniciar
+                </ButtonLink>
+              </div>
+            </>
+          ) : current.status === 'Draft' && count! > 0 ? (
+            <>
+              <p>
+                {count} movimentações em rascunho · {mine} suas · {count! - mine!} de outros
+                operadores
+              </p>
+              <div>
+                <ButtonLink
+                  variant="primary"
+                  href={
+                    `${base}/transacoes?conta=${selected}&data=${today}&status=Draft&mine=${snapshot.branch?.role === 'Member' && mine! > 0}` as never
+                  }
+                >
+                  {snapshot.branch?.role === 'Member' && mine === 0
+                    ? 'Ver pendências de outros operadores'
+                    : 'Resolver meus rascunhos'}
+                </ButtonLink>
+              </div>
+              <p className="type-helper text-text-secondary">
+                Todos os rascunhos deste caixa impedem o envio; permissões de edição continuam
+                vinculadas ao registro.
+              </p>
+            </>
+          ) : current.status === 'Draft' ? (
+            <>
+              <p>Dia aberto. Registre os movimentos e conte o caixa no fim do turno.</p>
+              <div>
+                <ButtonLink variant="primary" href={closeHref(current.id) as never}>
+                  Fechar caixa
+                </ButtonLink>
+              </div>
+            </>
+          ) : other ? (
+            <div>
+              <ButtonLink variant="primary" href={closeHref(other.id) as never}>
+                Ir para {other.accountName}, ainda aberto
+              </ButtonLink>
+            </div>
+          ) : current.status === 'Submitted' ? (
+            <>
+              <p>Aguardando aprovação do gerente.</p>
+              <div>
+                <ButtonLink variant="secondary" href={closeHref(current.id) as never}>
+                  Ver fechamento enviado
+                </ButtonLink>
+              </div>
+            </>
+          ) : (
+            <>
+              <p>Dia encerrado.</p>
+              <div>
+                <ButtonLink variant="text" href={closeHref(current.id) as never}>
+                  Ver fechamento
+                </ButtonLink>
+              </div>
+            </>
+          )}
+        </Card>
+
+        {current && (
+          <div className="flex flex-wrap items-center gap-inline-md border-t border-border-subtle pt-4">
+            <ButtonLink variant="text" href={closeHref(current.id) as never}>
+              Ver fechamento de hoje
             </ButtonLink>
-            <p>
-              Todos os rascunhos deste caixa impedem o envio; permissões de edição continuam
-              vinculadas ao registro.
-            </p>
-          </>
-        ) : current.status === 'Draft' ? (
-          <>
-            <p>Dia aberto. Registre os movimentos e conte o caixa no fim do turno.</p>
-            <ButtonLink href={closeHref(current.id) as never}>Fechar caixa</ButtonLink>
-          </>
-        ) : other ? (
-          <ButtonLink href={closeHref(other.id) as never}>
-            Ir para {other.accountName}, ainda aberto
-          </ButtonLink>
-        ) : current.status === 'Submitted' ? (
-          <>
-            <p>Aguardando aprovação do gerente.</p>
-            <ButtonLink href={closeHref(current.id) as never}>Ver fechamento enviado</ButtonLink>
-          </>
-        ) : (
-          <>
-            <p>Dia encerrado.</p>
-            <ButtonLink href={closeHref(current.id) as never}>Ver fechamento</ButtonLink>
-          </>
+          </div>
         )}
-      </section>
-      {current && (
-        <ButtonLink href={closeHref(current.id) as never}>Ver fechamento de hoje</ButtonLink>
-      )}
-      {current?.custody.custodianOperatorId &&
-        current.custody.custodianOperatorId !== self.operatorId && (
-          <Notice
-            kind="info"
-            title={`Custódia com ${current.custody.custodianOperatorName ?? 'outro operador'}.`}
+        {current?.custody.custodianOperatorId &&
+          current.custody.custodianOperatorId !== self.operatorId && (
+            <Notice
+              kind="info"
+              title={`Custódia com ${current.custody.custodianOperatorName ?? 'outro operador'}.`}
+            >
+              Receba a passagem antes de registrar movimentos neste caixa.
+            </Notice>
+          )}
+
+        <div className="flex flex-wrap gap-inline-md">
+          <ButtonLink
+            variant="secondary"
+            href={`${base}/transacoes/nova?conta=${selected}` as never}
           >
-            Receba a passagem antes de registrar movimentos neste caixa.
-          </Notice>
-        )}
-      <ButtonLink href={`${base}/transacoes/nova?conta=${selected}` as never}>
-        Nova transação
-      </ButtonLink>
-      <ButtonLink href={`${base}/transacoes/deposito-cofre?conta=${selected}` as never}>
-        Depósito Dinheiro
-      </ButtonLink>
-      <section>
+            Nova transação
+          </ButtonLink>
+          <ButtonLink
+            variant="secondary"
+            href={`${base}/transacoes/deposito-cofre?conta=${selected}` as never}
+          >
+            Depósito Dinheiro
+          </ButtonLink>
+        </div>
+      </div>
+
+      <section className="flex min-w-0 flex-col gap-stack-sm border-t border-border-subtle pt-4 wide:col-start-2 wide:row-start-1 wide:border-t-0 wide:pt-0">
         <h2 className="type-section-title">Outros caixas abertos</h2>
         {rows
           .filter(
@@ -371,14 +442,15 @@ function CockpitWork({
           )
           .map((row) => (
             <p key={row.id}>
-              <ButtonLink href={closeHref(row.id) as never}>
+              <ButtonLink variant="text" href={closeHref(row.id) as never}>
                 {row.accountName} · {dailyCloseStatusLabels[row.status]}
               </ButtonLink>
             </p>
           ))}
       </section>
-      {snapshot.branch?.role === 'Member' && (
-        <section>
+
+      {isMember && (
+        <section className="flex min-w-0 flex-col gap-stack-sm border-t border-border-subtle pt-4 wide:col-start-2 wide:row-start-2">
           <h2 className="type-section-title">Ponto</h2>
           {clock.isError ? (
             <Notice
@@ -387,18 +459,27 @@ function CockpitWork({
               messages={clock.error.errorMessages}
             />
           ) : clock.data ? (
-            <p>
+            <p className="type-body text-text-primary">
               {clock.data.data.items.some((row) => row.isInProgress)
                 ? 'Ponto em andamento'
                 : 'Fora do ponto'}
             </p>
           ) : (
-            <p>Verificando ponto…</p>
+            <LoadingRegion
+              loading
+              label="Verificando ponto…"
+              skeleton={<Skeleton className="h-size-control-height w-full" />}
+            />
           )}
-          <ButtonLink href={`${base}/turno/ponto` as never}>Abrir ponto</ButtonLink>
+          <div>
+            <ButtonLink variant="secondary" href={`${base}/turno/ponto` as never}>
+              Abrir ponto
+            </ButtonLink>
+          </div>
         </section>
       )}
-      <section>
+
+      <section className="flex min-w-0 flex-col gap-stack-sm border-t border-border-subtle pt-4 wide:col-start-1 wide:row-start-2 wide:row-span-2">
         <h2 className="type-section-title">Transações de hoje</h2>
         {ledger.isError ? (
           <Notice
@@ -407,21 +488,46 @@ function CockpitWork({
             messages={ledger.error.errorMessages}
           />
         ) : ledger.data ? (
-          ledger.data.data.items.map((row) => (
-            <p key={row.id}>
-              <ButtonLink href={`${base}/transacoes/${row.id}` as never}>
-                {row.transactionTypeName} · {amountText(row.value)} ·{' '}
-                {row.generationKind ? 'Automática · ' : ''}
-                {row.status}
-              </ButtonLink>
-            </p>
-          ))
+          <ul className="flex flex-col divide-y divide-border-subtle border-y border-border-subtle">
+            {ledger.data.data.items.map((row) => (
+              <li key={row.id} className="py-2">
+                <ButtonLink variant="text" href={`${base}/transacoes/${row.id}` as never}>
+                  {row.transactionTypeName} · {amountText(row.value)} ·{' '}
+                  {row.generationKind ? 'Automática · ' : ''}
+                  {row.status}
+                </ButtonLink>
+              </li>
+            ))}
+          </ul>
         ) : (
-          <p>Carregando transações…</p>
+          <LoadingRegion
+            loading
+            label="Carregando transações…"
+            skeleton={<Skeleton className="h-size-control-height w-full" />}
+          />
         )}
-        <ButtonLink href={`${base}/transacoes?conta=${selected}&data=${today}&mine=false` as never}>
-          Ver todas
-        </ButtonLink>
+        <div>
+          <ButtonLink
+            variant="text"
+            href={`${base}/transacoes?conta=${selected}&data=${today}&mine=false` as never}
+          >
+            Ver todas
+          </ButtonLink>
+        </div>
+      </section>
+
+      <section
+        className={`flex min-w-0 flex-col gap-stack-sm border-t border-border-subtle pt-4 wide:col-start-2 ${isMember ? 'wide:row-start-3' : 'wide:row-start-2'}`}
+      >
+        <h2 className="type-section-title">Meus números</h2>
+        <div className="flex flex-col items-start gap-stack-xs">
+          <ButtonLink variant="text" href={`${base}/turno/minhas-transacoes` as never}>
+            Minhas transações
+          </ButtonLink>
+          <ButtonLink variant="text" href={`${base}/turno/banco-de-horas` as never}>
+            Meu banco de horas
+          </ButtonLink>
+        </div>
       </section>
     </div>
   );
@@ -448,8 +554,12 @@ export function SessionOpen({
         .map((x) => ({ value: x.accountId, label: x.accountName })) ?? []);
   const [selected, setSelected] = useState(requestedAccount);
   const selectedValid = choices.some((x) => x.value === selected);
+  const selectedChoice = choices.find((x) => x.value === selected);
   return (
     <div className="flex flex-col gap-stack-md">
+      <ScreenHeader
+        context={selectedChoice ? `Caixa ${selectedChoice.label}` : 'Escolha o caixa'}
+      />
       {directory.isError && manager && (
         <Notice
           kind="danger"
@@ -513,10 +623,21 @@ export function OpeningAcknowledgment({
         kind="danger"
         title="Não foi possível verificar a abertura."
         messages={proposal.error.errorMessages}
-        actions={<Button onClick={() => void proposal.refetch()}>Verificar abertura</Button>}
+        actions={
+          <Button variant="secondary" onClick={() => void proposal.refetch()}>
+            Verificar abertura
+          </Button>
+        }
       />
     );
-  if (!proposal.data) return <p role="status">Carregando abertura…</p>;
+  if (!proposal.data)
+    return (
+      <LoadingRegion
+        loading
+        label="Carregando abertura…"
+        skeleton={<Skeleton className="h-size-control-height w-full" />}
+      />
+    );
   const value = proposal.data.data;
   const vector = value.items.map((row) => {
     const input = (different ? observed[row.productId] : undefined) ?? {
@@ -621,6 +742,7 @@ export function OpeningAcknowledgment({
       )}
       {command.feedback}
       <Button
+        variant="primary"
         disabled={blocked}
         onClick={async () => {
           const opening: RequestSessionOpeningAcknowledgmentJson = {

@@ -39,6 +39,7 @@ public static class UpsertTimeEntryMapper
                 CreatedAt = timeEntry.CreatedAt,
                 UpdatedAt = timeEntry.UpdatedAt,
                 UpdatedByUserId = timeEntry.UpdatedByUserId,
+                Version = timeEntry.Version,
                 Active = timeEntry.Active
             };
         }

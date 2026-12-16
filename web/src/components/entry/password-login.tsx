@@ -124,10 +124,12 @@ export function PasswordLogin() {
           readOnly={pending}
         />
       </FormField>
-      <Button type="submit" loading={pending} loadingLabel="Entrando…">
+      <Button type="submit" variant="primary" loading={pending} loadingLabel="Entrando…">
         Entrar
       </Button>
-      <ButtonLink href="/entrar/esqueci-senha">Esqueci minha senha</ButtonLink>
+      <ButtonLink variant="text" href="/entrar/esqueci-senha">
+        Esqueci minha senha
+      </ButtonLink>
       <Notice kind="info" title="Recuperação de acesso e Google">
         Essas opções estarão disponíveis na etapa de conta e acesso. Primeiro acesso? Abra o link do
         convite recebido por e-mail.

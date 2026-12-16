@@ -110,13 +110,13 @@
       "api: report reads match persisted sources"
     ],
     "[B08] operator activity opens the authorized operator summary and returns with focus": [
-      "assert: the Dashboard links to the operator summary and to no placeholder",
+      "assert: the Dashboard links to the operator summary and asks for no type configuration",
       "assert: the explicit return restores the Dashboard focus on the same operator",
       "api: the operator summary counts the real registrations"
     ],
-    "[B08] period reports state where type classification lives instead of linking to it": [
-      "assert: the monthly financial report explains classification without an unavailable action",
-      "assert: upcoming settlements offer no unavailable configuration action",
+    "[B08] period reports link to where type classification lives": [
+      "assert: the monthly financial report explains classification and links to its configuration",
+      "assert: upcoming settlements link to the configuration only when no type is classified",
       "api: the reports read for this branch and month"
     ]
   },

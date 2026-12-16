@@ -23,6 +23,14 @@ internal static class EntityTagHeader
         return version;
     }
 
+    public static uint? ParseOptional(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        return ParseRequired(value);
+    }
+
     public static void Set(HttpResponse response, uint version)
     {
         response.Headers.ETag = Format(version);

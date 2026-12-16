@@ -42,6 +42,7 @@ export function useRetainedCandidate<T>(
         {!dirty && draft.state.status === 'loaded' && draft.state.result.status === 'found' && (
           <Notice kind="info" title="Há dados deste formulário guardados neste dispositivo.">
             <Button
+              variant="secondary"
               disabled={!validate(draft.state.result.data)}
               onClick={() => {
                 if (
@@ -54,7 +55,9 @@ export function useRetainedCandidate<T>(
             >
               Restaurar formulário para conferir
             </Button>
-            <Button onClick={draft.clear}>Descartar formulário guardado</Button>
+            <Button variant="text" onClick={draft.clear}>
+              Descartar formulário guardado
+            </Button>
           </Notice>
         )}
       </>

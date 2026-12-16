@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { AdminSurface, adminKeys } from '@/components/admin/admin-surface';
 import { GoLiveDesk } from '@/components/go-live/go-live-desk';
 import { OperationalSurface, operationalKeys } from '@/components/operations/operational-surface';
 import { useEffect, useRef, useState } from 'react';
@@ -734,14 +735,23 @@ export function ApplicationFrame({
                   <ButtonLink href={href('operators') as never} variant="primary">
                     Ir para Operadores
                   </ButtonLink>
-                  <ButtonLink href={href('assignments') as never}>Contas dos operadores</ButtonLink>
-                  <ButtonLink href={href('queue') as never}>
+                  <ButtonLink href={href('assignments') as never} variant="secondary">
+                    Contas dos operadores
+                  </ButtonLink>
+                  <ButtonLink href={href('queue') as never} variant="text">
                     Voltar para a fila de trabalho
                   </ButtonLink>
                 </div>
               ) : selfFailure !== null && entry.owner === 'shift' ? null : entry.key ===
                 'go-live' ? (
                 <GoLiveDesk today={initialDate} />
+              ) : adminKeys.has(entry.key) ? (
+                <AdminSurface
+                  key={`${session.snapshot.scope}:${pathname}`}
+                  screen={entry.key}
+                  mode={mode}
+                  today={date}
+                />
               ) : operationalKeys.has(entry.key) ? (
                 <OperationalSurface
                   key={`${session.snapshot.scope}:${pathname}:${entry.key === 'today' ? date : ''}`}

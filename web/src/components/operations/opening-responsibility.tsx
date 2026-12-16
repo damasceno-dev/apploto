@@ -18,6 +18,7 @@ import { useScopedApiClient } from '@/client/query/scoped-query-provider';
 import { useSession } from '@/client/session/session-provider';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
+import { LoadingRegion, Skeleton } from '@/components/ui/skeleton';
 import { ChoiceField, TextField } from './command-fields';
 import { useSingleDispatch, useFinancialCommand } from './operation-feedback';
 
@@ -124,7 +125,11 @@ function ResponsibilityContent({
         />
       )}
       {!value ? (
-        <p role="status">Carregando comparação…</p>
+        <LoadingRegion
+          loading
+          label="Carregando comparação…"
+          skeleton={<Skeleton className="h-size-control-height w-full" />}
+        />
       ) : (
         <>
           <p>

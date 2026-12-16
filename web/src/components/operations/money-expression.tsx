@@ -35,7 +35,11 @@ export function MoneyExpression({
         onChange={(e) => onChange({ text: e.target.value, accepted: false })}
       />
       {result.status === 'ok' && result.expression && !value.accepted && (
-        <Button disabled={disabled} onClick={() => onChange({ ...value, accepted: true })}>
+        <Button
+          variant="secondary"
+          disabled={disabled}
+          onClick={() => onChange({ ...value, accepted: true })}
+        >
           Aceitar resultado:{' '}
           {formatBrlAmount(
             result.cents < 0 ? (-result.cents as typeof result.cents) : result.cents,

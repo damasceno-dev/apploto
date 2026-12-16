@@ -37,7 +37,7 @@ import {
   useAddressState,
   useBase,
   MonthInput,
-  typeConfigurationLimit,
+  TypeConfigurationLink,
   moneyOf,
   signedMoneyOf,
   ReportFilters,
@@ -554,7 +554,7 @@ function OverviewContent({ today }: { readonly today: string }) {
                   kind="info"
                   title="Nenhum tipo de transação está classificado como cartão ou cheque."
                 >
-                  <p>{typeConfigurationLimit}</p>
+                  <TypeConfigurationLink />
                 </Notice>
               ) : (
                 <>
@@ -671,6 +671,14 @@ function OverviewContent({ today }: { readonly today: string }) {
               title="Horas do mês"
               status={data.hours.status}
               scope={`${day(data.hours.dateFrom)} a ${day(data.hours.dateTo)} · ${data.hours.totalCount} operadores${data.hours.containsInProgress ? ' · Provisório' : ''}`}
+              link={
+                <SourceLink
+                  id="hours-team-link"
+                  href={`${base}/gestao/ponto/banco-de-horas?de=${data.hours.dateFrom.slice(0, 10)}&ate=${data.hours.dateTo.slice(0, 10)}`}
+                >
+                  Banco de horas da equipe
+                </SourceLink>
+              }
             >
               <Figures label="Horas do mês">
                 <Figure label="Em turno agora" value={String(data.hours.liveNowCount)} />
@@ -780,7 +788,7 @@ function OverviewContent({ today }: { readonly today: string }) {
                       <li>Nenhum tipo marcado como tarifa de sorteio especial.</li>
                     ) : null}
                   </ul>
-                  <p>{typeConfigurationLimit}</p>
+                  <TypeConfigurationLink />
                 </Notice>
               ) : null}
             </Region>

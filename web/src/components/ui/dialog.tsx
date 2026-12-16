@@ -7,6 +7,7 @@ import {
   useId,
   useLayoutEffect,
   useRef,
+  useState,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -141,6 +142,24 @@ export function Dialog({
     return () => element.removeEventListener('cancel', onCancel);
   }, [open]);
 
+  // Long text with no control of its own must still scroll by keyboard: the body becomes a stop only
+  // while it overflows.
+  const [scrollStop, setScrollStop] = useState(false);
+  useEffect(() => {
+    const element = body.current;
+    if (element === null || !open) return;
+    const measure = () =>
+      setScrollStop(
+        element.scrollHeight > element.clientHeight + 1 && !element.querySelector(focusable),
+      );
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    for (const child of Array.from(element.children)) observer.observe(child);
+    return () => observer.disconnect();
+  }, [open, children, description]);
+
   if (!open) return null;
   return (
     <dialog
@@ -193,8 +212,9 @@ export function Dialog({
       </header>
       <div
         ref={body}
+        tabIndex={scrollStop ? 0 : undefined}
         className={cn(
-          'min-h-0 flex-1 overflow-y-auto px-inset-dialog pb-inset-dialog',
+          'min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring px-inset-dialog pb-inset-dialog',
           variant === 'drawer' && 'px-inset-panel',
         )}
       >
