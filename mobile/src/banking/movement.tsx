@@ -34,6 +34,7 @@ import {
   RadioGroup,
   Select,
   TextField,
+  RuledSection,
 } from '@/ui';
 import { DiscoveryLimit, ReceiptFacts, UNREADABLE, intentBusy, intentLocked } from './common';
 import {
@@ -134,7 +135,7 @@ export function MovementScreen() {
         />
       ) : null}
       {draft.undecided ? null : (
-        <Card title="Registrar movimento bancário" testID="movement-form">
+        <RuledSection title="Registrar movimento bancário" testID="movement-form">
           <FormField label="O que aconteceu" required>
             <RadioGroup
               testID="movement-kind"
@@ -299,7 +300,7 @@ export function MovementScreen() {
               onPress={() => setConfirming(true)}
             />
           ) : null}
-        </Card>
+        </RuledSection>
       )}
       <IntentNotices
         intent={intent}

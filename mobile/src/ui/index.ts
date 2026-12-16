@@ -36,7 +36,15 @@ export {
   type ToastClock,
 } from './feedback';
 export { RESTORE_LOCKED, SentTextNotice } from './sent-text';
-export { FilterBar, Pagination, boundedPage, pageRangeText, type PageEnvelope } from './filters';
+export {
+  FilterBar,
+  Pagination,
+  appliedFilters,
+  boundedPage,
+  pageRangeText,
+  type AppliedFilter,
+  type PageEnvelope,
+} from './filters';
 export { FocusRing, useFocusState } from './focus';
 export { Fieldset, FieldsLocked, FormField, FormGrid, useFieldControl } from './form-field';
 export {
@@ -78,13 +86,6 @@ export {
   type SurfacePause,
 } from './overlay';
 export { NO_DEFAULT_PLACEHOLDER, OUT_OF_OPTIONS, Select, type SelectOption } from './select';
-export {
-  DataTable,
-  GroupedList,
-  GroupedRow,
-  type Column,
-  type ListItem,
-  type RowLink,
-  type TableState,
-} from './table';
+export { GroupedRow, RowActions } from './table';
+export { PageScope, usePageScope } from './page-scope';
 export { AppText, Glyph, ScreenReaderOnly, announce, moveFocusTo } from './text';

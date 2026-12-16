@@ -20,6 +20,7 @@ import {
   type ResponsePayItemJson,
   type ResponseSpecialDrawAllocationJson,
   type ResponseSpecialDrawJson,
+  type ResponseSpecialFeeSourceJson,
 } from '@loto/api';
 import { calendarDateFromParts, centsFromMoneyDigits, formatBrl, wireFromCents } from '@loto/core';
 import {
@@ -443,7 +444,7 @@ export const drawRequest = (
 export const allocationRequest = (
   drawId: string,
   source: Pick<
-    ResponseSpecialDrawAllocationJson,
+    AllocationSource,
     'sessionId' | 'sessionFieldEffectId' | 'sourceRevision' | 'sourceDate'
   >,
   amount: string,
@@ -472,8 +473,57 @@ export const allocationRevision = (
   ...evidenceOf(change),
 });
 /** The supported read contracts do not expose the Tarifa Especial source identity of a turno. */
-export const SPECIAL_SOURCE_LIMIT =
-  'O servidor ainda não informa o identificador da Tarifa Especial de cada turno em nenhuma leitura. Uma nova distribuição só pode partir de uma tarifa que já tenha distribuição registrada (o identificador vem dessa distribuição).';
+/** Where a distribution starts: the fee is read in the statement of whoever recorded its session. */
+export const SPECIAL_SOURCE =
+  'A primeira distribuição de uma tarifa começa no demonstrativo do funcionário, em Sorteios especiais: lá estão as tarifas de cada sessão. Aqui ficam as distribuições já registradas.';
+
+/* Special fees of a statement ------------------------------------------------------------------ */
+
+/** The statement a fee is read from. */
+export interface FeeStatement {
+  readonly operatorId: string;
+  /** `YYYY-MM`. */
+  readonly month: string;
+}
+/** The fee a distribution targets, as it stands now (a registered allocation names the same fields). */
+export interface AllocationSource {
+  readonly recordId: string;
+  readonly sessionId: string;
+  readonly sessionFieldEffectId: string;
+  readonly sourceRevision: number;
+  readonly sourceDate: string;
+  readonly sourceValue: number;
+  /** Set when it was chosen in a statement rather than from a registered allocation. */
+  readonly statement: FeeStatement | null;
+}
+/** A new distribution always targets the present fee, never the figures of the statement's date. */
+export const feeSource = (
+  fee: ResponseSpecialFeeSourceJson,
+  statement: FeeStatement,
+): AllocationSource => ({
+  recordId: fee.sessionFieldEffectId,
+  sessionId: fee.sessionId,
+  sessionFieldEffectId: fee.sessionFieldEffectId,
+  sourceRevision: fee.currentRevision,
+  sourceDate: fee.sourceDate,
+  sourceValue: fee.currentValue,
+  statement,
+});
+export const allocationSource = (from: ResponseSpecialDrawAllocationJson): AllocationSource => ({
+  recordId: from.id,
+  sessionId: from.sessionId,
+  sessionFieldEffectId: from.sessionFieldEffectId,
+  sourceRevision: from.sourceRevision,
+  sourceDate: from.sourceDate,
+  sourceValue: from.sourceValue,
+  statement: null,
+});
+/** The fee was revised after the statement's date: its present figures are shown beside the old. */
+export const feeChanged = (fee: ResponseSpecialFeeSourceJson) =>
+  fee.currentRevision !== fee.revision || fee.currentValue !== fee.value;
+/** Official now and not wholly distributed; the server still decides every total. */
+export const feeDistributable = (fee: ResponseSpecialFeeSourceJson) =>
+  fee.currentOfficial && fee.currentValue > fee.currentAllocatedAmount;
 
 /* What each editor keeps on the device --------------------------------------------------------- */
 
@@ -488,6 +538,8 @@ const evidenceLines = (input: Evidence): [string, string][] => [
   ['Motivo', input.reason],
   ['Evidência', input.evidence],
 ];
+const keptMonth: FieldCheck = (value) =>
+  typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
 const PAY_KINDS = ['Addition', 'Deduction'] as const;
 export const PAY_FORMS = ['new', 'correct', 'cancel', 'commission', 'commission-correct'] as const;
 export interface KeptPay extends PayItemInput {
@@ -498,7 +550,7 @@ export interface KeptPay extends PayItemInput {
 }
 export const isKeptPay = keptForm<KeptPay>({
   form: keptOneOf(PAY_FORMS),
-  month: (value) => typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value),
+  month: keptMonth,
   recordId: keptId,
   categoryId: keptId,
   kind: keptOneOf([null, ...PAY_KINDS]),
@@ -663,13 +715,25 @@ export interface KeptDraws {
   readonly recordId: string | null;
   readonly draw: DrawInput;
   readonly allocation: AllocationInput;
+  /** The statement a first distribution was opened from: its fee is read there again. */
+  readonly statement?: FeeStatement;
 }
-export const isKeptDraws = keptForm<KeptDraws>({
+const isKeptStatement = keptForm<FeeStatement>({
+  operatorId: (value) => value !== null && keptId(value),
+  month: keptMonth,
+});
+const isKeptDrawsBase = keptForm<Omit<KeptDraws, 'statement'>>({
   form: keptOneOf(DRAW_FORMS),
   recordId: keptId,
   draw: isKeptDraw,
   allocation: isKeptAllocation,
 });
+export const isKeptDraws = (value: unknown): value is KeptDraws => {
+  if (typeof value !== 'object' || value === null || !('statement' in value))
+    return isKeptDrawsBase(value);
+  const { statement, ...base } = value;
+  return isKeptStatement(statement) && isKeptDrawsBase(base);
+};
 export const drawsText = ({ form, draw, allocation }: KeptDraws) =>
   form === 'draw'
     ? typedLines([

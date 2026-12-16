@@ -56,6 +56,7 @@ export const ADDRESS_PARAMETERS: ReadonlySet<string> = new Set([
   'basis',
   'importId',
   'receiptId',
+  'feeId',
   'kind',
   'row',
   'focus',

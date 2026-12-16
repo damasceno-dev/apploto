@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  getReportEmployeeStatement,
   postPeopleSpecialDraw,
   postPeopleSpecialDrawAllocation,
   postPeopleSpecialDrawAllocationIdRevision,
@@ -25,15 +26,16 @@ import {
   reportsKey,
   signedMoney,
   useOpenFromReport,
+  useReportReads,
 } from '@/reports/common';
-import { dateOf, dayText, sessionReviewPath } from '@/reports/contracts';
-import { useSession } from '@/session/provider';
+import { dateOf, dayText, sessionReviewPath, monthParam, monthKey } from '@/reports/contracts';
+import { isServerId } from '@/session/credentials';
+import { useSession, useScopedApiClient } from '@/session/provider';
 import { spacing } from '@/theme/style';
 import {
   AppText,
   Badge,
   Button,
-  Card,
   ConfirmDialog,
   DateField,
   Disclosure,
@@ -43,6 +45,9 @@ import {
   Select,
   Skeleton,
   TextField,
+  RuledSection,
+  GroupedRow,
+  RowActions,
 } from '@/ui';
 import {
   AuditLines,
@@ -58,8 +63,9 @@ import {
   usePeopleLists,
 } from './common';
 import {
-  SPECIAL_SOURCE_LIMIT,
+  SPECIAL_SOURCE,
   allocationRequest,
+  allocationSource,
   allocationRevision,
   chainOf,
   digitsMoney,
@@ -67,11 +73,15 @@ import {
   drawRequest,
   drawsText,
   evidenceMissing,
+  feeDistributable,
+  feeSource,
   headOf,
   heads,
   isKeptDraws,
   positive,
   type AllocationInput,
+  type AllocationSource,
+  type FeeStatement,
   type DrawInput,
   type Evidence,
   type KeptDraws,
@@ -83,7 +93,7 @@ type Editor =
       readonly prior: ResponseSpecialDrawJson | null;
       readonly retire: boolean;
     }
-  | { readonly kind: 'allocate'; readonly source: ResponseSpecialDrawAllocationJson }
+  | { readonly kind: 'allocate'; readonly source: AllocationSource }
   | {
       readonly kind: 'allocation';
       readonly prior: ResponseSpecialDrawAllocationJson;
@@ -104,8 +114,13 @@ const recordOf = (editor: Editor): string | null =>
   editor.kind === 'draw'
     ? (editor.prior?.id ?? null)
     : editor.kind === 'allocate'
-      ? editor.source.id
+      ? editor.source.recordId
       : editor.prior.id;
+
+const statementOf = (editor: Editor): Pick<KeptDraws, 'statement'> =>
+  editor.kind === 'allocate' && editor.source.statement
+    ? { statement: editor.source.statement }
+    : {};
 
 /** The root (first revision) of a draw chain: allocations and totals keep one identity per draw. */
 function rootOf(rows: readonly ResponseSpecialDrawJson[], id: string): string {
@@ -115,7 +130,8 @@ function rootOf(rows: readonly ResponseSpecialDrawJson[], id: string): string {
 
 /**
  * Sorteios especiais: the named draw catalog with retained revisions, and the explicit distribution
- * of an official Tarifa Especial source between draws. The server validates every total (no
+ * of an official Tarifa Especial between draws, started from a fee of an employee's statement or
+ * from a distribution already registered. The server validates every total (no
  * over-allocation, no locked source, no stale source revision); nothing is balanced on the device.
  */
 export function SpecialDrawsScreen() {
@@ -125,7 +141,21 @@ export function SpecialDrawsScreen() {
   const lists = usePeopleLists();
   const today = snapshot.clock!.branchLocalDate;
   const todayDate = dateOf(today)!;
-  const params = useLocalSearchParams<{ focus?: string }>();
+  const client = useScopedApiClient();
+  const reads = useReportReads();
+  const params = useLocalSearchParams<{
+    focus?: string;
+    feeId?: string;
+    operatorId?: string;
+    year?: string;
+    month?: string;
+  }>();
+  const askedMonth = params.year ? monthParam(todayDate, params.year, params.month) : null;
+  /** The statement this visit was opened from, for one of its fees. */
+  const asked: FeeStatement | null =
+    isServerId(params.feeId) && isServerId(params.operatorId) && askedMonth
+      ? { operatorId: params.operatorId, month: monthKey(askedMonth) }
+      : null;
   const [editor, setEditorState] = useState<Editor | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [receipt, setReceipt] = useState<string | null>(null);
@@ -150,7 +180,12 @@ export function SpecialDrawsScreen() {
   const draft = usePeopleDraft('people/special-draws', isKeptDraws);
   const keepText = (text: KeptDraws) => draft.keep(text);
   const keep = (open: Editor, typed: { draw: DrawInput; allocation: AllocationInput }) =>
-    keepText({ form: formOf(open), recordId: recordOf(open), ...typed });
+    keepText({
+      form: formOf(open),
+      recordId: recordOf(open),
+      ...typed,
+      ...statementOf(open),
+    });
   const editDraw = (patch: Partial<DrawInput>) => {
     const next = setDraw((now) => ({ ...now, ...patch }));
     if (editor) keep(editor, { draw: next, allocation });
@@ -159,6 +194,34 @@ export function SpecialDrawsScreen() {
     const next = setAllocation((now) => ({ ...now, ...patch }));
     if (editor) keep(editor, { draw, allocation: next });
   };
+  // The fee of the open form, of the text kept on the device, or the one this visit was opened for.
+  const statement =
+    (editor?.kind === 'allocate' ? editor.source.statement : null) ??
+    draft.offered?.statement ??
+    asked;
+  const feeRead = useQuery({
+    queryKey: reportsKey(
+      snapshot.scope,
+      'employee-statement',
+      'fees',
+      statement?.operatorId,
+      statement?.month,
+    ),
+    queryFn: async ({ signal }) => {
+      const [year, month] = statement!.month.split('-').map(Number) as [number, number];
+      return (
+        await getReportEmployeeStatement(
+          { OperatorId: statement!.operatorId, Year: year, Month: month, Page: 1, PageSize: 1 },
+          { client, signal },
+        )
+      ).data.specialDraws.fees;
+    },
+    enabled: reads && !!statement,
+    retry: false,
+    staleTime: 0,
+  });
+  const feeOf = (id: string | null | undefined) =>
+    feeRead.data?.find((fee) => fee.sessionFieldEffectId === id) ?? null;
   const draws = lists.draws.data ?? [];
   const allocations = lists.allocations.data ?? [];
   const current = heads(draws);
@@ -181,7 +244,9 @@ export function SpecialDrawsScreen() {
     await queries.invalidateQueries({ queryKey: reportsKey(snapshot.scope, 'employee-statement') });
   };
   const command = useDayCommand(peopleDurable('people/special-draws', recovered));
-  const reread = rereadAll(lists.draws, lists.allocations);
+  const reread = statement
+    ? rereadAll(lists.draws, lists.allocations, feeRead)
+    : rereadAll(lists.draws, lists.allocations);
   // One text at a time: what is kept on the device is taken back or given up before another starts.
   const startable = !editor && !draft.undecided && !left;
   const cancel = () => {
@@ -200,6 +265,7 @@ export function SpecialDrawsScreen() {
       recordId: recordOf(editor),
       draw,
       allocation,
+      ...statementOf(editor),
     });
     if (editor.kind === 'draw') {
       const body = drawRequest(
@@ -298,22 +364,32 @@ export function SpecialDrawsScreen() {
     open(next);
   };
   /** The open editor over the current version of its record, or null when it takes no changes. */
-  const over = (form: KeptDraws['form'], recordId: string | null): Editor | null => {
+  const over = ({
+    form,
+    recordId,
+    statement: from,
+  }: Pick<KeptDraws, 'form' | 'recordId' | 'statement'>): Editor | null => {
     if (form === 'draw' && !recordId) return { kind: 'draw', prior: null, retire: false };
     if (!recordId) return null;
     if (form === 'draw' || form === 'retire') {
       const prior = headOf(draws, recordId);
       return prior?.enabled ? { kind: 'draw', prior, retire: form === 'retire' } : null;
     }
+    if (from) {
+      const fee = feeOf(recordId);
+      return form === 'allocate' && fee?.currentOfficial
+        ? { kind: 'allocate', source: feeSource(fee, from) }
+        : null;
+    }
     const current = headOf(allocations, recordId);
     if (!current || current.cancelled) return null;
     return form === 'allocate'
-      ? { kind: 'allocate', source: current }
+      ? { kind: 'allocate', source: allocationSource(current) }
       : { kind: 'allocation', prior: current, cancel: form === 'cancel' };
   };
   /** Takes a kept text back into its own editor. */
   const restore = (kept: KeptDraws) => {
-    const next = over(kept.form, kept.recordId);
+    const next = over(kept);
     if (!next) {
       setLeft(kept);
       return;
@@ -336,24 +412,50 @@ export function SpecialDrawsScreen() {
     lists.draws.isSuccess &&
     lists.allocations.isSuccess &&
     replaced.has(opened);
-  const currentEditor = revised ? over(formOf(editor), opened) : null;
+  const currentEditor = revised ? over({ form: formOf(editor), recordId: opened }) : null;
   const currentDraw = revised ? headOf(draws, opened) : null;
   const currentAllocation = revised ? headOf(allocations, opened) : null;
-  const moved = revised
+  // The fee itself was revised in its session after this form was opened over it.
+  const openedSource = editor?.kind === 'allocate' ? editor.source : null;
+  const feeNow =
+    openedSource?.statement && !command.locked && feeRead.isSuccess
+      ? feeOf(openedSource.recordId)
+      : null;
+  const feeMoved =
+    openedSource?.statement && !command.locked && feeRead.isSuccess
+      ? !feeNow ||
+        !feeNow.currentOfficial ||
+        feeNow.currentRevision !== openedSource.sourceRevision ||
+        feeNow.currentValue !== openedSource.sourceValue
+      : false;
+  const moved = feeMoved
     ? {
-        now: currentDraw
-          ? `${currentDraw.name} · ${currentDraw.modality} · concurso ${currentDraw.contest} · ${dayText(currentDraw.periodFrom)} a ${dayText(currentDraw.periodTo)} · prêmio ${money(currentDraw.prize)}${currentDraw.enabled ? '' : ' · encerrado'}`
-          : currentAllocation
-            ? `${nameOf(currentAllocation.drawId)} · ${money(currentAllocation.amount)}${currentAllocation.cancelled ? ' · cancelada' : ''}`
-            : null,
-        adopt: currentEditor
-          ? () => {
-              setEditorState(currentEditor);
-              keep(currentEditor, { draw, allocation });
-            }
+        now: feeNow
+          ? `Tarifa ${money(feeNow.currentValue)} · revisão ${feeNow.currentRevision} · ${feeNow.currentOfficial ? 'Oficial' : 'Ainda não oficial'}`
+          : 'A tarifa não está mais no demonstrativo deste mês.',
+        adopt: feeNow?.currentOfficial
+          ? () =>
+              setEditorState({
+                kind: 'allocate',
+                source: feeSource(feeNow, openedSource!.statement!),
+              })
           : null,
       }
-    : null;
+    : revised
+      ? {
+          now: currentDraw
+            ? `${currentDraw.name} · ${currentDraw.modality} · concurso ${currentDraw.contest} · ${dayText(currentDraw.periodFrom)} a ${dayText(currentDraw.periodTo)} · prêmio ${money(currentDraw.prize)}${currentDraw.enabled ? '' : ' · encerrado'}`
+            : currentAllocation
+              ? `${nameOf(currentAllocation.drawId)} · ${money(currentAllocation.amount)}${currentAllocation.cancelled ? ' · cancelada' : ''}`
+              : null,
+          adopt: currentEditor
+            ? () => {
+                setEditorState(currentEditor);
+                keep(currentEditor, { draw, allocation });
+              }
+            : null,
+        }
+      : null;
   if (confirming && moved) setConfirming(false);
   // The draw a distribution goes to: one that is no longer the current, open version is asked again.
   const target = allocation.drawId
@@ -374,8 +476,35 @@ export function SpecialDrawsScreen() {
               : ['o valor']),
           ...evidenceMissing(allocation),
         ];
-  const failed = [lists.draws, lists.allocations].find((q) => q.isError);
+  const failed = [lists.draws, lists.allocations, ...(statement ? [feeRead] : [])].find(
+    (q) => q.isError,
+  );
   const unreadable = !!failed;
+  const fee =
+    editor?.kind === 'allocate'
+      ? editor.source
+      : editor?.kind === 'allocation'
+        ? editor.prior
+        : null;
+  const chosen = asked ? feeOf(params.feeId) : null;
+  const choosable = !!chosen && feeDistributable(chosen) && current.some((d) => d.enabled);
+  const startFee = () =>
+    startAllocation({ kind: 'allocate', source: feeSource(chosen!, asked!) }, null);
+  // Opened from a fee of a statement: its form is open on arrival, once. A text still kept on the
+  // device or a write still unresolved comes first, and then the fee is one press away.
+  const [arrived, setArrived] = useState(false);
+  const settled =
+    !!asked &&
+    !draft.reading &&
+    command.recovery === 'ready' &&
+    lists.draws.isSuccess &&
+    lists.allocations.isSuccess &&
+    feeRead.isSuccess;
+  const opens = settled && startable && !command.left && !command.uncertain && choosable;
+  if (settled && !arrived) {
+    setArrived(true);
+    if (opens) setEditorState({ kind: 'allocate', source: feeSource(chosen!, asked!) });
+  }
   return (
     <>
       {command.left && !editor ? (
@@ -392,7 +521,8 @@ export function SpecialDrawsScreen() {
       !command.uncertain &&
       command.recovery === 'ready' &&
       lists.draws.isSuccess &&
-      lists.allocations.isSuccess ? (
+      lists.allocations.isSuccess &&
+      (!draft.offered?.statement || feeRead.isSuccess) ? (
         <KeptNotice
           draft={draft}
           locked={command.locked}
@@ -432,7 +562,29 @@ export function SpecialDrawsScreen() {
           actions={<Button label="Tentar novamente" onPress={() => void failed.refetch()} />}
         />
       ) : null}
-      <Card title="Sorteios especiais" testID="draws-catalog">
+      {asked && feeRead.isSuccess && !editor ? (
+        <RuledSection title="Tarifa escolhida no demonstrativo" testID="draws-fee">
+          {chosen ? (
+            <>
+              <AppText selectable>
+                {`Sessão de ${dayText(chosen.sourceDate)} · atual ${money(chosen.currentValue)} · revisão ${chosen.currentRevision} · distribuído ${money(chosen.currentAllocatedAmount)}`}
+              </AppText>
+              <Badge
+                kind="feedback"
+                tone={chosen.currentOfficial ? 'success' : 'neutral'}
+                label={chosen.currentOfficial ? 'Oficial' : 'Ainda não oficial'}
+                context="Situação"
+              />
+              {choosable && startable ? (
+                <Button label="Distribuir tarifa" testID="draws-fee-allocate" onPress={startFee} />
+              ) : null}
+            </>
+          ) : (
+            <AppText>Esta tarifa não está no demonstrativo atual do mês.</AppText>
+          )}
+        </RuledSection>
+      ) : null}
+      <RuledSection title="Sorteios especiais" testID="draws-catalog">
         {lists.draws.isSuccess && current.length === 0 ? (
           <AppText testID="draws-empty">Nenhum sorteio especial cadastrado.</AppText>
         ) : null}
@@ -443,8 +595,11 @@ export function SpecialDrawsScreen() {
             (a) => rootOf(draws, a.drawId) === root && !a.cancelled,
           );
           return (
-            <View key={d.id} testID={`draws-draw-${root}`} style={{ gap: spacing.stack.xs }}>
-              <AppText variant="body-strong">{`${d.name} · ${d.modality} · concurso ${d.contest}`}</AppText>
+            <GroupedRow
+              key={d.id}
+              testID={`draws-draw-${root}`}
+              title={`${d.name} · ${d.modality} · concurso ${d.contest}`}
+            >
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.inline.sm }}>
                 {!d.enabled ? <Badge kind="feedback" tone="neutral" label="Encerrado" /> : null}
                 {history.length > 1 ? (
@@ -465,32 +620,32 @@ export function SpecialDrawsScreen() {
                 </Disclosure>
               ) : null}
               {startable ? (
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.inline.sm }}>
+                <RowActions>
                   {d.enabled ? (
                     <>
                       <Button
                         label="Revisar sorteio"
-                        variant="secondary"
+                        variant="link"
                         testID={`draws-revise-${root}`}
                         onPress={() => startDraw(d)}
                       />
                       <Button
                         label="Encerrar sorteio"
-                        variant="secondary"
+                        variant="link"
                         testID={`draws-retire-${root}`}
                         onPress={() => startDraw(d, true)}
                       />
                     </>
                   ) : null}
-                </View>
+                </RowActions>
               ) : null}
-            </View>
+            </GroupedRow>
           );
         })}
         {startable ? (
           <Button label="Cadastrar sorteio" testID="draws-new" onPress={() => startDraw(null)} />
         ) : null}
-      </Card>
+      </RuledSection>
       {editor?.kind === 'draw' ? (
         <CommandPanel
           title={
@@ -584,66 +739,66 @@ export function SpecialDrawsScreen() {
           />
         </CommandPanel>
       ) : null}
-      <Card title="Distribuição da Tarifa Especial" testID="draws-allocations">
-        <Notice
-          kind="info"
-          blocking={false}
-          testID="draws-source-limit"
-          title="Origem da Tarifa Especial"
-          body={SPECIAL_SOURCE_LIMIT}
-        />
+      <RuledSection title="Distribuição da Tarifa Especial" testID="draws-allocations">
+        <AppText variant="helper" testID="draws-source">
+          {SPECIAL_SOURCE}
+        </AppText>
         {lists.allocations.isSuccess && liveAllocations.length === 0 ? (
           <AppText testID="draws-allocations-empty">Nenhuma distribuição registrada.</AppText>
         ) : null}
         <ReportRows focusId={params.focus} loaded={lists.allocations.isSuccess}>
           {liveAllocations.map((a) => (
             <ReturnTarget key={a.id} id={a.id} testID={`draws-allocation-${a.id}`}>
-              <AppText variant="body-strong">{`${nameOf(a.drawId)} · ${money(a.amount)}`}</AppText>
-              {a.cancelled ? <Badge kind="feedback" tone="neutral" label="Cancelada" /> : null}
-              <AppText variant="helper" selectable>
-                {`Tarifa oficial ${money(a.sourceValue)} (revisão ${a.sourceRevision}) de ${dayText(a.sourceDate)} · lançada ${dayText(a.postedOn)} · efeito ${signedMoney(a.signedContribution)}`}
-              </AppText>
-              <AuditLines record={a} />
-              {chainOf(allocations, a.id).length > 1 ? (
-                <AppText variant="helper">{`Revisões: ${chainOf(allocations, a.id).length}`}</AppText>
-              ) : null}
-              <Button
-                label="Abrir conferência do turno de origem"
-                role="link"
-                variant="link"
-                testID={`draws-allocation-session-${a.id}`}
-                onPress={() => openSource(sessionReviewPath(a.sessionId), a.id)}
-              />
-              {startable && !a.cancelled ? (
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.inline.sm }}>
-                  <Button
-                    label="Distribuir mais desta tarifa"
-                    variant="secondary"
-                    testID={`draws-allocate-from-${a.id}`}
-                    onPress={() => startAllocation({ kind: 'allocate', source: a }, null)}
-                  />
-                  <Button
-                    label="Corrigir distribuição"
-                    variant="secondary"
-                    testID={`draws-allocation-revise-${a.id}`}
-                    onPress={() =>
-                      startAllocation({ kind: 'allocation', prior: a, cancel: false }, a.drawId)
-                    }
-                  />
-                  <Button
-                    label="Cancelar distribuição"
-                    variant="secondary"
-                    testID={`draws-allocation-cancel-${a.id}`}
-                    onPress={() =>
-                      startAllocation({ kind: 'allocation', prior: a, cancel: true }, a.drawId)
-                    }
-                  />
-                </View>
-              ) : null}
+              <GroupedRow title={`${nameOf(a.drawId)} · ${money(a.amount)}`}>
+                {a.cancelled ? <Badge kind="feedback" tone="neutral" label="Cancelada" /> : null}
+                <AppText variant="helper" selectable>
+                  {`Tarifa oficial ${money(a.sourceValue)} (revisão ${a.sourceRevision}) de ${dayText(a.sourceDate)} · lançada ${dayText(a.postedOn)} · efeito ${signedMoney(a.signedContribution)}`}
+                </AppText>
+                <AuditLines record={a} />
+                {chainOf(allocations, a.id).length > 1 ? (
+                  <AppText variant="helper">{`Revisões: ${chainOf(allocations, a.id).length}`}</AppText>
+                ) : null}
+                <Button
+                  label="Abrir conferência do turno de origem"
+                  role="link"
+                  variant="link"
+                  testID={`draws-allocation-session-${a.id}`}
+                  onPress={() => openSource(sessionReviewPath(a.sessionId), a.id)}
+                />
+                {startable && !a.cancelled ? (
+                  <RowActions>
+                    <Button
+                      label="Distribuir tarifa"
+                      accessibilityLabel={`Distribuir tarifa de ${dayText(a.sourceDate)}`}
+                      variant="link"
+                      testID={`draws-allocate-from-${a.id}`}
+                      onPress={() =>
+                        startAllocation({ kind: 'allocate', source: allocationSource(a) }, null)
+                      }
+                    />
+                    <Button
+                      label="Corrigir distribuição"
+                      variant="link"
+                      testID={`draws-allocation-revise-${a.id}`}
+                      onPress={() =>
+                        startAllocation({ kind: 'allocation', prior: a, cancel: false }, a.drawId)
+                      }
+                    />
+                    <Button
+                      label="Cancelar distribuição"
+                      variant="link"
+                      testID={`draws-allocation-cancel-${a.id}`}
+                      onPress={() =>
+                        startAllocation({ kind: 'allocation', prior: a, cancel: true }, a.drawId)
+                      }
+                    />
+                  </RowActions>
+                ) : null}
+              </GroupedRow>
             </ReturnTarget>
           ))}
         </ReportRows>
-      </Card>
+      </RuledSection>
       {editor?.kind === 'allocate' || editor?.kind === 'allocation' ? (
         <CommandPanel
           title={
@@ -668,7 +823,7 @@ export function SpecialDrawsScreen() {
           problem={draft.problem}
         >
           <AppText variant="helper" selectable>
-            {`Tarifa oficial ${money((editor.kind === 'allocate' ? editor.source : editor.prior).sourceValue)} de ${dayText((editor.kind === 'allocate' ? editor.source : editor.prior).sourceDate)} (revisão ${(editor.kind === 'allocate' ? editor.source : editor.prior).sourceRevision}). O servidor recusa uma soma acima da tarifa.`}
+            {`Tarifa oficial ${money(fee!.sourceValue)} da sessão de ${dayText(fee!.sourceDate)} (revisão ${fee!.sourceRevision}). O servidor recusa uma soma acima da tarifa.`}
           </AppText>
           {editor.kind === 'allocate' ? (
             <FormField label="Sorteio" required>

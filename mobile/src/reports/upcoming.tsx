@@ -13,6 +13,8 @@ import {
   Notice,
   Select,
   SummaryStrip,
+  appliedFilters,
+  PageScope,
 } from '@/ui';
 import {
   ALL,
@@ -141,18 +143,27 @@ export function UpcomingReport() {
       <FilterBar
         title="Filtros de a receber"
         testID="upcoming-filters"
-        appliedSummary={[
-          window ? `Vencimentos de ${windowText(window)}` : 'Período inválido',
-          selectedAccount ? (accountName ?? 'Conta selecionada') : 'Todas as contas',
-          selectedInstrument
-            ? settlementInstrumentLabels[selectedInstrument]
-            : 'Todos os recebíveis',
-        ]}
-        activeCount={
-          (params.from || params.to ? 1 : 0) +
-          (selectedAccount ? 1 : 0) +
-          (selectedInstrument ? 1 : 0)
-        }
+        {...appliedFilters([
+          {
+            chosen:
+              params.from || params.to
+                ? window
+                  ? `Vencimentos de ${windowText(window)}`
+                  : 'Período inválido'
+                : null,
+            standard: window
+              ? `vencimentos dos próximos 14 dias (${windowText(window)})`
+              : 'próximos 14 dias',
+          },
+          {
+            chosen: selectedAccount ? (accountName ?? 'Conta selecionada') : null,
+            standard: 'todas as contas',
+          },
+          {
+            chosen: selectedInstrument ? settlementInstrumentLabels[selectedInstrument] : null,
+            standard: 'todos os recebíveis',
+          },
+        ])}
         dirty={
           staged.from !== window?.from ||
           staged.to !== window?.to ||
@@ -231,9 +242,10 @@ export function UpcomingReport() {
             const moved = asOf !== null && asOf !== today;
             return (
               <>
-                <AppText variant="section-title" testID="upcoming-scope">
-                  {`Vencimentos de ${dayText(report.dueDateFrom)} a ${dayText(report.dueDateTo)} · posição em ${dayText(report.asOfDate)}`}
-                </AppText>
+                <PageScope
+                  testID="upcoming-scope"
+                  text={`Vencimentos de ${dayText(report.dueDateFrom)} a ${dayText(report.dueDateTo)} · posição em ${dayText(report.asOfDate)}`}
+                />
                 {moved ? (
                   <Notice
                     kind="warning"

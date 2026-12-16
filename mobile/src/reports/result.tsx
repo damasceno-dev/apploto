@@ -26,6 +26,8 @@ import {
   Notice,
   Select,
   SummaryStrip,
+  appliedFilters,
+  PageScope,
 } from '@/ui';
 import {
   ALL,
@@ -150,14 +152,20 @@ export function FinancialResultReport() {
       <FilterBar
         title="Filtros do resultado por classe"
         testID="result-filters"
-        appliedSummary={[
-          ref ? monthText(ref) : 'Mês inválido',
-          selectedCutoff ? `Corte em ${dayText(selectedCutoff)}` : 'Corte padrão do servidor',
-          selectedClass ? financialClassLabels[selectedClass] : 'Todas as classes',
-        ]}
-        activeCount={
-          (params.year || params.month ? 1 : 0) + (selectedCutoff ? 1 : 0) + (selectedClass ? 1 : 0)
-        }
+        {...appliedFilters([
+          {
+            chosen: params.year || params.month ? (ref ? monthText(ref) : 'Mês inválido') : null,
+            standard: ref ? `mês atual (${monthText(ref)})` : 'mês atual',
+          },
+          {
+            chosen: selectedCutoff ? `Corte em ${dayText(selectedCutoff)}` : null,
+            standard: 'corte do servidor',
+          },
+          {
+            chosen: selectedClass ? financialClassLabels[selectedClass] : null,
+            standard: 'todas as classes',
+          },
+        ])}
         dirty={
           !!staged.month &&
           !!ref &&
@@ -235,9 +243,10 @@ export function FinancialResultReport() {
             const migrated = result.classes.some((c) => c.migratedCount > 0);
             return (
               <>
-                <AppText variant="section-title" testID="result-scope">
-                  {`${dayText(result.dateFrom)} a ${dayText(result.dateTo)} · lançado até ${dayText(result.asOfDate)}${result.isPartialMonth ? ' · mês parcial' : ''}`}
-                </AppText>
+                <PageScope
+                  testID="result-scope"
+                  text={`${dayText(result.dateFrom)} a ${dayText(result.dateTo)} · lançado até ${dayText(result.asOfDate)}${result.isPartialMonth ? ' · mês parcial' : ''}`}
+                />
                 {!result.classificationComplete ? (
                   <Notice
                     kind="warning"
@@ -515,16 +524,20 @@ export function PersonalDifferencesReport() {
       <FilterBar
         title="Filtros das diferenças por pessoa"
         testID="personal-filters"
-        appliedSummary={[
-          ref ? monthText(ref) : 'Mês inválido',
-          selectedCutoff ? `Corte em ${dayText(selectedCutoff)}` : 'Corte padrão do servidor',
-          selectedOperator ? (operatorName ?? 'Pessoa selecionada') : 'Todas as pessoas',
-        ]}
-        activeCount={
-          (params.year || params.month ? 1 : 0) +
-          (selectedCutoff ? 1 : 0) +
-          (selectedOperator ? 1 : 0)
-        }
+        {...appliedFilters([
+          {
+            chosen: params.year || params.month ? (ref ? monthText(ref) : 'Mês inválido') : null,
+            standard: ref ? `mês atual (${monthText(ref)})` : 'mês atual',
+          },
+          {
+            chosen: selectedCutoff ? `Corte em ${dayText(selectedCutoff)}` : null,
+            standard: 'corte do servidor',
+          },
+          {
+            chosen: selectedOperator ? (operatorName ?? 'Pessoa selecionada') : null,
+            standard: 'todas as pessoas',
+          },
+        ])}
         dirty={
           !!staged.month &&
           !!ref &&
@@ -604,9 +617,10 @@ export function PersonalDifferencesReport() {
             const month: MonthRef | null = ref;
             return (
               <>
-                <AppText variant="section-title" testID="personal-scope">
-                  {`${dayText(report.dateFrom)} a ${dayText(report.dateTo)} · lançado até ${dayText(report.asOfDate)}`}
-                </AppText>
+                <PageScope
+                  testID="personal-scope"
+                  text={`${dayText(report.dateFrom)} a ${dayText(report.dateTo)} · lançado até ${dayText(report.asOfDate)}`}
+                />
                 <AppText testID="personal-threshold">
                   {report.currentShortageThreshold === null ||
                   report.currentShortageThreshold === undefined

@@ -17,7 +17,6 @@ import {
   AppText,
   Badge,
   Button,
-  Card,
   ConfirmDialog,
   EmptyState,
   FormField,
@@ -25,6 +24,10 @@ import {
   Select,
   moveFocusTo,
   useToast,
+  RuledSection,
+  GroupedRow,
+  RowActions,
+  PageScope,
 } from '@/ui';
 import { accountDetail, assignableAccounts } from './contracts';
 import {
@@ -102,6 +105,7 @@ export function AssignmentsScreen() {
   const ready = !!operator && assigned.data && !assigned.error && accounts.data && !accounts.error;
   return (
     <>
+      {operator ? <PageScope text={operator.name} /> : null}
       {receipt ? (
         <Notice
           kind="success"
@@ -159,7 +163,7 @@ export function AssignmentsScreen() {
       ) : null}
       {ready ? (
         <>
-          <Card title={`Contas de ${operator.name}`} testID="assignment-list">
+          <RuledSection title={`Contas de ${operator.name}`} testID="assignment-list">
             {operator.id === selfId ? <Badge kind="feedback" tone="info" label="você" /> : null}
             <AppText variant="helper">{SEPARATE_GRANTS}</AppText>
             <Button
@@ -169,7 +173,7 @@ export function AssignmentsScreen() {
               disabled={!reads}
               onPress={() => setDialog({ kind: 'add' })}
             />
-          </Card>
+          </RuledSection>
           {links.length === 0 ? (
             <EmptyState kind="setup-needed" statement={NO_ACCOUNTS} testID="assignment-empty" />
           ) : null}
@@ -183,10 +187,30 @@ export function AssignmentsScreen() {
               : null;
             const tabHeld = links.some((l) => l.accountId === link.pairedTabAccountId);
             return (
-              <Card
+              <GroupedRow
                 key={link.id}
                 title={link.accountName}
                 testID={`assignment-row-${link.accountId}`}
+
+                action={
+                  <Button
+                    variant="link"
+                    label="Ver conta"
+                    accessibilityLabel={`Ver conta ${link.accountName}`}
+                    testID={`assignment-account-${link.accountId}`}
+                    ref={(node) => {
+                      if (node) rows.current.set(link.accountId, node);
+                    }}
+                    onPress={() =>
+                      void shell.navigate(
+                        '/gestao/contas?' + new URLSearchParams({ accountId: link.accountId }),
+                        true,
+                        false,
+                        link.accountId,
+                      )
+                    }
+                  />
+                }
               >
                 {link.isPrimary ? <Badge kind="feedback" tone="success" label="Principal" /> : null}
                 <AppText>{`Tipo: ${accountTypeLabels[link.accountType]}`}</AppText>
@@ -198,48 +222,38 @@ export function AssignmentsScreen() {
                     }`}
                   </AppText>
                 ) : null}
-                {link.pairedTabAccountId && !tabHeld && pairedTab ? (
+                <RowActions>
+                  {link.pairedTabAccountId && !tabHeld && pairedTab ? (
+                    <Button
+                      label={`Atribuir também ${pairedTab.name}`}
+                      testID={`assignment-add-tab-${link.accountId}`}
+                      variant="link"
+                      disabled={!reads}
+                      onPress={() => setDialog({ kind: 'add', accountId: pairedTab.id })}
+                    />
+                  ) : null}
+                  {!link.isPrimary ? (
+                    <Button
+                      variant="link"
+                      label="Definir como principal"
+                      accessibilityLabel={`Definir ${link.accountName} como principal`}
+                      testID={`assignment-primary-${link.accountId}`}
+                      disabled={!reads}
+                      onPress={() => setDialog({ kind: 'primary', link })}
+                    />
+                  ) : null}
+
                   <Button
-                    label={`Atribuir também ${pairedTab.name}`}
-                    testID={`assignment-add-tab-${link.accountId}`}
-                    variant="secondary"
+                    variant="danger"
+                    compact
+                    label="Remover"
+                    accessibilityLabel={`Remover ${link.accountName}`}
+                    testID={`assignment-remove-${link.accountId}`}
                     disabled={!reads}
-                    onPress={() => setDialog({ kind: 'add', accountId: pairedTab.id })}
+                    onPress={() => setDialog({ kind: 'remove', link })}
                   />
-                ) : null}
-                {!link.isPrimary ? (
-                  <Button
-                    label={`Definir ${link.accountName} como principal`}
-                    testID={`assignment-primary-${link.accountId}`}
-                    variant="secondary"
-                    disabled={!reads}
-                    onPress={() => setDialog({ kind: 'primary', link })}
-                  />
-                ) : null}
-                <Button
-                  label={`Ver conta ${link.accountName}`}
-                  testID={`assignment-account-${link.accountId}`}
-                  variant="link"
-                  ref={(node) => {
-                    if (node) rows.current.set(link.accountId, node);
-                  }}
-                  onPress={() =>
-                    void shell.navigate(
-                      '/gestao/contas?' + new URLSearchParams({ accountId: link.accountId }),
-                      true,
-                      false,
-                      link.accountId,
-                    )
-                  }
-                />
-                <Button
-                  label={`Remover ${link.accountName}`}
-                  testID={`assignment-remove-${link.accountId}`}
-                  variant="danger"
-                  disabled={!reads}
-                  onPress={() => setDialog({ kind: 'remove', link })}
-                />
-              </Card>
+                </RowActions>
+              </GroupedRow>
             );
           })}
         </>

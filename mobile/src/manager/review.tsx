@@ -28,13 +28,14 @@ import {
   AppText,
   Badge,
   Button,
-  Card,
   ConfirmDialog,
   Disclosure,
   FormField,
   Notice,
   Skeleton,
   TextField,
+  RuledSection,
+  PageScope,
 } from '@/ui';
 import {
   CommandState,
@@ -248,10 +249,11 @@ export function ReviewScreen() {
   const decided = !!receipt;
   return (
     <View style={{ gap: spacing.stack.md }} testID="review-screen">
-      <AppText variant="body-strong" testID="review-context">
-        {`${r.accountName} · ${day(r.date)}`}
-      </AppText>
-      <Badge kind="status" domain="daily-close-status" value={r.status} context="Situação" />
+      <PageScope
+        testID="review-context"
+        text={`${r.accountName} · ${day(r.date)}`}
+        closeStatus={r.status}
+      />
       {receipt ? <Notice kind="success" testID="review-receipt" title={receipt} /> : null}
       {review.isError ? (
         <Notice
@@ -263,16 +265,16 @@ export function ReviewScreen() {
           actions={<Button label="Tentar novamente" onPress={() => void review.refetch()} />}
         />
       ) : null}
-      <Card title="Quem fez o quê" testID="review-people">
+      <RuledSection title="Quem fez o quê" testID="review-people">
         <AppText testID="review-recorder">{`Contado por: ${person(r.recordedByUserName, r.recordedByOperatorName)}`}</AppText>
         <AppText testID="review-submitter">{`Enviado por: ${person(r.submittedByUserName, r.submittedByOperatorName)}${r.submittedAt ? ` em ${instant(r.submittedAt)}` : ''}`}</AppText>
         <AppText testID="review-custodian">{`Responsável pelo caixa: ${r.custody.custodianOperatorName ?? '—'}${r.custody.sequence ? ` · sessão ${r.custody.sequence}` : ''}`}</AppText>
         {r.approvedAt ? (
           <AppText testID="review-approver">{`Aprovado por ${r.approvedByUserName ?? '—'} em ${instant(r.approvedAt)}`}</AppText>
         ) : null}
-      </Card>
+      </RuledSection>
       {submittedAttempt ? (
-        <Card title="Comparação (valores do servidor)" testID="review-comparison">
+        <RuledSection title="Comparação (valores do servidor)" testID="review-comparison">
           <AppText variant="helper" testID="review-official-difference">
             {`Diferença oficial: ${money(official)}`}
           </AppText>
@@ -297,7 +299,7 @@ export function ReviewScreen() {
               )}
             />
           ) : null}
-        </Card>
+        </RuledSection>
       ) : history.isError ? (
         <Notice
           kind="warning"
@@ -420,7 +422,7 @@ export function ReviewScreen() {
           onPress={() => void refresh()}
         />
       </View>
-      <Card title="Produtos" testID="review-items">
+      <RuledSection title="Produtos" testID="review-items">
         {r.items.map((i) => (
           <View key={i.productId} testID={`review-item-${i.productId}`}>
             <AppText variant="body-strong">{i.productName}</AppText>
@@ -437,8 +439,8 @@ export function ReviewScreen() {
             variant="helper"
           >{`${sessionCloseFieldLabels[f.field]}: ${money(f.value)}`}</AppText>
         ))}
-      </Card>
-      <Card title="Transações do dia" testID="review-ledger">
+      </RuledSection>
+      <RuledSection title="Transações do dia" testID="review-ledger">
         {ledger.isPending ? <Skeleton label="Lendo as transações do dia…" /> : null}
         {ledger.isError ? (
           <Notice
@@ -479,11 +481,11 @@ export function ReviewScreen() {
             messages={errorMessages(live.error)}
           />
         ) : null}
-      </Card>
+      </RuledSection>
       {r.notes ? (
-        <Card title="Observações">
+        <RuledSection title="Observações">
           <AppText testID="review-notes">{r.notes}</AppText>
-        </Card>
+        </RuledSection>
       ) : null}
       {r.rejectionReason ? (
         <Notice

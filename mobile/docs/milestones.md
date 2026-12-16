@@ -32,20 +32,21 @@ This file is the general milestone list for the `mobile/` area. Detailed phases 
 
 ### Milestone overview
 
-| #       | Name                           | Main precondition                            | Output                                                                           |
-| ------- | ------------------------------ | -------------------------------------------- | -------------------------------------------------------------------------------- |
-| **M1**  | Expo Scaffold                  | Shared M1                                    | `@loto/mobile` in the workspace, Metro + pnpm, lint/style baseline, Hermes probe |
-| **M2**  | Session & Data Plumbing        | Shared M2, Web M2, design 0.4.2              | Secure-store session, renewal, query layer, cross-screen pattern plumbing        |
-| **M3**  | Design System Implementation   | Design M2 + M3, Web M3                       | NativeWind token theme, themes, primitive components, in-app gallery             |
-| **M4**  | Entry & Navigation Shell       | Mobile M2 + M3, Shared M3, Design M4 (shell) | Login, Branch picker, Gestão ↔ Meu turno shell, deep-link gate                   |
-| **M5**  | Operator Day                   | Mobile M4, Design M4 (day close)             | Operator Day Cockpit, Open day, Close day, Fix & resubmit                        |
-| **M6**  | Transactions Ledger            | Mobile M5, Design M4 (ledger)                | Create, Edit, list, installment plan, client statement, payment                  |
-| **M7**  | Manager Work Queue & Approvals | Mobile M5 + M6, Design M4 (queue)            | Manager Work Queue, Daily-close approval                                         |
-| **M8**  | Reports & Month Lock           | Mobile M7, Design M4 (reports)               | Six management reports, adapted for small screens                                |
-| **M9**  | Time & Self-Service            | Mobile M4, Design M4 (time)                  | Clock in / out, Time-entry management, both self-service summaries               |
-| **M10** | Admin & Configuration          | Mobile M4, Design M4 (admin)                 | The nine admin/configuration screens                                             |
-| **M11** | Account & Onboarding           | Server M8, design 0.4.6                      | The auth & account screen set, guided employee flows, link requests              |
-| **M12** | Store Release                  | Server M9                                    | Build profiles, store submission, update policy, crash reporting                 |
+| #         | Name                           | Main precondition                            | Output                                                                            |
+| --------- | ------------------------------ | -------------------------------------------- | --------------------------------------------------------------------------------- |
+| **M1**    | Expo Scaffold                  | Shared M1                                    | `@loto/mobile` in the workspace, Metro + pnpm, lint/style baseline, Hermes probe  |
+| **M2**    | Session & Data Plumbing        | Shared M2, Web M2, design 0.4.2              | Secure-store session, renewal, query layer, cross-screen pattern plumbing         |
+| **M3**    | Design System Implementation   | Design M2 + M3, Web M3                       | NativeWind token theme, themes, primitive components, in-app gallery              |
+| **M4**    | Entry & Navigation Shell       | Mobile M2 + M3, Shared M3, Design M4 (shell) | Login, Branch picker, Gestão ↔ Meu turno shell, deep-link gate                    |
+| **M5**    | Operator Day                   | Mobile M4, Design M4 (day close)             | Operator Day Cockpit, Open day, Close day, Fix & resubmit                         |
+| **M6**    | Transactions Ledger            | Mobile M5, Design M4 (ledger)                | Create, Edit, list, installment plan, client statement, payment                   |
+| **M7**    | Manager Work Queue & Approvals | Mobile M5 + M6, Design M4 (queue)            | Manager Work Queue, Daily-close approval                                          |
+| **M8**    | Reports & Month Lock           | Mobile M7, Design M4 (reports)               | Six management reports, adapted for small screens                                 |
+| **M9**    | Time & Self-Service            | Mobile M4, Design M4 (time)                  | Clock in / out, Time-entry management, both self-service summaries                |
+| **M10**   | Admin & Configuration          | Mobile M4, Design M4 (admin)                 | The nine admin/configuration screens                                              |
+| **M11**   | Account & Onboarding           | Server M8, design 0.4.6                      | The auth & account screen set, guided employee flows, link requests               |
+| **M11.5** | Design Conformance             | Mobile M11, design blueprints                | Every mobile screen matches its blueprint; special fees on the employee statement |
+| **M12**   | Store Release                  | Server M9                                    | Build profiles, store submission, update policy, crash reporting                  |
 
 Feature scope, catalog gates, and screen behavior for M4–M11 are defined once, in the same-numbered web milestone; the entries below add only what is specific to mobile.
 
@@ -1017,6 +1018,24 @@ For elapsed invitation and reset expiry, start a separate stack with `native-she
 For `A22-native-layout` select an installed iPhone SE (3rd generation) or the Android emulator. The runner records the actual theme, compact width, largest text setting and reduced-motion setting for each set of screenshots, then restores the settings. Review the captures against the screen blueprints.
 
 Put native evidence in a persistent directory with permissions `0700` outside Git. To keep a disposable stack's state in that directory across reboots, set `TMPDIR` to an existing private subdirectory when running both `native-shell-stack.mjs start` and `native-shell-stack.mjs stop`. The API and Metro processes still need to be started after a reboot.
+
+---
+
+## Milestone 11.5 — Design Conformance
+
+**Goal:** Bring every mobile screen in line with `design/specs/screens/`, `design/specs/components/` and `design/references/`, as Web M8 did for the web, and show the v68 special fees on the employee statement. This milestone is mobile-only and lands before M12.
+
+**Precondition:** Mobile M11 and Web M8 (canonical v68) in `paralell/app`.
+
+**Scope limit:** Outside phase 5, only composition, presentation and named wording change. API use, writes, idempotency keys, recovery, session scope, navigation origins, accessible names and test IDs stay the same.
+
+- [x] **1** Smoke test of the main M11 journeys on iOS and Android, then baseline screenshots of the current screens on both. A01, A02, A12 and A21 passed on Android; on the iPhone SE simulator A01 and A12 passed and A02 (keyboard dismissal) and A21 (tall checklist card reported visible only after one swipe) failed, and both passed on the iPhone 17 simulator with the same source. Baselines of 50 routes on both systems.
+- [x] **2** Shared pieces: `ReportRow` built on `GroupedRow`; `appliedFilters` summary helper with `padrão — …`; one lock-date helper (`data/lock-date.ts`) with **Data de bloqueio {data}** / **Nunca bloqueado**; page-header scope line and close-status badge; `DataTable`, `GroupedList`, `RowLink`, `TableState` and `ListItem` removed (only the dev gallery used them).
+- [x] **3** Reports, people and banking: scope in the page header, section cards replaced by `RuledSection`, records as grouped rows with one trailing action and further actions as `RowActions` links, defaults marked in filter summaries, one primary action per region.
+- [x] **4** Manager review, day, ledger, time, admin and the remaining shell, team and account screens: the same rules. Test IDs kept except `draws-source-limit` (now `draws-source`) and `month-close-lock-date` (lock date now in the page header).
+- [x] **5** Employee statement special fees (v68): each fee with value and revision at the statement's date, **Atual** value and revision when changed later, official state, distributed amount (with the present figure as **· atual** when a distribution was posted after the statement date), and **Distribuir tarifa** opening Sorteios especiais on that fee when it is currently official, its current value is above what is already distributed and a draw is enabled; otherwise **Ver sessão**. Adds `feeId` to the address parameters and one read of operator names on the hour bank.
+- [ ] **6** Checks: typecheck, lint, formatting, Jest, tooling tests, both production bundles, and the affected native journeys on iOS and Android. Typecheck, lint, formatting, Jest (1,575 tests), tooling tests (89) and both production bundles pass; R19 passed on both systems. Tooling: the R17 cold deep link uses the run's Metro port, the G06 iOS link search centres its target, the R14 receipts are searched upward first, and G03/G05 reach the queue rows from the end of the page on iOS. The native report matrix on the final tooling is still to run.
+- [x] **7** Screenshot review of every changed screen on both systems, light and dark, 375 pt/dp wide, default and largest text size, compared with its blueprint. Before/after pairs for 50 routes in light at default size; light/dark × default/largest for all 50 on both systems. Remaining deviations: the cash-difference mean shows the figure the server sends, unrounded (`R$ 191,33333333333334`), unchanged from before this milestone; at the largest iOS text size the compact top-bar title breaks inside a word (**Configuraçõe / s**), and the top bar stays unchanged in this milestone; the horizontal tab row clips its last label at large text, which is its scroll cue.
 
 ---
 

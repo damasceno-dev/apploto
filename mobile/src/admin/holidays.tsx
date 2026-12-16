@@ -29,7 +29,6 @@ import { useSession, useScopedApiClient } from '@/session/provider';
 import {
   AppText,
   Button,
-  Card,
   Checkbox,
   ConfirmDialog,
   DateField,
@@ -44,6 +43,9 @@ import {
   ReadOnlyValue,
   TextField,
   useToast,
+  RuledSection,
+  GroupedRow,
+  PageScope,
 } from '@/ui';
 import {
   datePart,
@@ -111,7 +113,8 @@ export function HolidaysScreen() {
   const setYear = (next: number) => router.setParams({ year: String(next), page: '1' });
   return (
     <>
-      <Card title={`Feriados de ${year}`}>
+      <PageScope text={`Ano ${year}`} />
+      <RuledSection title={`Feriados de ${year}`}>
         <Button
           label="Ano anterior"
           testID="holiday-year-previous"
@@ -134,7 +137,7 @@ export function HolidaysScreen() {
             onPress={() => setYear(Number(today.slice(0, 4)))}
           />
         ) : null}
-      </Card>
+      </RuledSection>
       <Button
         ref={importTrigger}
         label="Importar feriados nacionais"
@@ -171,28 +174,36 @@ export function HolidaysScreen() {
           {list.data.data.items.map((holiday) => {
             const date = datePart(holiday.date);
             return (
-              <Card
+              <GroupedRow
                 key={holiday.id}
                 title={date ? formatDateWithWeekday(date) : holiday.date}
                 testID={`holiday-row-${holiday.id}`}
+
+                action={
+                  <Button
+                    variant="link"
+                    label="Editar descrição"
+                    accessibilityLabel={`Editar descrição de ${shortDate(holiday.date)}`}
+                    testID={`holiday-edit-${holiday.id}`}
+                    disabled={!reads}
+                    onPress={() => setEditing(holiday)}
+                  />
+                }
               >
                 <AppText>
                   {holiday.description?.trim() ? holiday.description : 'Sem descrição'}
                 </AppText>
+
                 <Button
-                  label={`Editar descrição de ${shortDate(holiday.date)}`}
-                  testID={`holiday-edit-${holiday.id}`}
-                  disabled={!reads}
-                  onPress={() => setEditing(holiday)}
-                />
-                <Button
-                  label={`Desativar feriado de ${shortDate(holiday.date)}`}
-                  testID={`holiday-deactivate-${holiday.id}`}
                   variant="danger"
+                  compact
+                  label="Desativar"
+                  accessibilityLabel={`Desativar feriado de ${shortDate(holiday.date)}`}
+                  testID={`holiday-deactivate-${holiday.id}`}
                   disabled={!reads}
                   onPress={() => setDeactivating(holiday)}
                 />
-              </Card>
+              </GroupedRow>
             );
           })}
           <Pagination
@@ -373,7 +384,7 @@ function HolidayBatchEditor({
         {created
           ? null
           : batch.rows.map((row, index) => (
-              <Card key={index} title={`Feriado ${index + 1}`}>
+              <RuledSection key={index} title={`Feriado ${index + 1}`}>
                 <FormField
                   label="Data"
                   required
@@ -415,7 +426,7 @@ function HolidayBatchEditor({
                     onPress={() => change({ rows: batch.rows.filter((_, i) => i !== index) })}
                   />
                 ) : null}
-              </Card>
+              </RuledSection>
             ))}
         {created ? null : (
           <Button
@@ -555,7 +566,7 @@ function HolidayImport({
       }
     >
       {result ? (
-        <Card title="Importação concluída" testID="holiday-import-result">
+        <RuledSection title="Importação concluída" testID="holiday-import-result">
           <AppText variant="body-strong">{`${formatCount(result.importedCount)} importados · ${formatCount(result.skippedCount)} ignorados`}</AppText>
           <AppText>
             {optionsText({
@@ -579,7 +590,7 @@ function HolidayImport({
               command.clear();
             }}
           />
-        </Card>
+        </RuledSection>
       ) : (
         <>
           <FormField label="Ano">
@@ -653,7 +664,7 @@ function HolidayImport({
             reconcileLabel="Reler feriados e pedir nova prévia"
           />
           {current ? (
-            <Card title="Prévia" testID="holiday-preview-list">
+            <RuledSection title="Prévia" testID="holiday-preview-list">
               <AppText>{optionsText(current.options)}</AppText>
               {current.data.items.length === 0 ? (
                 <AppText>A fonte não retornou feriados.</AppText>
@@ -664,7 +675,7 @@ function HolidayImport({
                 </AppText>
               ))}
               <AppText variant="helper">{IMPORT_REFETCH}</AppText>
-            </Card>
+            </RuledSection>
           ) : null}
         </>
       )}

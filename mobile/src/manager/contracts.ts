@@ -28,9 +28,6 @@ export function selectedQueueDate(raw: string | undefined, today: string): strin
   return raw;
 }
 
-/** The server's "nothing locked yet" sentinel is the minimum date (0001-01-01), never a real lock. */
-export const noLockSet = (lockDate: string): boolean => calendarPart(lockDate) <= '0001-01-01';
-
 /* Authority ----------------------------------------------------------------------------------- */
 
 /** Manager/Admin only. The queue never depends on an operator link; a Member is refused before read. */

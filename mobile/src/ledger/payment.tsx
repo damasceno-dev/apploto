@@ -17,7 +17,6 @@ import { useShell } from '@/shell/provider';
 import {
   AppText,
   Button,
-  Card,
   EmptyState,
   FormField,
   Notice,
@@ -25,6 +24,8 @@ import {
   RadioGroup,
   Skeleton,
   useToast,
+  RuledSection,
+  PageScope,
 } from '@/ui';
 import { RetainedNotice, useAdminDraft } from '@/admin/common';
 import { STATEMENT_SETUP, statementAllowed } from '@/admin/clients';
@@ -226,7 +227,7 @@ function Payment() {
         onOpen={() => void shell.navigate(`/transacoes/${receipt.id}`, true)}
         onBack={() => void shell.back()}
       />
-      <Card title="Saldo depois do pagamento" testID="payment-after">
+      <RuledSection title="Saldo depois do pagamento" testID="payment-after">
         {after.status === 'pending' ? (
           <Skeleton label="Relendo o saldo no servidor…" />
         ) : after.status === 'ok' ? (
@@ -249,7 +250,7 @@ function Payment() {
           role="link"
           onPress={() => void shell.navigate(`/clientes/${id}/extrato`, true)}
         />
-      </Card>
+      </RuledSection>
     </>
   ) : null;
   // The receipt takes the form's place only once nothing typed is only on this screen: until then
@@ -257,6 +258,7 @@ function Payment() {
   if (receiptView && !draft.aside) return receiptView;
   return (
     <>
+      {person.data ? <PageScope text={person.data.name} /> : null}
       {receiptView}
       <RetainedNotice
         visible={!!draft.retained}
@@ -271,7 +273,7 @@ function Payment() {
         }}
       />
       {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
-      <Card title={person.data?.name ?? 'Cliente'} testID="payment-client">
+      <RuledSection title={person.data?.name ?? 'Cliente'} testID="payment-client">
         {balance.status === 'pending' ? (
           <Skeleton label="Carregando o saldo…" />
         ) : balance.status === 'error' ? (
@@ -287,7 +289,7 @@ function Payment() {
             <AppText variant="helper">{`Venda mais antiga em aberto: ${balance.data.oldestUnpaidDate ? businessDay(balance.data.oldestUnpaidDate) : 'nenhuma'}`}</AppText>
           </>
         )}
-      </Card>
+      </RuledSection>
       <IntentNotices
         intent={intent}
         testID="payment-intent"
@@ -299,7 +301,7 @@ function Payment() {
           />
         }
       />
-      <Card title="Pagamento">
+      <RuledSection title="Pagamento">
         <AccountField
           testID="payment-account"
           label="Conta fiado que recebe"
@@ -398,7 +400,7 @@ function Payment() {
             onChange={(operatorId) => setInput((p) => ({ ...p, operatorId }))}
           />
         ) : null}
-      </Card>
+      </RuledSection>
       {binding.view}
       <Button
         label="Confirmar pagamento"

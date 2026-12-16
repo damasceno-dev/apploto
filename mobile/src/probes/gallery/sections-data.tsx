@@ -18,20 +18,20 @@ import {
   Card,
   ChecklistItem,
   ConfirmDialog,
-  DataTable,
   DetailList,
   Disclosure,
   EmptyState,
   ErrorSummary,
   FilterBar,
   FormField,
-  GroupedList,
+  GroupedRow,
   Menu,
   MoneyInput,
   Notice,
   Overlay,
   PageHeader,
   Pagination,
+  RowActions,
   SaveStatus,
   Select,
   Skeleton,
@@ -46,7 +46,6 @@ import {
   type PageEnvelope,
   type SaveState,
   type StatusDomain,
-  type TableState,
 } from '@/ui';
 import { Example, EventLog } from './example';
 
@@ -242,8 +241,6 @@ function TableSection() {
   const [total, setTotal] = useState('137');
   const [envelope, setEnvelope] = useState({ page: 1, pageSize: 20 });
   const [events, setEvents] = useState<string[]>([]);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [kind, setKind] = useState<TableState['kind']>('ready');
   const [staged, setStaged] = useState<string | null>('all');
   const [applied, setApplied] = useState<string | null>('all');
   const heading = useRef(null);
@@ -261,35 +258,6 @@ function TableSection() {
     (row) => applied === 'all' || row.account === applied,
   );
   const log = (event: string) => setEvents((current) => [...current.slice(-5), event]);
-  const state: TableState =
-    kind === 'loading'
-      ? { kind: 'loading', rows: 4 }
-      : kind === 'empty' || rows.length === 0
-        ? {
-            kind: 'empty',
-            empty: applied === 'all' ? 'no-records' : 'no-matches',
-            statement:
-              applied === 'all' ? 'Nenhuma transação hoje.' : 'Nenhuma transação neste filtro.',
-            action:
-              applied === 'all' ? undefined : (
-                <Button
-                  label="Limpar filtros"
-                  variant="link"
-                  onPress={() => {
-                    setStaged('all');
-                    setApplied('all');
-                  }}
-                />
-              ),
-          }
-        : kind === 'error'
-          ? {
-              kind: 'error',
-              title: 'Não foi possível carregar as transações',
-              messages: ['Mensagem verbatim do servidor (exemplo técnico).'],
-              onRetry: () => setKind('ready'),
-            }
-          : { kind };
   return (
     <>
       <Example
@@ -329,97 +297,50 @@ function TableSection() {
         </FilterBar>
       </Example>
       <Example
-        title="Tabela (registro inteiro + link explícito + ação aninhada)"
-        behavior="Tocar a linha abre; Ver parcelas e a seleção nunca abrem a linha; colunas não somem — a tabela rola na própria região."
+        title="Linhas (identidade, situação e valores, uma ação ao lado)"
+        behavior="Só a ação abre o registro; as demais ações ficam abaixo dos valores."
       >
         <FormField label="Total de registros (exemplo arbitrário)">
           <TextField value={total} onChangeText={setTotal} testID="table-total" />
         </FormField>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.inline.sm }}>
-          {(['ready', 'loading', 'updating', 'empty', 'error'] as const).map((value) => (
-            <Button
-              key={value}
-              label={value}
-              variant={kind === value ? 'primary' : 'secondary'}
-              onPress={() => setKind(value)}
-            />
-          ))}
-        </View>
         <AppText
           ref={heading}
           variant="helper"
           tone="secondary"
-        >{`${formatCount(selected.size)} selecionadas`}</AppText>
-        <DataTable<LedgerRow>
-          testID="ledger"
-          caption="Transações de exemplo"
-          rows={rows}
-          rowKey={(row) => row.id}
-          state={state}
-          columns={[
-            { key: 'date', header: 'Data', minWidth: 124, render: (row) => row.date },
-            { key: 'account', header: 'Conta', minWidth: 112, render: (row) => row.account },
-            {
-              key: 'type',
-              header: 'Tipo',
-              minWidth: 200,
-              render: (row) => (
-                <View style={{ gap: spacing.stack.xs }}>
-                  <AppText variant="table">{row.type}</AppText>
-                  {row.automatic ? <Badge kind="automatic" /> : null}
-                </View>
-              ),
-            },
-            {
-              key: 'value',
-              header: 'Valor',
-              numeric: true,
-              minWidth: 152,
-              render: (row) => formatBrl(asCents(row.cents)),
-            },
-            {
-              key: 'status',
-              header: 'Situação',
-              minWidth: 120,
-              render: (row) => (
+        >{`Subtotal desta página: ${formatBrl(asCents(rows.reduce((sum, row) => sum + row.cents, 0)))}`}</AppText>
+        {rows.map((row) => (
+          <GroupedRow
+            key={row.id}
+            testID={`ledger-${row.id}`}
+            title={`${row.date} · ${row.account}`}
+            details={
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.inline.sm }}>
                 <Badge kind="status" domain="transaction-status" value={row.status} />
-              ),
-            },
-          ]}
-          link={{
-            label: 'Abrir',
-            accessibleName: (row) =>
-              `transação ${row.date} ${formatBrl(asCents(row.cents))} ${row.account}`,
-            onOpen: (row) => log(`abrir ${row.id}`),
-          }}
-          actions={(row) =>
-            row.automatic ? (
+                {row.automatic ? <Badge kind="automatic" /> : null}
+              </View>
+            }
+            action={
               <Button
-                label="Ver parcelas"
+                label="Abrir"
                 variant="link"
-                onPress={() => log(`parcelas ${row.id}`)}
-                testID={`ledger-nested-${row.id}`}
+                accessibilityLabel={`Abrir transação ${row.date} ${formatBrl(asCents(row.cents))} ${row.account}`}
+                onPress={() => log(`abrir ${row.id}`)}
               />
-            ) : null
-          }
-          selection={{
-            selected,
-            label: (row) => `Selecionar ${row.date} ${row.account}`,
-            onToggle: (key, next) =>
-              setSelected((current) => {
-                const copy = new Set(current);
-                if (next) copy.add(key);
-                else copy.delete(key);
-                return copy;
-              }),
-          }}
-          footer={
-            <AppText
-              variant="helper"
-              tone="secondary"
-            >{`Subtotal desta página: ${formatBrl(asCents(rows.reduce((sum, row) => sum + row.cents, 0)))}`}</AppText>
-          }
-        />
+            }
+          >
+            <AppText variant="helper">{`${formatBrl(asCents(row.cents))} · ${row.type}`}</AppText>
+            {row.automatic ? (
+              <RowActions>
+                <Button
+                  label="Ver parcelas"
+                  variant="link"
+                  onPress={() => log(`parcelas ${row.id}`)}
+                  testID={`ledger-nested-${row.id}`}
+                />
+              </RowActions>
+            ) : null}
+          </GroupedRow>
+        ))}
         <Pagination
           envelope={page}
           onPageChange={(next) => setEnvelope((current) => ({ ...current, page: next }))}
@@ -430,52 +351,6 @@ function TableSection() {
           testID="pagination"
         />
         <EventLog events={events} testID="ledger-events" />
-      </Example>
-      <Example title="Lista agrupada (telas estreitas) e grupos expansíveis">
-        <GroupedList
-          caption="Fila de trabalho"
-          groups={[
-            {
-              heading: 'Aguardando aprovação',
-              count: 2,
-              items: [
-                {
-                  key: 'a',
-                  primary: 'Terminal 1 · Ana Lima',
-                  secondary: <Badge kind="status" domain="daily-close-status" value="Submitted" />,
-                  trailing: formatSignedBrl(asCents(-1200)),
-                  onOpen: () => log('conferir a'),
-                  openLabel: 'Conferir',
-                },
-                {
-                  key: 'b',
-                  primary: 'Terminal 2 · João Araújo',
-                  secondary: 'Rascunho · sem envio',
-                  trailing: formatSignedBrl(asCents(0)),
-                  onOpen: () => log('conferir b'),
-                  openLabel: 'Conferir',
-                  actions: (
-                    <Button
-                      label="Lembrar operador"
-                      variant="link"
-                      onPress={() => log('lembrar b')}
-                    />
-                  ),
-                },
-              ],
-            },
-            {
-              heading: 'Plano de cheques #7',
-              count: 3,
-              expandable: true,
-              items: [1, 2, 3].map((position) => ({
-                key: `p${position}`,
-                primary: `Parcela ${position}/3`,
-                trailing: formatBrl(asCents(30000)),
-              })),
-            },
-          ]}
-        />
       </Example>
     </>
   );

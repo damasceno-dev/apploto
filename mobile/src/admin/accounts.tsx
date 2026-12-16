@@ -26,7 +26,6 @@ import { useShell } from '@/shell/provider';
 import {
   AppText,
   Button,
-  Card,
   ConfirmDialog,
   DetailList,
   EmptyState,
@@ -40,6 +39,9 @@ import {
   Select,
   TextField,
   useToast,
+  RuledSection,
+  GroupedRow,
+  RowActions,
 } from '@/ui';
 import {
   accountCreateRequest,
@@ -145,9 +147,11 @@ export function AccountsScreen() {
   const actions = (account: ResponseAccountJson) => {
     const pairing = accountPairing(account, list);
     return (
-      <>
+      <RowActions>
         <Button
-          label={`Editar ${account.name}`}
+          variant="link"
+          label="Editar"
+          accessibilityLabel={`Editar ${account.name}`}
           testID={`account-edit-${account.id}`}
           disabled={!reads}
           onPress={() => open({ kind: 'edit', account })}
@@ -155,16 +159,18 @@ export function AccountsScreen() {
         {account.type === 'Terminal' && pairing.kind === 'unpaired' ? (
           <>
             <Button
-              label={`Criar conta fiado para ${account.name}`}
+              variant="link"
+              label="Criar conta fiado"
+              accessibilityLabel={`Criar conta fiado para ${account.name}`}
               testID={`account-tab-${account.id}`}
-              variant="secondary"
               disabled={!reads}
               onPress={() => open({ kind: 'tab', account })}
             />
             <Button
-              label={`Parear ${account.name} com uma conta fiado`}
+              variant="link"
+              label="Parear"
+              accessibilityLabel={`Parear ${account.name} com uma conta fiado`}
               testID={`account-pair-${account.id}`}
-              variant="secondary"
               disabled={!reads}
               onPress={() => open({ kind: 'pair', account })}
             />
@@ -172,30 +178,34 @@ export function AccountsScreen() {
         ) : null}
         {account.type === 'Terminal' && pairing.kind === 'paired' ? (
           <Button
-            label={`Desfazer pareamento de ${account.name}`}
+            variant="link"
+            label="Desfazer pareamento"
+            accessibilityLabel={`Desfazer pareamento de ${account.name}`}
             testID={`account-unpair-${account.id}`}
-            variant="secondary"
             disabled={!reads}
             onPress={() => open({ kind: 'unpair', account })}
           />
         ) : null}
         {account.type === 'Terminal' ? (
           <Button
-            label={`Trocar terminal CAIXA de ${account.name}`}
+            variant="link"
+            label="Trocar terminal CAIXA"
+            accessibilityLabel={`Trocar terminal CAIXA de ${account.name}`}
             testID={`account-terminal-${account.id}`}
-            variant="secondary"
             disabled={!reads}
             onPress={() => open({ kind: 'terminal', account })}
           />
         ) : null}
         <Button
-          label={`Desativar ${account.name}`}
-          testID={`account-deactivate-${account.id}`}
           variant="danger"
+          compact
+          label="Desativar"
+          accessibilityLabel={`Desativar ${account.name}`}
+          testID={`account-deactivate-${account.id}`}
           disabled={!reads}
           onPress={() => open({ kind: 'deactivate', account })}
         />
-      </>
+      </RowActions>
     );
   };
   return (
@@ -248,7 +258,23 @@ export function AccountsScreen() {
             const pairing = pairingText(account, list);
             const detailText = accountDetail(account);
             return (
-              <Card key={account.id} title={account.name} testID={`account-row-${account.id}`}>
+              <GroupedRow
+                key={account.id}
+                title={account.name}
+                testID={`account-row-${account.id}`}
+                action={
+                  <Button
+                    variant="link"
+                    label="Detalhes"
+                    accessibilityLabel={`Detalhes de ${account.name}`}
+                    testID={`account-open-${account.id}`}
+                    ref={(node) => {
+                      if (node) rows.current.set(account.id, node);
+                    }}
+                    onPress={() => router.setParams({ accountId: account.id, focus: account.id })}
+                  />
+                }
+              >
                 <AppText testID={`account-type-${account.id}`}>
                   {`Tipo: ${accountTypeLabels[account.type]}`}
                 </AppText>
@@ -267,17 +293,9 @@ export function AccountsScreen() {
                 {account.type === 'Safe' ? (
                   <AppText variant="helper">{SAFE_EXPLANATION}</AppText>
                 ) : null}
-                <Button
-                  label={`Detalhes de ${account.name}`}
-                  testID={`account-open-${account.id}`}
-                  variant="link"
-                  ref={(node) => {
-                    if (node) rows.current.set(account.id, node);
-                  }}
-                  onPress={() => router.setParams({ accountId: account.id, focus: account.id })}
-                />
+
                 {actions(account)}
-              </Card>
+              </GroupedRow>
             );
           })}
         </>
@@ -326,12 +344,12 @@ function AccountDetail({
         title="Esta conta não está disponível nesta filial."
         body="Ela pode ter sido desativada. A lista abaixo mostra as contas ativas."
         messages={errorMessages(query.error)}
-        actions={<Button label="Fechar detalhes" onPress={onClose} />}
+        actions={<Button label="Fechar detalhes" variant="secondary" onPress={onClose} />}
       />
     );
   const account = query.data.data;
   return (
-    <Card title={`Detalhes: ${account.name}`} testID="account-detail">
+    <RuledSection title={`Detalhes: ${account.name}`} testID="account-detail">
       <DetailList
         rows={[
           { label: 'Tipo', value: accountTypeLabels[account.type] },
@@ -354,7 +372,7 @@ function AccountDetail({
         testID="account-detail-close"
         onPress={onClose}
       />
-    </Card>
+    </RuledSection>
   );
 }
 

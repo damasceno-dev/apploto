@@ -38,6 +38,8 @@ import {
   Switch,
   TextField,
   useToast,
+  RuledSection,
+  PageScope,
 } from '@/ui';
 import { useAdminDraft, RetainedNotice } from '@/admin/common';
 import { CountMoneyField } from './arithmetic';
@@ -102,6 +104,9 @@ export function OpenDayScreen() {
       : grants.length === 1
         ? grants[0]!.accountId
         : null;
+  const cashbox =
+    (accounts.data ?? []).find((a) => a.id === accountId)?.name ??
+    grants.find((g) => g.accountId === accountId)?.accountName;
   if (!management && snapshot.selfContext && !snapshot.selfContext.operatorId)
     return (
       <Notice
@@ -163,6 +168,12 @@ export function OpenDayScreen() {
           />
         </FormField>
       ) : null}
+      {cashbox ? (
+        <PageScope
+          testID="open-context"
+          text={`${cashbox} · ${businessDate(snapshot.clock!.branchLocalDate)}`}
+        />
+      ) : null}
       {accountId ? (
         <Proposal key={accountId} accountId={accountId} management={management} />
       ) : null}
@@ -179,7 +190,7 @@ interface Receipt {
 function ReceiptCard({ receipt }: { receipt: Receipt }) {
   const shell = useShell();
   return (
-    <Card title="Resultado" testID="open-receipt">
+    <RuledSection title="Resultado" testID="open-receipt">
       <Notice kind="success" testID="open-started" title={receipt.title} />
       <Discrepancy discrepancy={receipt.discrepancy} />
       {receipt.sessionId ? (
@@ -195,7 +206,7 @@ function ReceiptCard({ receipt }: { receipt: Receipt }) {
         testID="open-done"
         onPress={() => void shell.back()}
       />
-    </Card>
+    </RuledSection>
   );
 }
 
@@ -706,7 +717,7 @@ function HandoverReceipt({
     value: item.value,
   }));
   return (
-    <Card title="Receber o caixa" testID="handover-receive">
+    <RuledSection title="Receber o caixa" testID="handover-receive">
       <RetainedNotice
         visible={!!draft.retained}
         draft={draft}
@@ -884,7 +895,7 @@ function HandoverReceipt({
           fullWidth
         />
       ) : null}
-    </Card>
+    </RuledSection>
   );
 }
 
@@ -971,7 +982,7 @@ function CustodyException({
     (action === 'Finish' ||
       (!!incoming && (!zero || input.explicitZero) && Object.keys(input.buffers).length === 0));
   return (
-    <Card title="Exceção de custódia" testID="custody-exception">
+    <RuledSection title="Exceção de custódia" testID="custody-exception">
       <AppText variant="helper">
         Use só quando o responsável não pode encerrar ou passar o caixa. A ação fica registrada com
         o seu nome e o motivo, como exceção da gerência.
@@ -1133,7 +1144,7 @@ function CustodyException({
         }}
         fullWidth
       />
-    </Card>
+    </RuledSection>
   );
 }
 function offeredVector(

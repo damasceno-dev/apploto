@@ -21,7 +21,6 @@ import { useSession, useScopedApiClient } from '@/session/provider';
 import {
   AppText,
   Button,
-  Card,
   DateField,
   FormField,
   Notice,
@@ -29,6 +28,7 @@ import {
   RadioGroup,
   Skeleton,
   TextField,
+  RuledSection,
 } from '@/ui';
 import {
   CommandState,
@@ -64,7 +64,7 @@ export function CustodyPanel({
   const before = custody.openSessions.filter((s) => s.startedBeforeToday);
   const current = custody.openSessions.filter((s) => !s.startedBeforeToday);
   return (
-    <Card title="Custódia e responsabilidade" testID="queue-custody">
+    <RuledSection title="Custódia e responsabilidade" testID="queue-custody">
       <AppText variant="body-strong">{`Sessões abertas (${current.length})`}</AppText>
       {current.map((s) => (
         <View key={s.sessionId} testID={`custody-open-${s.sessionId}`}>
@@ -137,7 +137,7 @@ export function CustodyPanel({
       ) : null}
       <Button label="Atualizar custódia" variant="link" onPress={onChanged} />
       <AppText variant="helper">{`Data consultada: ${day(date)}.`}</AppText>
-    </Card>
+    </RuledSection>
   );
 }
 
@@ -282,7 +282,7 @@ export function DiscrepancyPanel({
   // (`locked`): a retry sends what was sent, and its receipt closes the form.
   const closed = done || attribute.locked || adjust.locked;
   return (
-    <Card title="Divergência de abertura" testID="discrepancy-panel">
+    <RuledSection title="Divergência de abertura" testID="discrepancy-panel">
       <AppText variant="helper">
         {`Revisão atual ${shown.currentRevision} · ${openingDiscrepancyAttributionLabels[shown.attribution]} · ${formatSignedBrlWire(shown.currentTotalDelta)}`}
       </AppText>
@@ -426,6 +426,6 @@ export function DiscrepancyPanel({
           onChanged();
         }}
       />
-    </Card>
+    </RuledSection>
   );
 }

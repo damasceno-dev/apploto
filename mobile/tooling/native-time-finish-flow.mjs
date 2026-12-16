@@ -63,6 +63,9 @@ const back = (label) =>
     : {
         runFlow: { commands: [scroll('Voltar para ' + label, 'UP'), text('Voltar para ' + label)] },
       };
+// The header names whose hours are shown and the period they cover.
+const shownDate = date.split('-').reverse().join('/');
+const periodScope = ` · ${shownDate} a ${shownDate}`;
 const saved = scroll('Registro salvo no servidor.', 'UP');
 const commands = [{ launchApp: { stopApp: true } }, wait('session-menu')];
 if (phase === 'add')
@@ -137,10 +140,10 @@ if (phase === 'delete')
 if (phase === 'reports')
   commands.push(
     link('gestao/ponto/banco-de-horas?' + new URLSearchParams({ from: date, to: date })),
-    { extendedWaitUntil: { visible: 'Banco de horas da equipe', timeout: 30000 } },
+    { extendedWaitUntil: { visible: 'Equipe' + periodScope, timeout: 30000 } },
     scroll('Ver detalhes de ' + row.operatorName),
     text('Ver detalhes de ' + row.operatorName),
-    { extendedWaitUntil: { visible: 'Banco de horas no período', timeout: 30000 } },
+    { extendedWaitUntil: { visible: row.operatorName + periodScope, timeout: 30000 } },
     scroll('Abrir ponto de ' + date.split('-').reverse().join('/')),
     text('Abrir ponto de ' + date.split('-').reverse().join('/')),
     {
@@ -164,15 +167,15 @@ if (phase === 'reports')
     },
     wait('time-open-' + row.id),
     back('Banco de horas'),
-    { extendedWaitUntil: { visible: 'Banco de horas no período', timeout: 30000 } },
+    { extendedWaitUntil: { visible: row.operatorName + periodScope, timeout: 30000 } },
     back('Banco de horas'),
-    { extendedWaitUntil: { visible: 'Banco de horas da equipe', timeout: 30000 } },
+    { extendedWaitUntil: { visible: 'Equipe' + periodScope, timeout: 30000 } },
     { takeScreenshot: os + '-nested-team-return' },
   );
 if (phase === 'own')
   commands.push(
     link('turno/banco-de-horas?' + new URLSearchParams({ from: date, to: date })),
-    { extendedWaitUntil: { visible: 'Banco de horas no período', timeout: 30000 } },
+    { extendedWaitUntil: { visible: row.operatorName + periodScope, timeout: 30000 } },
     scroll('Abrir ponto de ' + date.split('-').reverse().join('/')),
     text('Abrir ponto de ' + date.split('-').reverse().join('/')),
     {
@@ -184,7 +187,7 @@ if (phase === 'own')
     },
     wait('time-open-' + row.id),
     back('Meu banco de horas'),
-    { extendedWaitUntil: { visible: 'Banco de horas no período', timeout: 30000 } },
+    { extendedWaitUntil: { visible: row.operatorName + periodScope, timeout: 30000 } },
     { takeScreenshot: os + '-manager-own-return' },
   );
 if (phase === 'selected-summary')

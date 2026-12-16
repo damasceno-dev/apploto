@@ -43,6 +43,7 @@ import {
   moveFocusTo,
   type DetailRow,
   type SelectOption,
+  GroupedRow,
 } from '@/ui';
 import { useScrollIntoView } from '@/ui/screen';
 import { PAGE_SIZES } from './contracts';
@@ -578,9 +579,9 @@ export interface RowLinkSpec {
   readonly testID?: string;
 }
 /**
- * One record of a report on a narrow screen: identity first, the priority figures as text lines,
- * explicit links, and **Detalhes** opening every returned field in a sheet — nothing is dropped
- * and the row itself is never a press target.
+ * One record of a report on a narrow screen (grouped list row, table.md): the identity with its one
+ * trailing link, then state and figures, then any further links. **Detalhes** opens every returned
+ * field in a sheet — nothing is dropped and the row itself is never a press target.
  */
 export function ReportRow({
   id,
@@ -599,6 +600,7 @@ export function ReportRow({
   lines: readonly (string | null | false | undefined)[];
   /** Every returned field of the row, for the detail sheet. */
   facts?: readonly DetailRow[];
+  /** The first link is the row's trailing action; the others follow its figures. */
   links?: readonly RowLinkSpec[];
   /** The row a drill-down returned to. */
   highlight?: boolean;
@@ -609,67 +611,73 @@ export function ReportRow({
   const register = useContext(RowRegistry);
   const [open, setOpen] = useState(false);
   const trigger = useRef<View>(null);
+  const link = (spec: RowLinkSpec) => (
+    <Button
+      key={spec.label}
+      label={spec.label}
+      role="link"
+      variant="link"
+      accessibilityLabel={spec.accessibilityLabel ?? `${spec.label} — ${title}`}
+      testID={spec.testID}
+      onPress={spec.onPress}
+    />
+  );
+  const details = facts?.length ? (
+    <Button
+      ref={trigger}
+      label="Detalhes"
+      variant="link"
+      accessibilityLabel={`Detalhes — ${title}`}
+      testID={`${testID}-details`}
+      onPress={() => setOpen(true)}
+    />
+  ) : null;
+  const [first, ...others] = links;
   return (
     <View
       ref={(view) => register(id, view)}
       testID={testID}
       accessible={false}
-      style={{
-        gap: spacing.stack.xs,
-        paddingVertical: spacing.stack.sm,
-        paddingLeft: spacing.inline.sm,
-        borderLeftWidth: spacing.size['marker-width'],
-        borderLeftColor: highlight ? colors.sem.focus.ring : colors.sem.border.subtle,
-        borderBottomWidth: spacing.size['border-width'],
-        borderBottomColor: colors.sem.border.subtle,
-      }}
+      style={highlight ? { backgroundColor: colors.sem.surface.selected } : undefined}
     >
-      <AppText variant="body-strong">{title}</AppText>
-      {badges ? (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.inline.sm }}>
-          {badges}
-        </View>
-      ) : null}
-      {lines.map((line, index) =>
-        line ? (
-          <AppText key={index} variant="helper" selectable>
-            {line}
-          </AppText>
-        ) : null,
-      )}
-      {children}
-      {links.map((link) => (
-        <Button
-          key={link.label}
-          label={link.label}
-          role="link"
-          variant="secondary"
-          accessibilityLabel={link.accessibilityLabel ?? `${link.label} — ${title}`}
-          testID={link.testID}
-          onPress={link.onPress}
-        />
-      ))}
-      {facts?.length ? (
-        <>
-          <Button
-            ref={trigger}
-            label="Detalhes"
-            variant="link"
-            accessibilityLabel={`Detalhes — ${title}`}
-            testID={`${testID}-details`}
-            onPress={() => setOpen(true)}
-          />
-          <Overlay
-            visible={open}
-            variant="bottom-sheet"
-            title={title}
-            returnFocus={trigger}
-            onDismiss={() => setOpen(false)}
-            testID={`${testID}-sheet`}
+      <GroupedRow title={title} action={first ? link(first) : details}>
+        {badges ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.inline.sm }}>
+            {badges}
+          </View>
+        ) : null}
+        {lines.map((line, index) =>
+          line ? (
+            <AppText key={index} variant="helper" selectable>
+              {line}
+            </AppText>
+          ) : null,
+        )}
+        {children}
+        {others.length || (first && details) ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              columnGap: spacing.inline.lg,
+            }}
           >
-            <DetailList rows={facts} testID={`${testID}-facts`} />
-          </Overlay>
-        </>
+            {others.map(link)}
+            {first ? details : null}
+          </View>
+        ) : null}
+      </GroupedRow>
+      {facts?.length ? (
+        <Overlay
+          visible={open}
+          variant="bottom-sheet"
+          title={title}
+          returnFocus={trigger}
+          onDismiss={() => setOpen(false)}
+          testID={`${testID}-sheet`}
+        >
+          <DetailList rows={facts} testID={`${testID}-facts`} />
+        </Overlay>
       ) : null}
     </View>
   );

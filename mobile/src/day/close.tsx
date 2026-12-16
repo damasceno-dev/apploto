@@ -39,7 +39,6 @@ import {
   AppText,
   Badge,
   Button,
-  Card,
   Checkbox,
   DetailList,
   Disclosure,
@@ -53,6 +52,8 @@ import {
   announce,
   saveStatusText,
   useToast,
+  RuledSection,
+  PageScope,
 } from '@/ui';
 import { RetainedNotice } from '@/admin/common';
 import { CountMoneyField } from './arithmetic';
@@ -312,8 +313,11 @@ function CloseForm({
   };
   return (
     <View style={{ gap: spacing.stack.md }} testID="close-day">
-      <AppText testID="close-context">{`${session.accountName} · ${businessDate(session.date)} · ${shell.mode === 'management' ? 'Gestão' : 'Meu turno'}`}</AppText>
-      <Badge kind="status" domain="daily-close-status" value={session.status} context="Situação" />
+      <PageScope
+        testID="close-context"
+        text={`${session.accountName} · ${businessDate(session.date)} · ${shell.mode === 'management' ? 'Gestão' : 'Meu turno'}`}
+        closeStatus={session.status}
+      />
       {!sameBusinessDay(session.date, today) && session.status === 'Draft' && !isCorrection ? (
         <Notice
           kind="info"
@@ -397,7 +401,7 @@ function CloseForm({
         stillObservedLocked={conferir.locked}
         omitted={omitted}
       />
-      <Card title="Contagem por produto" testID="close-count">
+      <RuledSection title="Contagem por produto" testID="close-count">
         {session.items.map((row) => {
           if (row.isCashVarianceProduct)
             return (
@@ -469,8 +473,8 @@ function CloseForm({
             </View>
           );
         })}
-      </Card>
-      <Card title="Campos do fechamento" testID="close-fields">
+      </RuledSection>
+      <RuledSection title="Campos do fechamento" testID="close-fields">
         {CLOSE_FIELDS.map((field) => {
           const entry = form.input.fields[field];
           const server = session.closeFields.find((f) => f.field === field);
@@ -508,7 +512,7 @@ function CloseForm({
             </FormField>
           );
         })}
-      </Card>
+      </RuledSection>
       <FormField label="Observações" optional readOnly={readOnly}>
         <TextField
           kind="textarea"
@@ -740,7 +744,7 @@ function Reconcile({ form }: { form: CountForm }) {
   );
   const show = (d: string | undefined) => (d ? formatBrlWire(wireFromDigits(d)) : 'não informado');
   return (
-    <Card title="Compare antes de salvar" testID="close-reconcile">
+    <RuledSection title="Compare antes de salvar" testID="close-reconcile">
       <AppText>
         Outra pessoa salvou este fechamento depois de você. Escolha o que fica no formulário; nada é
         enviado sem o seu Salvar.
@@ -762,7 +766,7 @@ function Reconcile({ form }: { form: CountForm }) {
         testID="close-keep-mine"
         onPress={form.keepMine}
       />
-    </Card>
+    </RuledSection>
   );
 }
 
@@ -838,7 +842,7 @@ function Conference({
 }) {
   const state = count.candidateState;
   return (
-    <Card title="Conferência" testID={`close-conference-${state}`}>
+    <RuledSection title="Conferência" testID={`close-conference-${state}`}>
       {state === 'NotConferred' ? <AppText>Conte o caixa, salve e confira.</AppText> : null}
       {state === 'Recounting' ? (
         <AppText>Recontagem em andamento — o resultado aparece depois de conferir.</AppText>
@@ -888,7 +892,7 @@ function Conference({
           )}
         />
       ) : null}
-    </Card>
+    </RuledSection>
   );
 }
 
@@ -903,7 +907,7 @@ function Blockers({
 }) {
   if (session.status !== 'Draft' && session.status !== 'Rejected') return null;
   return (
-    <Card title="Pendências para enviar" testID="close-blockers">
+    <RuledSection title="Pendências para enviar" testID="close-blockers">
       {!session.itemsFirstRecordedAt ? <AppText>A contagem ainda não foi salva.</AppText> : null}
       {drafts.status === 'pending' ? (
         <Skeleton label="Conferindo rascunhos…" />
@@ -931,7 +935,7 @@ function Blockers({
       ) : (
         <AppText>Nenhuma movimentação em rascunho neste caixa e dia.</AppText>
       )}
-    </Card>
+    </RuledSection>
   );
 }
 
@@ -946,7 +950,7 @@ function Ledger({
   };
 }) {
   return (
-    <Card title="Transações do dia" testID="close-ledger">
+    <RuledSection title="Transações do dia" testID="close-ledger">
       {ledger.status === 'pending' ? (
         <Skeleton label="Carregando transações…" />
       ) : ledger.status === 'error' ? (
@@ -980,7 +984,7 @@ function Ledger({
           ) : null}
         </>
       )}
-    </Card>
+    </RuledSection>
   );
 }
 
@@ -1011,7 +1015,7 @@ function ReviewCauses({
   const rejected = data.events.filter((e) => e.type === 'Rejected');
   const changed = data.events.filter((e) => e.type === 'OpeningChanged');
   return (
-    <Card title="Por que este fechamento precisa de revisão?" testID="close-causes">
+    <RuledSection title="Por que este fechamento precisa de revisão?" testID="close-causes">
       {data.events.map((event) => (
         <View key={event.id} style={{ gap: spacing.stack.xs }} testID={`close-event-${event.id}`}>
           <Badge kind="status" domain="review-event-type" value={event.type} context="Evento" />
@@ -1062,7 +1066,7 @@ function ReviewCauses({
       <AppText>
         Revise a observação da gerência, confira a abertura alterada e reenvie a contagem.
       </AppText>
-    </Card>
+    </RuledSection>
   );
 }
 
@@ -1126,7 +1130,7 @@ function Custody({
   // unknown, so no action is offered (never "no passagem").
   if (history.status !== 'success')
     return (
-      <Card title="Turno" testID="close-custody">
+      <RuledSection title="Turno" testID="close-custody">
         {history.status === 'error' ? (
           <Notice
             kind="danger"
@@ -1139,10 +1143,10 @@ function Custody({
         ) : (
           <Skeleton label="Verificando a passagem do caixa…" />
         )}
-      </Card>
+      </RuledSection>
     );
   return (
-    <Card title="Turno" testID="close-custody">
+    <RuledSection title="Turno" testID="close-custody">
       <AppText>
         {exception
           ? `O turno é de ${session.custody.custodianOperatorName ?? 'outro operador'}. Agir por ele é uma exceção da gerência, com motivo.`
@@ -1218,6 +1222,7 @@ function Custody({
         <>
           <Button
             label="Encerrar turno"
+            variant={offering ? 'secondary' : 'primary'}
             testID="close-finish-button"
             loading={finish.pending}
             loadingLabel="Encerrando…"
@@ -1321,6 +1326,6 @@ function Custody({
       {session.custody.custodyState ? (
         <AppText variant="helper">{`Situação do turno: ${sessionCustodyStateLabels[session.custody.custodyState]}`}</AppText>
       ) : null}
-    </Card>
+    </RuledSection>
   );
 }

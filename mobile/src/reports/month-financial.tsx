@@ -16,7 +16,16 @@ import {
 import { useScopedApiClient, useSession } from '@/session/provider';
 import { useShell } from '@/shell/provider';
 import { spacing } from '@/theme/style';
-import { AppText, Badge, Button, Disclosure, EmptyState, Notice, SummaryStrip } from '@/ui';
+import {
+  AppText,
+  Badge,
+  Button,
+  Disclosure,
+  EmptyState,
+  Notice,
+  SummaryStrip,
+  PageScope,
+} from '@/ui';
 import {
   Explanation,
   ReportRow,
@@ -128,9 +137,7 @@ export function MonthFinancialReport() {
           onPress={read.refetch}
         />
       </View>
-      <AppText variant="section-title" testID="month-financial-title">
-        {`Financeiro de ${monthText(ref)}`}
-      </AppText>
+      <PageScope testID="month-financial-title" text={monthText(ref)} />
       <ReportState
         read={read}
         testID="month-financial"

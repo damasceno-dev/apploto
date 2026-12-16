@@ -15,6 +15,9 @@ import {
   tokens as apiTokens,
 } from './native-report-lib.mjs';
 
+// The development launcher lists the Metro the run uses (native-report-run.mjs reads the same URL).
+const METRO_PORT = new URL(process.env.LOTO_METRO_URL ?? 'http://127.0.0.1:8083').port;
+
 /* Expected-text helpers (tooling only; the app formats through @loto/core) --------------------- */
 
 const NBSP = ' ';
@@ -362,6 +365,8 @@ class Flow {
       revise ? 'Comissão revisada no servidor.' : 'Comissão registrada no servidor.',
       assertId,
       60000,
+      // The receipt is drawn at the top of the statement, above the form that was just submitted.
+      { up: true },
     );
   }
   /** iOS: fast downward flings (momentum) carry a very long screen back to its top. */
@@ -381,6 +386,22 @@ class Flow {
         repeat: {
           times: 30,
           commands: [{ swipe: { start: '50%, 25%', end: '50%, 95%', duration: 120 } }],
+        },
+      },
+      { waitForAnimationToEnd: { timeout: 3000 } },
+    );
+  }
+  /**
+   * iOS: fast upward flings carry a very long screen to its end (toTop's mirror). The queue's setup
+   * checklist lists every cashbox of the stack above the groups; a row below it is searched upward.
+   */
+  toEnd() {
+    if (this.os === 'android') return this;
+    return this.add(
+      {
+        repeat: {
+          times: 30,
+          commands: [{ swipe: { start: '50%, 75%', end: '50%, 5%', duration: 120 } }],
         },
       },
       { waitForAnimationToEnd: { timeout: 3000 } },
@@ -1187,8 +1208,10 @@ export const journeys = {
     // directly); choosing the project loads it and the app then routes to the pending link.
     f.add({ stopApp: {} })
       .link(`relatorios/cheques?basis=Occurred`)
-      .add({ extendedWaitUntil: { visible: '.*(:8083|Cheques em aberto).*', timeout: 60000 } })
-      .optional('.*:8083.*', [{ tapOn: { text: '.*:8083.*' } }])
+      .add({
+        extendedWaitUntil: { visible: `.*(:${METRO_PORT}|Cheques em aberto).*`, timeout: 60000 },
+      })
+      .optional(`.*:${METRO_PORT}.*`, [{ tapOn: { text: `.*:${METRO_PORT}.*` } }])
       .waitId('cheques-scope', 'R17.cold-deep-link', 90000)
       .see('Por data do evento', 'R17.deep-link-filter-retained');
     f.link(`relatorios/recebimentos/00000000-0000-4000-8000-000000000000`).waitId(
@@ -3390,7 +3413,7 @@ Object.assign(journeys, {
           .type('statement-item-evidence', 'Acordo registrado (sintético)')
           .tap('statement-item-form-submit')
           .dlg('statement-dialog-confirm')
-          .see('Item registrado no servidor.', 'R14.pay-item-recorded', 60000)
+          .see('Item registrado no servidor.', 'R14.pay-item-recorded', 60000, { up: true })
           .shot('r14-item')
           .link('gestao/sorteios-especiais')
           .waitId('draws-catalog', undefined, 60000)
@@ -3405,7 +3428,7 @@ Object.assign(journeys, {
           .type('draws-allocation-evidence', 'Planilha do sorteio (sintética)')
           .tap('draws-allocation-form-submit')
           .dlg('draws-dialog-confirm')
-          .see('Distribuição corrigida no servidor.', 'R14.allocation-revised', 60000)
+          .see('Distribuição corrigida no servidor.', 'R14.allocation-revised', 60000, { up: true })
           .shot('r14-allocation')
           .returnTo(statementPath)
           .waitId('statement-commission', 'R14.return-to-statement', 60000)
@@ -4384,7 +4407,9 @@ Object.assign(journeys, {
       () =>
         flow(c)
           .link('gestao/fila')
-          .waitId(`batch-open-${facts.fifth}`, 'G03.batch-offered', 90000)
+          // The batch sits below the setup checklist, which lists every cashbox of the stack.
+          .toEnd()
+          .waitId(`batch-open-${facts.fifth}`, 'G03.batch-offered', 90000, { up: true, budget: 60 })
           .tap(`batch-open-${facts.fifth}`)
           .waitId('batch-dialog-confirm', 'G03.batch-dialog', 60000)
           .shot('g03-batch-dialog')
@@ -4545,20 +4570,26 @@ Object.assign(journeys, {
         flow(c)
           .login(person(c, 'manager'))
           .link(`gestao/fila?date=${date}`)
-          .waitId('queue-group-not-submitted', 'G05.queue', 90000)
-          .see(dmy(date), 'G05.queue-date')
-          .waitId(`queue-missing-${live}`, 'G05.custody-row')
+          .toEnd()
+          .waitId('queue-group-not-submitted', 'G05.queue', 90000, { up: true, budget: 60 })
+          .see(dmy(date), 'G05.queue-date', 30000, { up: true, budget: 60 })
+          // The custody row sits below the setup checklist and every not-submitted row.
+          .toEnd()
+          .waitId(`queue-missing-${live}`, 'G05.custody-row', 60000, { up: true, budget: 60 })
           .tap(`queue-missing-open-${live}`)
           .waitId('close-context', 'G05.m5-resolver', 60000)
           .absent('Diferença calculada pelo servidor', 'G05.no-blind-difference-leak')
           .shot('g05-resolver')
           .back()
-          .waitId(`queue-missing-${live}`, 'G05.back-to-same-row', 60000)
-          .see(dmy(date), 'G05.same-date-after-return')
-          .tap('queue-open-drafts')
+          .toEnd()
+          .waitId(`queue-missing-${live}`, 'G05.back-to-same-row', 60000, { up: true, budget: 60 })
+          .see(dmy(date), 'G05.same-date-after-return', 30000, { up: true, budget: 60 })
+          .toEnd()
+          .tap('queue-open-drafts', { up: true, budget: 60 })
           .waitId(`list-row-${r.current.rows.draft}`, 'G05.m6-draft-resolver', 60000)
           .back()
-          .waitId('queue-group-drafts', 'G05.back-to-drafts-group', 60000)
+          .toEnd()
+          .waitId('queue-group-drafts', 'G05.back-to-drafts-group', 60000, { up: true, budget: 60 })
           .done('queue resolvers and return'),
       hook(
         'same counts after the round trips',
@@ -5804,6 +5835,209 @@ Object.assign(journeys, {
           deviceAsserts: { 'R18.settings-restored': same || now },
         };
       }),
+    ];
+  },
+});
+
+Object.assign(journeys, {
+  /**
+   * R19 — special fees of the employee statement (month detail, and the same month as of an earlier
+   * date): an unchanged fee is distributed from its row after the server refused more than the fee;
+   * a fee changed after the statement date shows both values and its form targets the present one;
+   * a zero fee and one that is not official offer
+   * no distribution and open their session instead.
+   */
+  async R19(c) {
+    const op = dayOf(c).operators.memberB;
+    const { draw } = c.state.report.shared.people;
+    const turnos = R(c).fees?.turnos ?? {};
+    const month = `gestao/funcionarios/${op}/demonstrativo?year=2026&month=11`;
+    const cutoff = turnos.changed?.date;
+    const facts = {};
+    const read = async (ctx, asOf) => {
+      const s = await ctx.get(
+        `/report/employee-statement?OperatorId=${op}&Year=2026&Month=11&Page=1&PageSize=25${asOf ? `&AsOfDate=${asOf}` : ''}`,
+      );
+      const of = (slot) =>
+        s.specialDraws.fees.find((fee) => fee.sessionId === turnos[slot].session) ?? null;
+      return {
+        unchanged: of('unchanged'),
+        changed: of('changed'),
+        zero: of('zero'),
+        unofficial: of('unofficial'),
+      };
+    };
+    const fees = (f) =>
+      f.waitId('statement-summary', undefined, 90000).tap('statement-special-draws');
+    return [
+      hook(
+        'the four fees as the server lists them',
+        async (ctx) => {
+          if (!turnos.unofficial?.steps?.count) throw new Error('Seed the fees stage first.');
+          facts.now = await read(ctx);
+          facts.then = await read(ctx, cutoff);
+          const { unchanged, changed, zero, unofficial } = facts.now;
+          facts.allocations = (await ctx.get('/people/special-draw-allocation')).length;
+          return {
+            readbacks: { now: facts.now, then: facts.then.changed },
+            asserts: {
+              'R19.api-unchanged-official':
+                (unchanged.currentOfficial && unchanged.currentValue === 12) || unchanged,
+              'R19.api-changed-after-the-date':
+                (facts.then.changed.value === 10 &&
+                  facts.then.changed.currentValue === 14 &&
+                  facts.then.changed.currentRevision > facts.then.changed.revision &&
+                  changed.value === 14) ||
+                facts.then.changed,
+              'R19.api-zero-fee': zero.value === 0 || zero,
+              'R19.api-not-official': unofficial.currentOfficial === false || unofficial,
+            },
+          };
+        },
+        ['GET /report/employee-statement'],
+      ),
+      () => {
+        const { unchanged, zero, unofficial } = facts.now;
+        const id = unchanged.sessionFieldEffectId;
+        return fees(
+          flow(c)
+            .login(person(c, 'manager'))
+            .link(month)
+            .waitId('statement-summary', undefined, 90000)
+            .decided('statement-kept')
+            .decided('statement-kept-elsewhere'),
+        )
+          .waitId(`statement-fee-${id}`, 'R19.unchanged-fee-listed')
+          .see(`Tarifa publicada ${brl(12)} · revisão ${unchanged.revision}`, 'R19.unchanged-value')
+          .shot('r19-fees')
+          .waitId(`statement-fee-session-${zero.sessionFieldEffectId}`, 'R19.zero-fee-listed')
+          .absentId(
+            `statement-fee-allocate-${zero.sessionFieldEffectId}`,
+            'R19.zero-fee-not-distributed',
+          )
+          .see('Ainda não oficial', 'R19.not-official-said')
+          .waitId(`statement-fee-session-${unofficial.sessionFieldEffectId}`)
+          .absentId(
+            `statement-fee-allocate-${unofficial.sessionFieldEffectId}`,
+            'R19.not-official-not-distributed',
+          )
+          .shot('r19-zero-and-not-official')
+          .tapAway(`statement-fee-session-${zero.sessionFieldEffectId}`)
+          .waitId('review-context', 'R19.session-opened', 60000)
+          .back()
+          .tap(`statement-fee-allocate-${id}`, { up: true })
+          .waitId('draws-allocation-form', 'R19.form-open-from-the-statement', 60000)
+          .see(
+            `Tarifa oficial ${brl(12)} da sessão de ${day(turnos.unchanged.date)} (revisão ${unchanged.currentRevision})`,
+            'R19.form-names-the-fee',
+          )
+          .shot('r19-form')
+          .choose('draws-allocation-draw', draw)
+          .fill('draws-allocation-amount', '9900')
+          .type('draws-allocation-reason', 'Rateio da tarifa de novembro')
+          .type('draws-allocation-evidence', 'Planilha do sorteio (sintética)')
+          .tap('draws-allocation-form-submit')
+          .dlg('draws-dialog-confirm')
+          .waitId('draws-allocation-form-command-error', 'R19.above-the-fee-refused', 60000)
+          .shot('r19-refused')
+          .done('fees of the month; a distribution above the fee is refused');
+      },
+      hook(
+        'nothing recorded by the refused distribution',
+        async (ctx) => {
+          const { unchanged } = await read(ctx);
+          const count = (await ctx.get('/people/special-draw-allocation')).length;
+          return {
+            readbacks: { allocated: unchanged.currentAllocatedAmount, count },
+            asserts: {
+              'R19.api-refusal-recorded-nothing':
+                (count === facts.allocations &&
+                  unchanged.currentAllocatedAmount ===
+                    facts.now.unchanged.currentAllocatedAmount) ||
+                unchanged,
+            },
+          };
+        },
+        ['GET /report/employee-statement', 'GET /people/special-draw-allocation'],
+      ),
+      () => {
+        const before = facts.now.unchanged.currentAllocatedAmount;
+        const id = facts.now.unchanged.sessionFieldEffectId;
+        return flow(c)
+          .resume()
+          .fill('draws-allocation-amount', '100')
+          .tap('draws-allocation-form-submit')
+          .dlg('draws-dialog-confirm')
+          .waitId('draws-receipt', 'R19.distribution-recorded', 60000)
+          .shot('r19-recorded')
+          .back()
+          .waitId(`statement-fee-${id}`, 'R19.back-on-the-statement', 60000)
+          .see(
+            // Posted today, after November closed: only the present figure counts it.
+            `Distribuído ${brl(0)} · atual ${brl(before + 1)}`,
+            'R19.statement-read-again',
+            60000,
+          )
+          .shot('r19-returned')
+          .done('a distribution within the fee, and back to the statement');
+      },
+      () => {
+        const fee = facts.then.changed;
+        const id = fee.sessionFieldEffectId;
+        return fees(flow(c).resume().link(`${month}&asOf=${cutoff}`))
+          .waitId(`statement-fee-${id}`, 'R19.changed-fee-listed', 60000)
+          .see(`Tarifa publicada ${brl(10)} · revisão ${fee.revision}`, 'R19.value-at-the-date')
+          .see(`Atual: ${brl(14)} · revisão ${fee.currentRevision}`, 'R19.present-value')
+          .shot('r19-changed')
+          .tap(`statement-fee-allocate-${id}`)
+          .waitId('draws-allocation-form', undefined, 60000)
+          .see(
+            `Tarifa oficial ${brl(14)} da sessão de ${day(turnos.changed.date)} (revisão ${fee.currentRevision})`,
+            'R19.form-targets-the-present-fee',
+          )
+          .shot('r19-changed-form')
+          .choose('draws-allocation-draw', draw)
+          .fill('draws-allocation-amount', '100')
+          .type('draws-allocation-reason', 'Rateio da tarifa corrigida')
+          .type('draws-allocation-evidence', 'Planilha do sorteio (sintética)')
+          .tap('draws-allocation-form-submit')
+          .dlg('draws-dialog-confirm')
+          .waitId('draws-receipt', 'R19.changed-fee-distributed', 60000)
+          .done('a fee changed after the statement date');
+      },
+      hook(
+        'both distributions on the present fees',
+        async (ctx) => {
+          const { unchanged, changed } = await read(ctx);
+          const rows = (await ctx.get('/people/special-draw-allocation')).filter((a) =>
+            [unchanged.sessionFieldEffectId, changed.sessionFieldEffectId].includes(
+              a.sessionFieldEffectId,
+            ),
+          );
+          const last = rows.filter((a) => a.sessionFieldEffectId === changed.sessionFieldEffectId);
+          return {
+            readbacks: {
+              unchanged: unchanged.currentAllocatedAmount,
+              changed: changed.currentAllocatedAmount,
+              revisions: last.map((a) => a.sourceRevision),
+            },
+            asserts: {
+              'R19.api-distributed-once-each': (unchanged.currentAllocatedAmount ===
+                facts.now.unchanged.currentAllocatedAmount + 1 &&
+                changed.currentAllocatedAmount ===
+                  facts.now.changed.currentAllocatedAmount + 1) || {
+                unchanged,
+                changed,
+              },
+              'R19.api-present-revision-sent':
+                (last.length > 0 &&
+                  last.every((a) => a.sourceRevision === changed.currentRevision)) ||
+                last,
+            },
+          };
+        },
+        ['GET /report/employee-statement', 'GET /people/special-draw-allocation'],
+      ),
     ];
   },
 });

@@ -4,6 +4,7 @@ import { Animated, Easing, View, type DimensionValue } from 'react-native';
 import { useTheme } from '@/theme/provider';
 import { isCompact, radius, spacing } from '@/theme/style';
 import type { DomainColors } from '@/theme/theme';
+import { Badge } from './badge';
 import { Button } from './button';
 import { usePageScopeValue } from './page-scope';
 import { AppText, Glyph, moveFocusTo } from './text';
@@ -574,7 +575,7 @@ export function PageHeader({
       >
         {scope?.title ?? title}
       </AppText>
-      {scopeText || badge ? (
+      {scopeText || badge || scope?.closeStatus ? (
         <View
           style={{
             flexDirection: 'row',
@@ -587,6 +588,14 @@ export function PageHeader({
             <AppText testID={scope?.testID} variant="body" tone="secondary">
               {scopeText}
             </AppText>
+          ) : null}
+          {scope?.closeStatus ? (
+            <Badge
+              kind="status"
+              domain="daily-close-status"
+              value={scope.closeStatus}
+              context="Situação"
+            />
           ) : null}
           {badge}
         </View>

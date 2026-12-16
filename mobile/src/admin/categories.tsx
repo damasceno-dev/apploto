@@ -38,7 +38,6 @@ import {
   AppText,
   Badge,
   Button,
-  Card,
   ConfirmDialog,
   Disclosure,
   EmptyState,
@@ -54,6 +53,8 @@ import {
   Tabs,
   TextField,
   useToast,
+  GroupedRow,
+  RowActions,
 } from '@/ui';
 import {
   emptyType,
@@ -200,24 +201,35 @@ export function CategoriesScreen() {
           {categoryList.map((category) => {
             const system = hostsSystemType(category.id, typeList);
             return (
-              <Card key={category.id} title={category.name} testID={`category-row-${category.id}`}>
+              <GroupedRow
+                key={category.id}
+                title={category.name}
+                testID={`category-row-${category.id}`}
+                action={
+                  <Button
+                    variant="link"
+                    label="Editar nome"
+                    accessibilityLabel={`Editar nome de ${category.name}`}
+                    testID={`category-edit-${category.id}`}
+                    disabled={!reads}
+                    ref={register(category.id)}
+                    onPress={() => setDialog({ kind: 'category-edit', category })}
+                  />
+                }
+              >
                 <AppText>{`Direção padrão: ${directionLabels[category.defaultDirection]}`}</AppText>
                 {isSystemCategory(category.id, typeList) ? (
                   <AppText variant="helper">
                     Categoria dos movimentos automáticos: recebe só tipos automáticos.
                   </AppText>
                 ) : null}
+
                 <Button
-                  label={`Editar nome de ${category.name}`}
-                  testID={`category-edit-${category.id}`}
-                  disabled={!reads}
-                  ref={register(category.id)}
-                  onPress={() => setDialog({ kind: 'category-edit', category })}
-                />
-                <Button
-                  label={`Desativar ${category.name}`}
-                  testID={`category-deactivate-${category.id}`}
                   variant="danger"
+                  compact
+                  label="Desativar"
+                  accessibilityLabel={`Desativar ${category.name}`}
+                  testID={`category-deactivate-${category.id}`}
                   disabled={!reads || system}
                   onPress={() => setDialog({ kind: 'category-off', category })}
                 />
@@ -226,7 +238,7 @@ export function CategoriesScreen() {
                     Esta categoria tem tipos automáticos e não pode ser desativada.
                   </AppText>
                 ) : null}
-              </Card>
+              </GroupedRow>
             );
           })}
         </>
@@ -271,7 +283,7 @@ export function CategoriesScreen() {
                 }
               >
                 {items.map((type) => (
-                  <Card key={type.id} title={type.name} testID={`type-row-${type.id}`}>
+                  <GroupedRow key={type.id} title={type.name} testID={`type-row-${type.id}`}>
                     {type.systemRole ? <Badge kind="automatic" /> : null}
                     <AppText>{`Categoria: ${type.categoryName}`}</AppText>
                     <AppText>{`Regra de vencimento: ${settlementRuleLabels[type.settlementRule]}`}</AppText>
@@ -302,24 +314,28 @@ export function CategoriesScreen() {
                         <AppText variant="helper">{`${systemSources[type.systemRole]} ${SYSTEM_TYPE_READ_ONLY}`}</AppText>
                       </>
                     ) : (
-                      <>
+                      <RowActions>
                         <Button
-                          label={`Editar ${type.name}`}
+                          variant="link"
+                          label="Editar"
+                          accessibilityLabel={`Editar ${type.name}`}
                           testID={`type-edit-${type.id}`}
                           disabled={!reads}
                           ref={register(type.id)}
                           onPress={() => setDialog({ kind: 'type-edit', type })}
                         />
                         <Button
-                          label={`Desativar ${type.name}`}
-                          testID={`type-deactivate-${type.id}`}
                           variant="danger"
+                          compact
+                          label="Desativar"
+                          accessibilityLabel={`Desativar ${type.name}`}
+                          testID={`type-deactivate-${type.id}`}
                           disabled={!reads}
                           onPress={() => setDialog({ kind: 'type-off', type })}
                         />
-                      </>
+                      </RowActions>
                     )}
-                  </Card>
+                  </GroupedRow>
                 ))}
               </Disclosure>
             ))}

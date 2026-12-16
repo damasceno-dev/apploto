@@ -9,6 +9,7 @@ import {
 } from '@loto/api';
 import { dailyCloseStatusLabels, formatDate } from '@loto/core';
 import { GuardedResource } from '@/data/guarded';
+import { lockDateText, neverLocked } from '@/data/lock-date';
 import { managerRole } from '@/manager/contracts';
 import { useScopedApiClient, useSession } from '@/session/provider';
 import { useShell } from '@/shell/provider';
@@ -23,6 +24,7 @@ import {
   EmptyState,
   Notice,
   UncertainNotice,
+  PageScope,
 } from '@/ui';
 import {
   Explanation,
@@ -54,7 +56,6 @@ import {
   monthStateLabel,
   monthText,
   monthWindow,
-  neverLocked,
   sameMonth,
   shiftMonth,
   type MonthRef,
@@ -299,9 +300,10 @@ export function MonthCloseReport() {
           />
         ) : null}
       </View>
-      <AppText variant="section-title" testID="month-close-title">
-        {`Fechamento de ${monthText(ref)}`}
-      </AppText>
+      <PageScope
+        testID="month-close-title"
+        text={`${monthText(ref)}${read.data ? ` · ${lockDateText(read.data.lockDate)}` : ''}`}
+      />
       <AppText variant="helper" testID="month-close-viewed">
         {sameMonth(ref, current)
           ? 'Este é o mês atual da filial.'
@@ -413,11 +415,6 @@ export function MonthCloseReport() {
                   context="Situação do mês"
                 />
               </View>
-              <AppText variant="helper" testID="month-close-lock-date">
-                {neverLocked(report.lockDate)
-                  ? 'Nunca bloqueado.'
-                  : `Data de bloqueio ${dayText(report.lockDate)}.`}
-              </AppText>
               {firstUnlocked && !sameMonth(firstUnlocked, shown) && state !== 'locked' ? (
                 <Button
                   label={`Primeiro mês desbloqueado: ${monthFieldText(firstUnlocked)}`}
@@ -602,7 +599,7 @@ export function MonthCloseReport() {
         {dialog ? (
           <>
             <AppText variant="helper" testID="month-lock-evidence">
-              {`Conferido agora no servidor: ${monthText(ref)} está pronto para bloquear. Bloqueio atual: ${neverLocked(dialog.lockDate) ? 'nenhum' : `até ${dayText(dialog.lockDate)}`}. Novo bloqueio: até ${dayText(dialog.lastDay)}.`}
+              {`Conferido agora no servidor: ${monthText(ref)} está pronto para bloquear. Bloqueio atual: ${neverLocked(dialog.lockDate) ? 'Nunca bloqueado' : `até ${dayText(dialog.lockDate)}`}. Novo bloqueio: até ${dayText(dialog.lastDay)}.`}
             </AppText>
             <Explanation>
               A verificação final é feita pelo servidor no bloqueio; se algo mudou desde esta

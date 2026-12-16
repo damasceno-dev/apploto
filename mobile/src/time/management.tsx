@@ -50,6 +50,9 @@ import {
   UncertainNotice,
   useToast,
   moveFocusTo,
+  RuledSection,
+  GroupedRow,
+  PageScope,
 } from '@/ui';
 import type { View } from 'react-native';
 import {
@@ -152,6 +155,13 @@ function TimeList({
     },
     { request: { client }, query: { staleTime: 0, enabled: readEnabled } },
   );
+  // A filter not applied yet: only then does applying it lead the panel.
+  const dirty =
+    operator !== (params.operatorId ?? '') ||
+    mine !== (params.mine === 'true') ||
+    status !== (params.status ?? '') ||
+    progress !== (params.inProgress === 'true') ||
+    first !== (params.inProgressFirst !== 'false');
   const rowRefs = useRef(new Map<string, View>());
   useFocusEffect(
     useCallback(() => {
@@ -160,8 +170,10 @@ function TimeList({
   );
   return (
     <>
+      <PageScope text={`${formatDate(period.from)} a ${formatDate(period.to)}`} />
       <Button
         label="Banco de horas da equipe"
+        variant="link"
         onPress={() =>
           open(
             '/gestao/ponto/banco-de-horas?' +
@@ -199,7 +211,7 @@ function TimeList({
         />
       ) : null}
       <PeriodControls period={period} apply={(p) => apply({ from: p.from, to: p.to, page: '1' })} />
-      <Card title="Filtros de ponto">
+      <RuledSection title="Filtros de ponto">
         <FormField label="Operador">
           <Select
             searchable
@@ -236,6 +248,7 @@ function TimeList({
         <Checkbox label="Em andamento primeiro" checked={first} onCheckedChange={setFirst} />
         <Button
           label="Aplicar filtros"
+          variant={dirty ? 'primary' : 'secondary'}
           onPress={() =>
             apply({
               operatorId: operator,
@@ -247,7 +260,7 @@ function TimeList({
             })
           }
         />
-      </Card>
+      </RuledSection>
       <ReadState
         pending={operators.isPending}
         error={operators.error}
@@ -260,24 +273,29 @@ function TimeList({
             <AppText>Nenhum registro neste filtro.</AppText>
           ) : null}
           {list.data.data.items.map((entry) => (
-            <Card
+            <GroupedRow
               key={entry.id}
               title={`${formatDate(datePart(entry.date)!)} · ${entry.operatorName}`}
               testID={`time-row-${entry.id}`}
+
+              action={
+                <Button
+                  variant="link"
+                  label="Abrir registro"
+                  accessibilityLabel={`Abrir registro de ${entry.operatorName} em ${formatDate(datePart(entry.date)!)}`}
+                  testID={`time-open-${entry.id}`}
+                  ref={(node) => {
+                    if (node) rowRefs.current.set(entry.id, node);
+                    else rowRefs.current.delete(entry.id);
+                  }}
+                  onPress={() => open(`/gestao/ponto/${entry.id}`, entry.id)}
+                />
+              }
             >
               <Badge kind="status" domain="time-entry-status" value={entry.status} />
               {entry.isInProgress ? <AppText>Em andamento</AppText> : null}
               <AppText>{`Horas: ${formatDuration(entry.totalHours)} · Saldo: ${formatSignedDuration(entry.balanceHours)}`}</AppText>
-              <Button
-                label={`Abrir registro de ${entry.operatorName} em ${formatDate(datePart(entry.date)!)}`}
-                testID={`time-open-${entry.id}`}
-                ref={(node) => {
-                  if (node) rowRefs.current.set(entry.id, node);
-                  else rowRefs.current.delete(entry.id);
-                }}
-                onPress={() => open(`/gestao/ponto/${entry.id}`, entry.id)}
-              />
-            </Card>
+            </GroupedRow>
           ))}
           <Pagination
             envelope={list.data.data}
@@ -1219,7 +1237,10 @@ function DayEditor({
     );
   return (
     <>
-      <AppText variant="section-title">{`${formatDate(parseCalendarDate(input.date)!)} · ${base?.operatorName ?? 'Novo registro'}`}</AppText>
+      <PageScope
+        testID="time-day-scope"
+        text={`${formatDate(parseCalendarDate(input.date)!)} · ${base?.operatorName ?? 'Novo registro'}`}
+      />
       <ReadState
         pending={settings.isPending}
         error={settings.error}
@@ -1334,7 +1355,7 @@ function DayEditor({
         />
       ) : null}
       {fresh !== undefined ? (
-        <Card title="Registro atual para revisão">
+        <RuledSection title="Registro atual para revisão">
           <AppText>
             {fresh
               ? `${fresh.operatorName} · ${timeEntryStatusLabels[fresh.status]} · ${formatDuration(fresh.totalHours)}`
@@ -1377,7 +1398,7 @@ function DayEditor({
               dayChecked();
             }}
           />
-        </Card>
+        </RuledSection>
       ) : null}
       {saved ? <Notice kind="success" title="Registro salvo no servidor." /> : null}
       {revision ? (
@@ -1410,7 +1431,7 @@ function DayEditor({
             inteiro, que passa a contar como Sem registro.
           </AppText>
           {input.segments.map((segment, index) => (
-            <Card key={segment.id ?? `new-${index}`} title={`Segmento ${index + 1}`}>
+            <RuledSection key={segment.id ?? `new-${index}`} title={`Segmento ${index + 1}`}>
               <SegmentFields
                 segment={segment}
                 prefix={index === 0 ? 'segment' : `segment-${index + 1}`}
@@ -1432,6 +1453,7 @@ function DayEditor({
                   <Button
                     testID={`time-edit-segment-${index + 1}`}
                     label={`Editar segmento ${index + 1}`}
+                    variant="secondary"
                     disabled={blocked}
                     onPress={() => setSegmentEdit({ ...segment })}
                   />
@@ -1457,11 +1479,12 @@ function DayEditor({
                   }
                 />
               )}
-            </Card>
+            </RuledSection>
           ))}
           <Button
             testID="time-add"
             label="Adicionar segmento"
+            variant="secondary"
             disabled={blocked}
             onPress={() =>
               update({

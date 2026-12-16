@@ -1,10 +1,6 @@
 import { View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import {
-  getReportChequesOpenAging,
-  type ReceivableCutoffBasis,
-  type ResponseOpenChequeAgingJson,
-} from '@loto/api';
+import { getReportChequesOpenAging, type ResponseOpenChequeAgingJson } from '@loto/api';
 import { agingBucketLabels, receivableCutoffBasisLabels, type CalendarDate } from '@loto/core';
 import { useScopedApiClient, useSession } from '@/session/provider';
 import { spacing } from '@/theme/style';
@@ -20,6 +16,8 @@ import {
   Notice,
   Select,
   SummaryStrip,
+  appliedFilters,
+  PageScope,
 } from '@/ui';
 import {
   ALL,
@@ -123,26 +121,30 @@ export function ChequesReport() {
     clientId: params.clientId,
     basis: params.basis,
   };
-  const shownBasis = (
-    read.fresh && read.data ? read.data.cutoffBasis : basis
-  ) as ReceivableCutoffBasis;
   return (
     <>
       <FilterBar
         title="Filtros dos cheques em aberto"
         testID="cheques-filters"
-        appliedSummary={[
-          `Posição em ${dayText(read.fresh && read.data ? read.data.asOfDate : (asOf ?? today))}`,
-          `Base de corte: ${receivableCutoffBasisLabels[shownBasis]}`,
-          selectedAccount ? (accountName ?? 'Conta selecionada') : 'Todas as contas',
-          selectedClient ? (clientName ?? 'Cliente selecionado') : 'Todos os clientes',
-        ]}
-        activeCount={
-          (asOf ? 1 : 0) +
-          (selectedAccount ? 1 : 0) +
-          (selectedClient ? 1 : 0) +
-          (basis === 'Occurred' ? 1 : 0)
-        }
+        {...appliedFilters([
+          {
+            chosen: asOf ? `Posição em ${dayText(asOf)}` : null,
+            standard: `posição de hoje (${dayText(read.fresh && read.data ? read.data.asOfDate : today)})`,
+          },
+          {
+            chosen:
+              basis === 'Occurred' ? `Base de corte: ${receivableCutoffBasisLabels[basis]}` : null,
+            standard: `base de corte ${receivableCutoffBasisLabels[basis]}`,
+          },
+          {
+            chosen: selectedAccount ? (accountName ?? 'Conta selecionada') : null,
+            standard: 'todas as contas',
+          },
+          {
+            chosen: selectedClient ? (clientName ?? 'Cliente selecionado') : null,
+            standard: 'todos os clientes',
+          },
+        ])}
         dirty={
           staged.asOf !== (asOf ?? today) ||
           staged.accountId !== selectedAccount ||
@@ -232,9 +234,10 @@ export function ChequesReport() {
         >
           {(report) => (
             <>
-              <AppText variant="section-title" testID="cheques-scope">
-                {`Posição em ${dayText(report.asOfDate)} · ${receivableCutoffBasisLabels[report.cutoffBasis]}`}
-              </AppText>
+              <PageScope
+                testID="cheques-scope"
+                text={`Posição em ${dayText(report.asOfDate)} · ${receivableCutoffBasisLabels[report.cutoffBasis]}`}
+              />
               <SummaryStrip
                 testID="cheques-summary"
                 items={[

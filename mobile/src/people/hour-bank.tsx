@@ -36,6 +36,7 @@ import {
   useOpenFromReport,
   useReport,
   useStaged,
+  useOperatorOptions,
 } from '@/reports/common';
 import {
   cutoffParam,
@@ -67,6 +68,9 @@ import {
   RadioGroup,
   SummaryStrip,
   TextField,
+  appliedFilters,
+  PageScope,
+  RowActions,
 } from '@/ui';
 import {
   AuditLines,
@@ -181,6 +185,7 @@ export function HourBankScreen() {
     evidence: '',
   });
   const [input, setInput] = useLatestState<HourInput>(blank);
+  const person = useOperatorOptions().nameOf(operatorId);
   const draft = usePeopleDraft(`people/hour-bank/${operatorId}`, isKeptHours);
   const keep = (text: KeptHours) => draft.keep(text);
   /** A change typed in the open editor, kept on the device as it is made. */
@@ -337,11 +342,16 @@ export function HourBankScreen() {
       <FilterBar
         title="Período do banco de horas"
         testID="hours-filters"
-        appliedSummary={[
-          ref ? monthText(ref) : 'Mês inválido',
-          selectedCutoff ? `Corte em ${dayText(selectedCutoff)}` : 'Corte padrão do servidor',
-        ]}
-        activeCount={(params.year || params.month ? 1 : 0) + (selectedCutoff ? 1 : 0)}
+        {...appliedFilters([
+          {
+            chosen: params.year || params.month ? (ref ? monthText(ref) : 'Mês inválido') : null,
+            standard: ref ? `mês atual (${monthText(ref)})` : 'mês atual',
+          },
+          {
+            chosen: selectedCutoff ? `Corte em ${dayText(selectedCutoff)}` : null,
+            standard: 'corte do servidor',
+          },
+        ])}
         dirty={
           !!staged.month &&
           !!ref &&
@@ -426,9 +436,10 @@ export function HourBankScreen() {
             {(bank) => {
               return (
                 <>
-                  <AppText variant="helper" testID="hours-scope">
-                    {`${dayText(bank.dateFrom)} a ${dayText(bank.dateTo)} · lançado até ${dayText(bank.asOfDate)}`}
-                  </AppText>
+                  <PageScope
+                    testID="hours-scope"
+                    text={`${person ? `${person} · ` : ''}${dayText(bank.dateFrom)} a ${dayText(bank.dateTo)} · lançado até ${dayText(bank.asOfDate)}`}
+                  />
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.inline.sm }}>
                     <Badge
                       kind="feedback"
@@ -552,24 +563,22 @@ export function HourBankScreen() {
                     >
                       <AuditLines record={entry} />
                       {isHead(entry.id) && !entry.cancelled && startable ? (
-                        <View
-                          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.inline.sm }}
-                        >
+                        <RowActions>
                           <Button
                             label="Corrigir movimentação"
-                            variant="secondary"
+                            variant="link"
                             testID={`hours-entry-revise-${entry.id}`}
                             onPress={() => start({ kind: 'revise', entry, cancel: false })}
                           />
                           {entry.kind !== 'Opening' ? (
                             <Button
                               label="Cancelar movimentação"
-                              variant="secondary"
+                              variant="link"
                               testID={`hours-entry-cancel-${entry.id}`}
                               onPress={() => start({ kind: 'revise', entry, cancel: true })}
                             />
                           ) : null}
-                        </View>
+                        </RowActions>
                       ) : null}
                     </ReportRow>
                   ))}

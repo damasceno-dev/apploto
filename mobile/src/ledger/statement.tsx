@@ -20,13 +20,14 @@ import { spacing } from '@/theme/style';
 import {
   AppText,
   Button,
-  Card,
   DateRangeField,
   EmptyState,
   FormField,
   Notice,
   Pagination,
   Skeleton,
+  RuledSection,
+  PageScope,
 } from '@/ui';
 import { STATEMENT_SETUP } from '@/admin/clients';
 import { errorMessages, useLedgerReads, useStatementAccess } from './common';
@@ -123,10 +124,15 @@ function Statement() {
   return (
     <>
       {person.status === 'success' ? (
-        <Card title={person.data.name} testID="statement-client">
+        <PageScope
+          text={`${person.data.name}${data ? ` · ${data.dateFrom ? businessDay(data.dateFrom) : 'todo o histórico'} a ${businessDay(data.dateTo)}` : ''}`}
+        />
+      ) : null}
+      {person.status === 'success' ? (
+        <RuledSection title={person.data.name} testID="statement-client">
           <AppText>{formatPhone(person.data.phone)}</AppText>
           {person.data.cpf ? <AppText>{`CPF ${formatCpf(person.data.cpf)}`}</AppText> : null}
-        </Card>
+        </RuledSection>
       ) : person.status === 'error' ? (
         <Notice
           kind="danger"
@@ -148,7 +154,7 @@ function Statement() {
         />
       ) : (
         <>
-          <Card title="Saldo de fiado" testID="statement-balance">
+          <RuledSection title="Saldo de fiado" testID="statement-balance">
             <Balance
               testID="statement-outstanding"
               value={data!.outstandingTotal}
@@ -162,7 +168,7 @@ function Statement() {
               testID="statement-receive"
               onPress={() => void shell.navigate(`/clientes/${params.id}/receber`, true)}
             />
-          </Card>
+          </RuledSection>
           <FormField label="Período do extrato">
             <DateRangeField
               testID="statement-range"
@@ -178,7 +184,7 @@ function Statement() {
             testID="statement-apply"
             onPress={() => apply({ ...staged, page: 1 })}
           />
-          <Card
+          <RuledSection
             title={`Período: ${data!.dateFrom ? businessDay(data!.dateFrom) : 'todo o histórico'} a ${businessDay(data!.dateTo)}`}
             testID="statement-window"
           >
@@ -192,7 +198,7 @@ function Statement() {
               value={data!.closingBalance}
               label="Saldo no fim do período"
             />
-          </Card>
+          </RuledSection>
           <AppText ref={heading} variant="section-title" accessibilityRole="header">
             Movimentações
           </AppText>

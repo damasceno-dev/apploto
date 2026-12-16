@@ -12,6 +12,29 @@ import { announce, AppText, moveFocusTo } from './text';
 // FilterBar
 // ------------------------------------------------------------------------------------------------
 
+/** One query field of a filter: the chosen value in words, or what applies when none was chosen. */
+export interface AppliedFilter {
+  /** Null while the default applies. */
+  readonly chosen: string | null;
+  /** The default in words (**hoje (12/12/2026)**, **todas as contas**). */
+  readonly standard: string;
+}
+/**
+ * The scope summary every FilterBar shows: chosen values first, then everything left at its default
+ * marked once as **padrão — …**, with the number of chosen fields for **Filtros (n)**.
+ */
+export function appliedFilters(fields: readonly AppliedFilter[]): {
+  readonly appliedSummary: readonly string[];
+  readonly activeCount: number;
+} {
+  const chosen = fields.flatMap((field) => (field.chosen === null ? [] : [field.chosen]));
+  const standard = fields.flatMap((field) => (field.chosen === null ? [field.standard] : []));
+  return {
+    appliedSummary: [...chosen, ...(standard.length ? [`padrão — ${standard.join(', ')}`] : [])],
+    activeCount: chosen.length,
+  };
+}
+
 export interface FilterBarProps {
   /** Labelled region (**Filtros de transações**). */
   readonly title: string;

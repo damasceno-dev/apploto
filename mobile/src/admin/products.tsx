@@ -13,7 +13,6 @@ import { useSession, useScopedApiClient } from '@/session/provider';
 import {
   AppText,
   Button,
-  Card,
   ConfirmDialog,
   EmptyState,
   FieldsLocked,
@@ -22,6 +21,9 @@ import {
   Overlay,
   TextField,
   useToast,
+  RuledSection,
+  GroupedRow,
+  RowActions,
 } from '@/ui';
 import {
   SYSTEM_PRODUCT_NAME,
@@ -215,7 +217,7 @@ export function ProductsScreen() {
         />
       )}
       {reorder ? (
-        <Card title="Produtos desta mudança de ordem" testID="product-reorder-steps">
+        <RuledSection title="Produtos desta mudança de ordem" testID="product-reorder-steps">
           {reorder.steps.map((step) => (
             <AppText key={step.id}>
               {`${step.name}: ordem ${step.from} → ${step.to} · ${
@@ -229,7 +231,7 @@ export function ProductsScreen() {
               }`}
             </AppText>
           ))}
-        </Card>
+        </RuledSection>
       ) : null}
       {list.data && !list.error ? (
         <>
@@ -239,43 +241,55 @@ export function ProductsScreen() {
           {items.map((product, index) => {
             const system = isSystemProduct(product);
             return (
-              <Card
+              <GroupedRow
                 key={product.id}
                 title={`${formatCount(index + 1)}. ${product.name}`}
                 testID={`product-row-${product.id}`}
+
+                action={
+                  <Button
+                    variant="link"
+                    label="Editar"
+                    accessibilityLabel={`Editar ${product.name}`}
+                    testID={`product-edit-${product.id}`}
+                    disabled={busy}
+                    onPress={() => setEditing({ kind: 'edit', product })}
+                  />
+                }
               >
                 <AppText>{`Ordem: ${product.displayOrder}`}</AppText>
                 {system ? (
                   <Notice kind="info" title="Produto do sistema" body={SYSTEM_PRODUCT_REASON} />
                 ) : null}
-                <Button
-                  label={`Mover ${product.name} para cima`}
-                  testID={`product-up-${product.id}`}
-                  variant="secondary"
-                  disabled={busy || index === 0}
-                  onPress={() => move(product, -1)}
-                />
-                <Button
-                  label={`Mover ${product.name} para baixo`}
-                  testID={`product-down-${product.id}`}
-                  variant="secondary"
-                  disabled={busy || index === items.length - 1}
-                  onPress={() => move(product, 1)}
-                />
-                <Button
-                  label={`Editar ${product.name}`}
-                  testID={`product-edit-${product.id}`}
-                  disabled={busy}
-                  onPress={() => setEditing({ kind: 'edit', product })}
-                />
-                <Button
-                  label={`Desativar ${product.name}`}
-                  testID={`product-deactivate-${product.id}`}
-                  variant="danger"
-                  disabled={busy || system}
-                  onPress={() => setDeactivating(product)}
-                />
-              </Card>
+                <RowActions>
+                  <Button
+                    variant="link"
+                    label="Mover para cima"
+                    accessibilityLabel={`Mover ${product.name} para cima`}
+                    testID={`product-up-${product.id}`}
+                    disabled={busy || index === 0}
+                    onPress={() => move(product, -1)}
+                  />
+                  <Button
+                    variant="link"
+                    label="Mover para baixo"
+                    accessibilityLabel={`Mover ${product.name} para baixo`}
+                    testID={`product-down-${product.id}`}
+                    disabled={busy || index === items.length - 1}
+                    onPress={() => move(product, 1)}
+                  />
+
+                  <Button
+                    variant="danger"
+                    compact
+                    label="Desativar"
+                    accessibilityLabel={`Desativar ${product.name}`}
+                    testID={`product-deactivate-${product.id}`}
+                    disabled={busy || system}
+                    onPress={() => setDeactivating(product)}
+                  />
+                </RowActions>
+              </GroupedRow>
             );
           })}
         </>

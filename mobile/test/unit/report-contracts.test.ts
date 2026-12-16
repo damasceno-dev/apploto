@@ -1,3 +1,4 @@
+import { lockDateText, neverLocked } from '../../src/data/lock-date';
 import { parseCalendarDate } from '@loto/core';
 import {
   blockerKey,
@@ -13,7 +14,6 @@ import {
   monthNamedBy,
   monthParam,
   monthWindow,
-  neverLocked,
   pageParam,
   pageSizeParam,
   query,
@@ -131,6 +131,8 @@ describe('month lock', () => {
     expect(neverLocked(null)).toBe(true);
     expect(neverLocked('0001-01-01T00:00:00')).toBe(true);
     expect(neverLocked('2026-07-31T00:00:00')).toBe(false);
+    expect(lockDateText('0001-01-01T00:00:00')).toBe('Nunca bloqueado');
+    expect(lockDateText('2026-07-31T00:00:00')).toBe('Data de bloqueio 31/07/2026');
   });
   it('takes the state from the report flags in precedence order', () => {
     const report = (isMonthLocked: boolean, isMonthElapsed: boolean, lockReady: boolean) =>

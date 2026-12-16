@@ -25,7 +25,6 @@ import {
   AppText,
   Badge,
   Button,
-  Card,
   ConfirmDialog,
   EmptyState,
   FieldsLocked,
@@ -40,6 +39,7 @@ import {
   Tabs,
   TextField,
   useToast,
+  GroupedRow,
 } from '@/ui';
 import {
   LAST_ADMIN_REASON,
@@ -223,7 +223,25 @@ export function MembersScreen() {
                 const reason =
                   state.kind !== 'allowed' ? state.reason : lastAdmin ? LAST_ADMIN_REASON : null;
                 return (
-                  <Card key={member.id} title={member.name} testID={`member-row-${member.id}`}>
+                  <GroupedRow
+                    key={member.id}
+                    title={member.name}
+                    testID={`member-row-${member.id}`}
+                    action={
+                      <Button
+                        variant="link"
+                        label="Alterar função"
+                        accessibilityLabel={`Alterar função de ${member.name}`}
+                        testID={`member-role-change-${member.id}`}
+                        ref={(node) => {
+                          if (node) rows.current.set(member.id, node);
+                        }}
+                        // The last active Admin can still be reviewed; only demotion is refused.
+                        disabled={!reads || state.kind !== 'allowed'}
+                        onPress={() => setRoleTarget(member)}
+                      />
+                    }
+                  >
                     {member.userId === me ? (
                       <Badge kind="feedback" tone="info" label="você" />
                     ) : null}
@@ -232,20 +250,12 @@ export function MembersScreen() {
                       testID={`member-role-${member.id}`}
                     >{`Função: ${roleLabels[member.role]}`}</AppText>
                     <AppText>{`Ativo: ${member.active ? 'Sim' : 'Não'}`}</AppText>
+
                     <Button
-                      label={`Alterar função de ${member.name}`}
-                      testID={`member-role-change-${member.id}`}
-                      ref={(node) => {
-                        if (node) rows.current.set(member.id, node);
-                      }}
-                      // The last active Admin can still be reviewed; only demotion is refused.
-                      disabled={!reads || state.kind !== 'allowed'}
-                      onPress={() => setRoleTarget(member)}
-                    />
-                    <Button
-                      label={`Remover acesso de ${member.name}`}
+                      variant="link"
+                      label="Remover acesso"
+                      accessibilityLabel={`Remover acesso de ${member.name}`}
                       testID={`member-remove-${member.id}`}
-                      variant="secondary"
                       disabled={state.kind !== 'allowed' || lastAdmin}
                       onPress={() =>
                         void shell.navigate(
@@ -261,7 +271,7 @@ export function MembersScreen() {
                         {reason}
                       </AppText>
                     ) : null}
-                  </Card>
+                  </GroupedRow>
                 );
               })}
             </>
@@ -388,7 +398,7 @@ function InvitationRow({
 }) {
   const until = formatInstant(invitation.expiresAt, zone);
   return (
-    <Card title={invitation.email} testID={`invitation-row-${invitation.id}`}>
+    <GroupedRow title={invitation.email} testID={`invitation-row-${invitation.id}`}>
       <AppText>{`Função: ${roleLabels[invitation.role]}`}</AppText>
       {invitation.role === 'Member' ? (
         <AppText testID={`invitation-operator-${invitation.id}`}>
@@ -420,14 +430,15 @@ function InvitationRow({
       ) : null}
       {reissuable(invitation) ? (
         <Button
-          label={`Reenviar convite para ${invitation.email}`}
+          variant="link"
+          label="Reenviar convite"
+          accessibilityLabel={`Reenviar convite para ${invitation.email}`}
           testID={`invitation-reissue-${invitation.id}`}
-          variant="secondary"
           disabled={disabled}
           onPress={onReissue}
         />
       ) : null}
-    </Card>
+    </GroupedRow>
   );
 }
 

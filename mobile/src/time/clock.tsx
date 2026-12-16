@@ -8,9 +8,20 @@ import {
   formatWallTime,
   formatWallDateTime,
 } from '@loto/core';
+import { View } from 'react-native';
+import { spacing } from '@/theme/style';
 import { useScopedApiClient, useSession } from '@/session/provider';
 import { useShell } from '@/shell/provider';
-import { AppText, Badge, Button, Card, Notice, UncertainNotice } from '@/ui';
+import {
+  AppText,
+  Badge,
+  Button,
+  Card,
+  Notice,
+  UncertainNotice,
+  RuledSection,
+  PageScope,
+} from '@/ui';
 import { datePart, memberTap } from './contracts';
 import { errorMessages, ReadState, useTimeCommand, useTimeReadsAllowed } from './common';
 import { useClockAttempt } from './attempt';
@@ -109,7 +120,9 @@ export function ClockScreen() {
   };
   return (
     <>
-      <AppText>{`${formatDate(today)} · ${snapshot.selfContext?.operatorName ?? 'Operador sem vínculo'}`}</AppText>
+      <PageScope
+        text={`${formatDate(today)} · ${snapshot.selfContext?.operatorName ?? 'Operador sem vínculo'}`}
+      />
       <ReadState pending={list.isPending} error={list.error} retry={() => void list.refetch()} />
       {!linked ? (
         <Notice
@@ -152,6 +165,7 @@ export function ClockScreen() {
               <AppText>{`${attempt.held.draft.input.action === 'Open' ? 'Entrada' : 'Saída'} de ${formatDate(attempt.held.draft.input.date)} precisa de conferência. Nenhum toque será reenviado automaticamente.`}</AppText>
               <Button
                 label="Reler registros"
+                variant={attempt.review !== null ? 'secondary' : 'primary'}
                 loading={attempt.reading}
                 onPress={() => {
                   void attempt.reread();
@@ -161,12 +175,14 @@ export function ClockScreen() {
               />
               {attempt.review !== null ? (
                 <>
-                  <Card title={`Registro relido de ${formatDate(attempt.held.draft.input.date)}`}>
+                  <RuledSection
+                    title={`Registro relido de ${formatDate(attempt.held.draft.input.date)}`}
+                  >
                     {attempt.review.length === 0 ? (
                       <AppText>Sem registro</AppText>
                     ) : (
                       attempt.review.map((entry) => (
-                        <Card key={entry.id}>
+                        <View key={entry.id} style={{ gap: spacing.stack.xs }}>
                           <Badge kind="status" domain="time-entry-status" value={entry.status} />
                           <AppText>{`Horas: ${formatDuration(entry.totalHours)} · Saldo: ${formatSignedDuration(entry.balanceHours)}`}</AppText>
                           {entry.segments
@@ -176,10 +192,10 @@ export function ClockScreen() {
                                 key={segment.id}
                               >{`${formatWallDateTime(segment.clockIn)} → ${segment.clockOut ? formatWallDateTime(segment.clockOut) : 'Em andamento'}`}</AppText>
                             ))}
-                        </Card>
+                        </View>
                       ))
                     )}
-                  </Card>
+                  </RuledSection>
                   <AppText>
                     Confira os registros atuais. A releitura não comprova sozinha o resultado do
                     toque anterior.
@@ -243,6 +259,7 @@ export function ClockScreen() {
               {!open ? (
                 <Button
                   label="Começar o dia de hoje"
+                  variant="secondary"
                   testID="time-open-today"
                   disabled={blocked}
                   onPress={() => tap(today, 'Open')}
@@ -278,7 +295,7 @@ export function ClockScreen() {
             error={detail.error}
             retry={() => void detail.refetch()}
           />
-          <Card title="Registros de hoje">
+          <RuledSection title="Registros de hoje">
             {current ? (
               <>
                 <Badge kind="status" domain="time-entry-status" value={current.status} />
@@ -292,7 +309,7 @@ export function ClockScreen() {
                 key={segment.id}
               >{`Entrada ${formatWallTime(segment.clockIn.slice(11))} · Saída ${segment.clockOut ? formatWallTime(segment.clockOut.slice(11)) : 'Em andamento'}`}</AppText>
             ))}
-          </Card>
+          </RuledSection>
         </>
       ) : null}
       <Button

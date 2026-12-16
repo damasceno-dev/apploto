@@ -21,12 +21,12 @@ import {
   AppText,
   Badge,
   Button,
-  Card,
   DateField,
   FormField,
   Notice,
   Skeleton,
   useToast,
+  RuledSection,
 } from '@/ui';
 import { RetainedNotice, useAdminDraft } from '@/admin/common';
 import { digitsFromWire } from '@/day/contracts';
@@ -450,7 +450,7 @@ function CreateForm({
           ) : undefined
         }
       />
-      <Card title="Dados da transação">
+      <RuledSection title="Dados da transação">
         <TypeField
           testID="create-type"
           types={creatable}
@@ -556,7 +556,7 @@ function CreateForm({
             onChange={(operatorId) => setInput((prev) => ({ ...prev, operatorId }))}
           />
         ) : null}
-      </Card>
+      </RuledSection>
       {binding.view}
       <PreviewCard
         preview={preview}
@@ -643,7 +643,7 @@ export function PreviewCard({
         : line,
   );
   return (
-    <Card title="Prévia do impacto (nada foi salvo)" testID="create-preview">
+    <RuledSection title="Prévia do impacto (nada foi salvo)" testID="create-preview">
       {lines.map((line) => (
         <AppText key={line.key} testID={`create-preview-${line.key}`}>
           {line.text}
@@ -652,7 +652,7 @@ export function PreviewCard({
       {preview.data.warnings.map((warning) => (
         <Notice key={warning} kind="warning" blocking={false} title={warning} />
       ))}
-    </Card>
+    </RuledSection>
   );
 }
 
@@ -678,7 +678,7 @@ export function TransactionReceipt({
 }) {
   const draft = receipt.status === 'Draft' && !finalized;
   return (
-    <Card
+    <RuledSection
       title={
         title ?? (draft ? 'Rascunho registrado no servidor' : 'Transação registrada no servidor')
       }
@@ -754,6 +754,6 @@ export function TransactionReceipt({
         testID="ledger-receipt-back"
         onPress={onBack}
       />
-    </Card>
+    </RuledSection>
   );
 }

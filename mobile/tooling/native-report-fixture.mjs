@@ -7,6 +7,7 @@
 //   banking   cheque custody/deposits, provider batches and bank movements (pending receipts)
 //   people    time entries, pay categories and an official special-fee source
 //   divergence  a custom Bolão-fee type posted in an approved October turno (journey R14)
+//   fees      Member B's November special fees: unchanged, changed later, zero, not official (R19)
 // Optional, never part of `all`: `rerun-statement [ios|android] [member-key]` gives another synthetic
 // Member (default: the OS's Member B; a new key is invited and registered) the same October
 // commission setup, so R14 can run again on a reused stack (a month's commission is recorded once
@@ -48,7 +49,7 @@ const lastOf = (month, today) => {
 };
 
 const [statePath, ...requested] = process.argv.slice(2);
-const stages = ['accounts', 'history', 'current', 'banking', 'people', 'divergence'];
+const stages = ['accounts', 'history', 'current', 'banking', 'people', 'divergence', 'fees'];
 const isOs = (a) => a === 'ios' || a === 'android';
 // rerun-statement [ios|android] [synthetic Member key]: the Member defaults to the OS's Member B.
 const rerun =
@@ -142,7 +143,7 @@ function commands(request, tokenOf) {
       ).body;
     },
     /** Saves the count (and the close-form fields), then Conferir. */
-    async count(userKey, id, value, fields) {
+    async count(userKey, id, value, fields, stillObserved = false) {
       const token = await tokenOf(userKey);
       let session = await read(token, id);
       must(
@@ -175,6 +176,7 @@ function commands(request, tokenOf) {
             countRevision: c.countRevision,
             ledgerRevision: c.ledgerRevision,
             openingRevision: c.openingRevision,
+            confirmCountStillObserved: stillObserved,
           },
           token,
           { ...key(), 'If-Match': session.etag },
@@ -1571,7 +1573,94 @@ async function rerunStatement({ oses: targets, user }) {
   }
 }
 
-const run = { accounts, history, current, banking, people, divergence };
+/* ------------------------------------------------------------------------------------------------ */
+/* fees (past host): the special fees the employee statement lists                                   */
+/* ------------------------------------------------------------------------------------------------ */
+
+/**
+ * Four November turnos of Member B on a cashbox of their own: a fee left unchanged, one changed two
+ * days after it was published, one corrected to zero before it was sent and one whose turno was never sent (last, since
+ * it stays under custody).
+ */
+async function fees() {
+  const admin = await realToken('ana');
+  for (const os of oses) {
+    const r = R.os[os];
+    const o = state.day.os[os];
+    const f = (r.fees ??= { turnos: {} });
+    if (f.box) continue;
+    const box = must(
+      'cashbox',
+      await real(
+        'POST',
+        '/account/terminal',
+        { name: `Caixa T ${label(os)}`, createTabAccount: true, terminalId: o.terminal },
+        admin,
+      ),
+    ).body;
+    for (const accountId of [box.id, box.tabAccountId])
+      must(
+        'grant',
+        await real('POST', `/operator/${o.operators.memberB}/accounts`, { accountId }, admin),
+      );
+    f.box = box.id;
+    await save();
+  }
+  const host = await startPastHost(state);
+  const past = client(host.url);
+  const pastToken = tokens(state, past);
+  const cmd = commands(past, pastToken);
+  try {
+    for (const os of oses) {
+      const f = R.os[os].fees;
+      const memberB = personKey(os, 'memberB');
+      for (const [slot, date, fee, later] of [
+        ['unchanged', '2026-11-03', '12.00'],
+        ['changed', '2026-11-04', '10.00', { date: '2026-11-06', fee: '14.00' }],
+        ['zero', '2026-11-09', '0.00'],
+        ['unofficial', '2026-11-10', '9.00'],
+      ]) {
+        const x = (f.turnos[slot] ??= { date, steps: {} });
+        const step = async (name, on, at, action) => {
+          if (x.steps[name]) return;
+          await host.at(`${on}T${at}`);
+          await action();
+          x.steps[name] = true;
+          await save();
+        };
+        await step('start', date, '08:00:00', async () => {
+          x.session = await cmd.start(memberB, f.box, operatorOf(os, 'memberB'));
+        });
+        // A zero is listed when it replaced a value: one recorded from the start leaves no fee.
+        if (slot === 'zero')
+          await step('value', date, '16:50:00', () =>
+            cmd.count(memberB, x.session, 100, { SpecialFee: '15.00' }),
+          );
+        await step('count', date, '17:00:00', () =>
+          cmd.count(memberB, x.session, 100, { SpecialFee: fee }, slot === 'zero'),
+        );
+        if (slot === 'unofficial') continue;
+        await step('submit', date, '17:10:00', () => cmd.submit(memberB, x.session));
+        await step('finish', date, '17:30:00', () => cmd.finish(memberB, x.session));
+        if (!later) continue;
+        await step('recall', later.date, '09:00:00', async () =>
+          must(
+            'recall',
+            await past('POST', `/session/${x.session}/recall`, undefined, await pastToken('ana')),
+          ),
+        );
+        await step('recount', later.date, '09:10:00', () =>
+          cmd.count('ana', x.session, 100, { SpecialFee: later.fee }, true),
+        );
+        await step('resubmit', later.date, '09:20:00', () => cmd.submit('ana', x.session));
+      }
+    }
+  } finally {
+    await host.stop();
+  }
+}
+
+const run = { accounts, history, current, banking, people, divergence, fees };
 if (rerun) {
   await rerunStatement(rerun);
   console.log('Statement rerun seeded; ids remain in private state.');

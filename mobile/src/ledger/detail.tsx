@@ -35,7 +35,6 @@ import {
   AppText,
   Badge,
   Button,
-  Card,
   ConfirmDialog,
   DateField,
   DetailList,
@@ -46,6 +45,8 @@ import {
   TextField,
   TimeField,
   useToast,
+  RuledSection,
+  PageScope,
 } from '@/ui';
 import { RetainedNotice, useAdminDraft } from '@/admin/common';
 import { useTimeCommand } from '@/time/common';
@@ -336,6 +337,9 @@ function Detail({
   };
   return (
     <>
+      <PageScope
+        text={`${(accounts.data ?? []).find((a) => a.id === row.accountId)?.name ?? 'Conta fora das suas contas'} · ${businessDay(row.date)}`}
+      />
       {readFailure ? (
         <Notice
           kind="warning"
@@ -405,7 +409,7 @@ function Detail({
           />
         )
       ) : null}
-      <Card title={type?.name ?? row.transactionTypeId} testID="detail-summary">
+      <RuledSection title={type?.name ?? row.transactionTypeId} testID="detail-summary">
         <AppText variant="section-title" testID="detail-value">
           {`${directionLabels[row.direction]} · ${formatBrlWire(row.value)}`}
         </AppText>
@@ -477,7 +481,7 @@ function Detail({
             Sem classificação: ela é congelada quando a transação é finalizada.
           </AppText>
         )}
-      </Card>
+      </RuledSection>
       {row.generationKind ? (
         <Notice
           kind="info"
@@ -579,7 +583,7 @@ function Detail({
         />
       ) : null}
       {gate.editable ? (
-        <Card title="Correção" testID="detail-edit">
+        <RuledSection title="Correção" testID="detail-edit">
           <AppText variant="helper">
             Valor, conta, tipo e data não mudam aqui. Para corrigi-los, cancele e registre outra
             transação.
@@ -645,12 +649,12 @@ function Detail({
               )
             }
           />
-        </Card>
+        </RuledSection>
       ) : (
         <Notice kind="info" testID="detail-readonly" title={gate.reason ?? 'Somente leitura.'} />
       )}
       {!row.generationKind && row.status !== 'Cancelled' && gate.editable ? (
-        <Card title="Situação" testID="detail-lifecycle">
+        <RuledSection title="Situação" testID="detail-lifecycle">
           {cancelling === null ? (
             <ErrorState command={lifecycle} label="A ação" reconcile={() => void reconcile()} />
           ) : null}
@@ -696,7 +700,7 @@ function Detail({
               onPress={() => setCancelling('recreate')}
             />
           ) : null}
-        </Card>
+        </RuledSection>
       ) : null}
       {manage &&
       row.status === 'Active' &&
@@ -813,14 +817,14 @@ function EditPreview({
     );
   if (!preview.data) return null;
   return (
-    <Card title="Impacto da correção (nada foi salvo)" testID="detail-preview">
+    <RuledSection title="Impacto da correção (nada foi salvo)" testID="detail-preview">
       {impactLines(preview.data.impact, agingBucketLabels, dailyCloseStatusLabels).map((line) => (
         <AppText key={line.key}>{line.text}</AppText>
       ))}
       {preview.data.warnings.map((w) => (
         <Notice key={w} kind="warning" blocking={false} title={w} />
       ))}
-    </Card>
+    </RuledSection>
   );
 }
 

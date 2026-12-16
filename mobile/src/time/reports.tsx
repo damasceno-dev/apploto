@@ -14,7 +14,17 @@ import {
 } from '@loto/core';
 import { useScopedApiClient, useSession } from '@/session/provider';
 import { useShell } from '@/shell/provider';
-import { AppText, Badge, Button, Card, DateRangeField, Notice, moveFocusTo } from '@/ui';
+import {
+  AppText,
+  Badge,
+  Button,
+  DateRangeField,
+  Notice,
+  moveFocusTo,
+  RuledSection,
+  GroupedRow,
+  PageScope,
+} from '@/ui';
 import {
   datePart,
   dayTrail,
@@ -39,7 +49,7 @@ export function PeriodControls({
   );
   const valid = range.from && range.to && periodFor(range.from, range.from, range.to);
   return (
-    <Card title="Período">
+    <RuledSection title="Período">
       <DateRangeField
         from={range.from}
         to={range.to}
@@ -50,12 +60,13 @@ export function PeriodControls({
       {!valid ? <AppText>Escolha um período de até 366 dias.</AppText> : null}
       <Button
         label="Aplicar período"
+        variant={range.from === period.from && range.to === period.to ? 'secondary' : 'primary'}
         disabled={!valid || !readEnabled}
         onPress={() => {
           if (valid) apply(valid);
         }}
       />
-    </Card>
+    </RuledSection>
   );
 }
 export function ReportScreen({ kind, own }: { kind: 'transactions' | 'balance'; own: boolean }) {
@@ -152,9 +163,9 @@ function ReportContent({
       />
       {kind === 'transactions' && data ? (
         <>
-          <AppText variant="section-title">
-            {own ? 'Minhas transações' : `Transações de ${data.operatorName}`}
-          </AppText>
+          <PageScope
+            text={`${data.operatorName} · ${formatDate(period.from)} a ${formatDate(period.to)}`}
+          />
           {!own && !data.operatorActive ? (
             <Badge kind="feedback" tone="neutral" label="Inativo" />
           ) : null}
@@ -166,18 +177,18 @@ function ReportContent({
           {data.totalTransactionCount === 0 ? (
             <AppText>Nenhuma transação no período.</AppText>
           ) : null}
-          <Card title="Transações">
+          <RuledSection title="Transações">
             <AppText>{`${formatCount(data.totalTransactionCount)} transações, ${formatCount(data.generatedTransactionCount)} delas automáticas`}</AppText>
             <AppText>{`Entradas: ${formatBrlWire(data.totalInValue)} · ${formatBrlWire(data.generatedInValue)} automáticas`}</AppText>
             <AppText>{`Saídas: ${formatBrlWire(data.totalOutValue)} · ${formatBrlWire(data.generatedOutValue)} automáticas`}</AppText>
             <AppText>{`Líquido: ${formatSignedBrlWire(data.netValue)}`}</AppText>
-          </Card>
+          </RuledSection>
           {data.byCategory.map((category) => (
-            <Card key={category.categoryId} title={category.categoryName}>
+            <GroupedRow key={category.categoryId} title={category.categoryName}>
               <AppText>{`${formatCount(category.count)} transações, ${formatCount(category.generatedCount)} delas automáticas`}</AppText>
               <AppText>{`Entradas: ${formatBrlWire(category.totalIn)} · ${formatBrlWire(category.generatedIn)} automáticas`}</AppText>
               <AppText>{`Saídas: ${formatBrlWire(category.totalOut)} · ${formatBrlWire(category.generatedOut)} automáticas`}</AppText>
-            </Card>
+            </GroupedRow>
           ))}
           <Button
             label="Ver transações"
@@ -193,10 +204,9 @@ function ReportContent({
       ) : null}
       {kind === 'balance' && hours ? (
         <>
-          <AppText variant="section-title">
-            {selected ? 'Banco de horas no período' : 'Banco de horas da equipe'}
-          </AppText>
-          <AppText>{`${formatDate(datePart(hours.dateFrom)!)} a ${formatDate(datePart(hours.dateTo)!)}`}</AppText>
+          <PageScope
+            text={`${selected ? (hours.operators[0]?.operatorName ?? 'Operador') : 'Equipe'} · ${formatDate(datePart(hours.dateFrom)!)} a ${formatDate(datePart(hours.dateTo)!)}`}
+          />
           <AppText>O saldo corresponde ao período consultado.</AppText>
           {hours.operators.some((operator) => operator.containsInProgress) ? (
             <Notice kind="info" title="Há registros em andamento" />
@@ -207,20 +217,19 @@ function ReportContent({
             </AppText>
           ) : null}
           {hours.operators.map((operator) => (
-            <Card key={operator.operatorId} title={operator.operatorName}>
-              {!operator.operatorActive ? (
-                <Badge kind="feedback" tone="neutral" label="Inativo" />
-              ) : null}
-              <AppText>{`Horas: ${formatDuration(operator.totalHours)} · Saldo do banco de horas: ${formatSignedDuration(operator.totalBalanceHours)}`}</AppText>
-              <AppText>{`Presentes: ${formatCount(operator.presentDays)} · Ausências: ${formatCount(operator.absentDays)} · Devendo: ${formatCount(operator.owingDays)} · Abonados: ${formatCount(operator.abonadoDays)}`}</AppText>
-              {!selected ? (
-                <>
+            <GroupedRow
+              key={operator.operatorId}
+              title={operator.operatorName}
+              action={
+                selected ? undefined : (
                   <Button
                     ref={(node) => {
                       if (node) rowRefs.current.set(operator.operatorId, node);
                       else rowRefs.current.delete(operator.operatorId);
                     }}
-                    label={`Ver detalhes de ${operator.operatorName}`}
+                    label="Ver detalhes"
+                    accessibilityLabel={`Ver detalhes de ${operator.operatorName}`}
+                    variant="link"
                     onPress={() =>
                       void shell.navigate(
                         '/gestao/ponto/banco-de-horas?' +
@@ -236,8 +245,19 @@ function ReportContent({
                       )
                     }
                   />
+                )
+              }
+            >
+              {!operator.operatorActive ? (
+                <Badge kind="feedback" tone="neutral" label="Inativo" />
+              ) : null}
+              <AppText>{`Horas: ${formatDuration(operator.totalHours)} · Saldo do banco de horas: ${formatSignedDuration(operator.totalBalanceHours)}`}</AppText>
+              <AppText>{`Presentes: ${formatCount(operator.presentDays)} · Ausências: ${formatCount(operator.absentDays)} · Devendo: ${formatCount(operator.owingDays)} · Abonados: ${formatCount(operator.abonadoDays)}`}</AppText>
+              {!selected ? (
+                <>
                   <Button
-                    label={`Transações de ${operator.operatorName}`}
+                    label="Transações"
+                    accessibilityLabel={`Transações de ${operator.operatorName}`}
                     variant="link"
                     onPress={() =>
                       void shell.navigate(
@@ -257,7 +277,7 @@ function ReportContent({
                     { from: datePart(hours.dateFrom)!, to: datePart(hours.dateTo)! },
                     operator.days,
                   ).map(({ date, entry }) => (
-                    <Card key={date} title={formatDate(date)}>
+                    <GroupedRow key={date} title={formatDate(date)}>
                       {entry ? (
                         <>
                           <Badge kind="status" domain="time-entry-status" value={entry.status} />
@@ -302,11 +322,11 @@ function ReportContent({
                           onPress={() => void shell.navigate('/turno/ponto', true, false, date)}
                         />
                       ) : null}
-                    </Card>
+                    </GroupedRow>
                   ))}
                 </>
               )}
-            </Card>
+            </GroupedRow>
           ))}
         </>
       ) : null}

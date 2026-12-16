@@ -364,7 +364,7 @@ if (journey === 'admin-settings') {
     { assertVisible: { id: 'setting-save', enabled: false } },
     see('Nenhuma alteração para salvar.'),
     scroll('setting-lock-date', 'UP'),
-    { assertVisible: { id: 'setting-lock-date', text: '.*Nenhum mês bloqueado.*' } },
+    { assertVisible: { id: 'setting-lock-date', text: '.*Nunca bloqueado.*' } },
     shot('settings'),
     ...type('setting-lunchDeductionOver4H-minutes', os === 'ios' ? '18' : '21'),
     ...settle('page'),

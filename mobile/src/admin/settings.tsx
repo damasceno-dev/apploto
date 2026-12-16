@@ -3,6 +3,7 @@ import { parseETag, putSetting, type ResponseSettingJson } from '@loto/api';
 import { useGetSetting } from '@loto/api/queries';
 import { formatDate, formatDuration, parseCalendarDate } from '@loto/core';
 import { GuardedResource } from '@/data/guarded';
+import { neverLocked } from '@/data/lock-date';
 import type { ActionFailure } from '@/data/failures';
 import { UNSEALED, type SentText } from '@/data/sent-text';
 import { useSession, useScopedApiClient } from '@/session/provider';
@@ -10,7 +11,6 @@ import { useShell } from '@/shell/provider';
 import {
   AppText,
   Button,
-  Card,
   DetailList,
   Fieldset,
   FormField,
@@ -20,6 +20,7 @@ import {
   TextField,
   UncertainNotice,
   useToast,
+  RuledSection,
 } from '@/ui';
 import {
   datePart,
@@ -46,7 +47,6 @@ export function targetConfirmation(next: string, date: string, previous: string)
 }
 export const lunchConfirmation = (date: string) =>
   `As novas regras de jornada valem a partir de hoje, ${date}. Os dias anteriores mantêm as regras vigentes na época.`;
-const NEVER_LOCKED = '0001-01-01';
 const inputOf = (setting: ResponseSettingJson): SettingsInput => ({
   dailyTargetHours: durationText(setting.dailyTargetHours),
   lunchDeductionOver6H: durationText(setting.lunchDeductionOver6H),
@@ -291,15 +291,11 @@ export function SettingsScreen() {
       ) : null}
       {base && input && values ? (
         <>
-          <Card title="Data de bloqueio">
+          <RuledSection title="Data de bloqueio">
             <ReadOnlyValue
               label="Data de bloqueio"
               testID="setting-lock-date"
-              value={
-                !lockDate || lockDate === NEVER_LOCKED || !lock
-                  ? 'Nenhum mês bloqueado'
-                  : formatDate(lock)
-              }
+              value={neverLocked(lockDate) || !lock ? 'Nunca bloqueado' : formatDate(lock)}
             />
             <AppText variant="helper">
               O bloqueio é feito no fechamento mensal, nunca nesta tela.
@@ -316,8 +312,8 @@ export function SettingsScreen() {
                 }
               />
             ) : null}
-          </Card>
-          <Card title="Jornada">
+          </RuledSection>
+          <RuledSection title="Jornada">
             <RetainedNotice
               visible={!!draft.retained}
               draft={draft}
@@ -397,7 +393,7 @@ export function SettingsScreen() {
               />
             ) : null}
             {fresh ? (
-              <Card title="Valores atuais no servidor" testID="setting-fresh">
+              <RuledSection title="Valores atuais no servidor" testID="setting-fresh">
                 <DetailList
                   rows={settingFields.map((field) => ({
                     label: fieldLabels[field],
@@ -419,7 +415,7 @@ export function SettingsScreen() {
                     setInput(next);
                   }}
                 />
-              </Card>
+              </RuledSection>
             ) : null}
             <Button
               label="Salvar"
@@ -432,7 +428,7 @@ export function SettingsScreen() {
             {changes.length === 0 && !invalid ? (
               <AppText variant="helper">Nenhuma alteração para salvar.</AppText>
             ) : null}
-          </Card>
+          </RuledSection>
           <Button
             label="Conferir banco de horas da equipe"
             variant="link"

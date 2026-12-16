@@ -26,6 +26,7 @@ import {
   parseCalendarDate,
   type CalendarDate,
 } from '@loto/core';
+import { neverLocked } from '@/data/lock-date';
 
 /* Retained filters ---------------------------------------------------------------------------- */
 
@@ -137,6 +138,8 @@ export const monthWindow = ({ year, month }: MonthRef): Window => ({
   from: calendarDateFromParts(year, month, 1),
   to: calendarDateFromParts(year, month, daysInMonth(year, month)),
 });
+/** `YYYY-MM`. */
+export const monthKey = ({ year, month }: MonthRef) => `${year}-${String(month).padStart(2, '0')}`;
 export const monthText = ({ year, month }: MonthRef) => formatMonthYear(year, month);
 export const monthFieldText = ({ year, month }: MonthRef) => formatMonthField(year, month);
 export const sameMonth = (a: MonthRef, b: MonthRef) => a.year === b.year && a.month === b.month;
@@ -266,15 +269,23 @@ export const hourBankPath = (operatorId: string, ref?: MonthRef | null, asOf?: s
   query({ year: ref?.year, month: ref?.month, asOf });
 export const payConfigPath = (operatorId: string) =>
   `/gestao/funcionarios/${operatorId}/remuneracao`;
-export const specialDrawsPath = () => '/gestao/sorteios-especiais';
+/** The special draws, opened from one fee of an employee's statement when `fee` names it. */
+export const specialDrawsPath = (fee?: {
+  readonly feeId: string;
+  readonly operatorId: string;
+  readonly ref: MonthRef;
+}) =>
+  '/gestao/sorteios-especiais' +
+  query({
+    feeId: fee?.feeId,
+    operatorId: fee?.operatorId,
+    year: fee?.ref.year,
+    month: fee?.ref.month,
+  });
 export const timeDayPath = (operatorId: string, date: string) =>
   '/gestao/ponto' + query({ operatorId, from: date, to: date, date });
 
 /* Monthly reconciliation and lock ------------------------------------------------------------- */
-
-/** The server's "never locked" sentinel is the minimum date (0001-01-01), never a real lock. */
-export const neverLocked = (lockDate: string | null | undefined): boolean =>
-  !lockDate || calendarPart(lockDate) <= '0001-01-01';
 
 export type MonthLockState = 'locked' | 'in-progress' | 'elapsed-ready' | 'elapsed-blocked';
 /**

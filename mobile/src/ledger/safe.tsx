@@ -5,7 +5,7 @@ import type { ResponseCreateTransactionJson } from '@loto/api';
 import { formatBrlWire } from '@loto/core';
 import { useSession } from '@/session/provider';
 import { useShell } from '@/shell/provider';
-import { AppText, Button, Card, Notice, useToast } from '@/ui';
+import { AppText, Button, Notice, useToast, RuledSection } from '@/ui';
 import { RetainedNotice, useAdminDraft } from '@/admin/common';
 import { IntentNotices, elevated, useAccounts, useFinancialIntent, useOperators } from './common';
 import { isSafeInput, safeMissing, safeRequest, type SafeInput } from './contracts';
@@ -104,7 +104,7 @@ export function SafeDepositScreen() {
     await intent.submit({ operation: 'safe-deposit', payload: safeRequest(tapped, fresh) }, text);
   };
   const receiptView = receipt ? (
-    <Card title="Depósito no cofre registrado no servidor" testID="safe-receipt">
+    <RuledSection title="Depósito no cofre registrado no servidor" testID="safe-receipt">
       <AppText testID="safe-receipt-legs">
         {`${formatBrlWire(receipt.value)} saíram de ${receipt.sourceName ?? 'o caixa'} e entraram em ${receipt.safeName ?? 'o cofre'}, na mesma operação.`}
       </AppText>
@@ -135,7 +135,7 @@ export function SafeDepositScreen() {
         testID="safe-receipt-back"
         onPress={() => void shell.back()}
       />
-    </Card>
+    </RuledSection>
   ) : null;
   // The receipt takes the form's place only once nothing typed is only on this screen: until then
   // the form stays under it, with what was typed and its notices.
@@ -174,7 +174,7 @@ export function SafeDepositScreen() {
           ) : undefined
         }
       />
-      <Card title="Depósito Dinheiro">
+      <RuledSection title="Depósito Dinheiro">
         <AppText variant="helper">
           Leva dinheiro do caixa para o cofre. Para o banco, o recolhimento do cofre é outra
           operação.
@@ -231,7 +231,7 @@ export function SafeDepositScreen() {
             onChange={(operatorId) => setInput((p) => ({ ...p, operatorId }))}
           />
         ) : null}
-      </Card>
+      </RuledSection>
       {binding.view}
       <Button
         label="Registrar depósito no cofre"

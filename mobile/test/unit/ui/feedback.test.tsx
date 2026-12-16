@@ -1,17 +1,18 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
-import { asCents, formatBrl } from '@loto/core';
 import { useState } from 'react';
 import { AccessibilityInfo, Keyboard, Platform } from 'react-native';
 import {
   Badge,
   Button,
-  DataTable,
   EmptyState,
+  GroupedRow,
   Notice,
   Pagination,
+  RowActions,
   SaveStatus,
   Stepper,
   SummaryStrip,
+  appliedFilters,
   ToastProvider,
   boundedPage,
   pageRangeText,
@@ -289,75 +290,50 @@ describe('data display', () => {
     expect(fix).toHaveBeenCalledWith(7);
   });
 
-  test('a row press opens the record; nested actions and selection never do; the link names the row', async () => {
+  test('a row keeps one trailing action; its further actions are separate and never open it', async () => {
     const onOpen = jest.fn();
     const onNested = jest.fn();
-    const onToggle = jest.fn();
-    const rows = [{ id: '1', value: 943_10 }];
     renderThemed(
-      <DataTable
-        testID="t"
-        caption="Transações"
-        rows={rows}
-        rowKey={(row) => row.id}
-        columns={[
-          {
-            key: 'value',
-            header: 'Valor',
-            numeric: true,
-            minWidth: 120,
-            render: (row) => formatBrl(asCents(row.value)),
-          },
-        ]}
-        link={{ label: 'Abrir transação', accessibleName: (row) => `R$ ${row.value}`, onOpen }}
-        actions={() => (
+      <GroupedRow
+        title="20/09/2026 · Caixa 1"
+        action={
+          <Button
+            label="Abrir transação"
+            variant="link"
+            accessibilityLabel="Abrir transação — Caixa 1"
+            onPress={onOpen}
+          />
+        }
+      >
+        <RowActions>
           <Button label="Ver parcelas" variant="link" onPress={onNested} testID="nested" />
-        )}
-        selection={{ selected: new Set(), label: () => 'Selecionar', onToggle }}
-      />,
+        </RowActions>
+      </GroupedRow>,
     );
-    fireEvent.press(await screen.findByTestId('nested'));
-    fireEvent.press(screen.getByRole('checkbox', { name: 'Selecionar' }));
-    // The selection column draws only the box; its label is the accessible name, not drawn text.
-    expect(screen.queryByText('Selecionar', { includeHiddenElements: true })).toBeNull();
+    fireEvent.press(await screen.findByText('20/09/2026 · Caixa 1'));
     expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByTestId('nested'));
     expect(onNested).toHaveBeenCalledTimes(1);
-    expect(onToggle).toHaveBeenCalledWith('1', true);
-    fireEvent.press(screen.getByTestId('t-rowpress-1', { includeHiddenElements: true }));
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByLabelText('Abrir transação — Caixa 1'));
     expect(onOpen).toHaveBeenCalledTimes(1);
-    fireEvent.press(screen.getByRole('link', { name: 'Abrir transação R$ 94310' }));
-    expect(onOpen).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('R$ 943,10').props.style).toEqual(
-      expect.arrayContaining([expect.objectContaining({ textAlign: 'right' })]),
-    );
-    expect(screen.getByLabelText('Tabela Transações, role horizontalmente')).toBeTruthy();
   });
 
-  test('table states: loading is busy, empty is scoped, error keeps a retry with verbatim messages', async () => {
-    const onRetry = jest.fn();
-    const base = {
-      caption: 'Transações',
-      rows: [] as { id: string }[],
-      rowKey: (row: { id: string }) => row.id,
-      columns: [{ key: 'a', header: 'A', minWidth: 80, render: () => 'x' }],
-    };
-    const view = renderThemed(
-      <DataTable
-        {...base}
-        state={{ kind: 'empty', empty: 'no-matches', statement: 'Nenhuma transação neste filtro.' }}
-      />,
-    );
-    expect(await screen.findByText('Nenhuma transação neste filtro.')).toBeTruthy();
-    view.unmount();
-    renderThemed(
-      <DataTable
-        {...base}
-        state={{ kind: 'error', title: 'Falhou', messages: ['Mensagem do servidor'], onRetry }}
-      />,
-    );
-    fireEvent.press(await screen.findByRole('button', { name: 'Tentar novamente' }));
-    expect(onRetry).toHaveBeenCalled();
-    expect(screen.getByText('Mensagem do servidor')).toBeTruthy();
+  test('filters left alone are marked once as the default, after the chosen values', () => {
+    expect(
+      appliedFilters([
+        { chosen: null, standard: 'hoje (12/12/2026)' },
+        { chosen: 'Caixa 1', standard: 'todas as contas' },
+        { chosen: null, standard: 'todos os tipos' },
+      ]),
+    ).toEqual({
+      appliedSummary: ['Caixa 1', 'padrão — hoje (12/12/2026), todos os tipos'],
+      activeCount: 1,
+    });
+    expect(appliedFilters([{ chosen: 'Caixa 1', standard: 'todas as contas' }])).toEqual({
+      appliedSummary: ['Caixa 1'],
+      activeCount: 1,
+    });
   });
 
   test('summary figures never fabricate zero; signed values speak sign and word', async () => {

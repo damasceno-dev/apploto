@@ -8,7 +8,6 @@ import {
 import { agingBucketLabels, presentFiadoBalanceWire, type CalendarDate } from '@loto/core';
 import { useScopedApiClient, useSession } from '@/session/provider';
 import {
-  AppText,
   Badge,
   DateField,
   EmptyState,
@@ -18,6 +17,8 @@ import {
   Select,
   SummaryStrip,
   Tabs,
+  appliedFilters,
+  PageScope,
 } from '@/ui';
 import {
   ALL,
@@ -105,11 +106,16 @@ export function FiadoBalanceReport() {
       <FilterBar
         title="Filtros do saldo fiado"
         testID="fiado-filters"
-        appliedSummary={[
-          `Posição em ${dayText(read.fresh && read.data ? read.data.asOfDate : (asOf ?? today))}`,
-          selectedClient ? (clientName ?? 'Cliente selecionado') : 'Todos os clientes',
-        ]}
-        activeCount={(asOf ? 1 : 0) + (selectedClient ? 1 : 0)}
+        {...appliedFilters([
+          {
+            chosen: asOf ? `Posição em ${dayText(asOf)}` : null,
+            standard: `posição de hoje (${dayText(read.fresh && read.data ? read.data.asOfDate : today)})`,
+          },
+          {
+            chosen: selectedClient ? (clientName ?? 'Cliente selecionado') : null,
+            standard: 'todos os clientes',
+          },
+        ])}
         dirty={staged.asOf !== (asOf ?? today) || staged.clientId !== selectedClient}
         applying={read.phase === 'updating'}
         onApply={() => {
@@ -163,9 +169,7 @@ export function FiadoBalanceReport() {
             );
             return (
               <>
-                <AppText variant="section-title" testID="fiado-scope">
-                  {`Posição em ${dayText(balance.asOfDate)}`}
-                </AppText>
+                <PageScope testID="fiado-scope" text={`Posição em ${dayText(balance.asOfDate)}`} />
                 <SummaryStrip
                   testID="fiado-summary"
                   items={[
@@ -341,12 +345,20 @@ export function FiadoAgingReport() {
       <FilterBar
         title="Filtros do fiado por idade"
         testID="aging-filters"
-        appliedSummary={[
-          `Posição em ${dayText(read.fresh && read.data ? read.data.asOfDate : (asOf ?? today))}`,
-          selectedClient ? (clientName ?? 'Cliente selecionado') : 'Todos os clientes',
-          selectedAccount ? (accountName ?? 'Conta selecionada') : 'Todas as contas fiado',
-        ]}
-        activeCount={(asOf ? 1 : 0) + (selectedClient ? 1 : 0) + (selectedAccount ? 1 : 0)}
+        {...appliedFilters([
+          {
+            chosen: asOf ? `Posição em ${dayText(asOf)}` : null,
+            standard: `posição de hoje (${dayText(read.fresh && read.data ? read.data.asOfDate : today)})`,
+          },
+          {
+            chosen: selectedClient ? (clientName ?? 'Cliente selecionado') : null,
+            standard: 'todos os clientes',
+          },
+          {
+            chosen: selectedAccount ? (accountName ?? 'Conta selecionada') : null,
+            standard: 'todas as contas fiado',
+          },
+        ])}
         dirty={
           staged.asOf !== (asOf ?? today) ||
           staged.clientId !== selectedClient ||
@@ -408,9 +420,7 @@ export function FiadoAgingReport() {
         >
           {(aging) => (
             <>
-              <AppText variant="section-title" testID="aging-scope">
-                {`Posição em ${dayText(aging.asOfDate)}`}
-              </AppText>
+              <PageScope testID="aging-scope" text={`Posição em ${dayText(aging.asOfDate)}`} />
               <SummaryStrip
                 testID="aging-summary"
                 items={[

@@ -24,7 +24,17 @@ import {
 import { useSession, useScopedApiClient } from '@/session/provider';
 import { useShell } from '@/shell/provider';
 import { spacing } from '@/theme/style';
-import { AppText, Badge, Button, Card, EmptyState, Notice, Skeleton } from '@/ui';
+import {
+  AppText,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  Notice,
+  Skeleton,
+  RuledSection,
+  PageScope,
+} from '@/ui';
 import {
   cashboxGrants,
   nextAction,
@@ -288,9 +298,10 @@ export function CockpitScreen() {
     );
   return (
     <View style={{ gap: spacing.stack.md }} testID="cockpit">
-      <AppText testID="cockpit-context">
-        {`${formatLongDate(today as CalendarDate)} · ${workstation!.accountName}${terminalName ? ` · terminal ${terminalName}` : ''}`}
-      </AppText>
+      <PageScope
+        testID="cockpit-context"
+        text={`${formatLongDate(today as CalendarDate)} · ${workstation!.accountName}${terminalName ? ` · terminal ${terminalName}` : ''}`}
+      />
       {grants.length > 1 ? (
         <Button
           label="Trocar caixa"
@@ -308,7 +319,7 @@ export function CockpitScreen() {
         go={go}
       />
       {todays ? (
-        <Card title="Fechamento de hoje" testID="cockpit-today">
+        <RuledSection title="Fechamento de hoje" testID="cockpit-today">
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.inline.sm }}>
             <AppText>{workstation!.accountName}</AppText>
             <Badge
@@ -331,7 +342,7 @@ export function CockpitScreen() {
             testID="cockpit-today-open"
             onPress={() => go(`/fechamentos/${todays.id}`)}
           />
-        </Card>
+        </RuledSection>
       ) : null}
       <OtherCashboxes
         query={others}
@@ -340,7 +351,7 @@ export function CockpitScreen() {
         go={go}
       />
       {role === 'Member' ? (
-        <Card title="Ponto" testID="cockpit-ponto">
+        <RuledSection title="Ponto" testID="cockpit-ponto">
           {ponto.status === 'pending' ? (
             <Skeleton label="Carregando o ponto…" />
           ) : ponto.status === 'error' ? (
@@ -365,9 +376,12 @@ export function CockpitScreen() {
             role="link"
             onPress={() => go('/turno/ponto')}
           />
-        </Card>
+        </RuledSection>
       ) : null}
-      <Card title={`Transações de hoje no ${workstation!.accountName}`} testID="cockpit-movements">
+      <RuledSection
+        title={`Transações de hoje no ${workstation!.accountName}`}
+        testID="cockpit-movements"
+      >
         {movements.status === 'pending' ? (
           <Skeleton label="Carregando transações…" />
         ) : movements.status === 'error' ? (
@@ -428,8 +442,8 @@ export function CockpitScreen() {
           testID="cockpit-safe-deposit"
           onPress={() => go(`/transacoes/deposito-cofre?accountId=${workstation!.accountId}`)}
         />
-      </Card>
-      <Card title="Meus números">
+      </RuledSection>
+      <RuledSection title="Meus números">
         <Button
           label="Minhas transações"
           variant="link"
@@ -442,7 +456,7 @@ export function CockpitScreen() {
           role="link"
           onPress={() => go('/turno/banco-de-horas')}
         />
-      </Card>
+      </RuledSection>
     </View>
   );
 }
@@ -652,7 +666,7 @@ function OtherCashboxes({
   );
   if (!rows.length) return null;
   return (
-    <Card title="Outros caixas" testID="cockpit-others">
+    <RuledSection title="Outros caixas" testID="cockpit-others">
       {rows.map((row) => (
         <View key={row.id} style={{ gap: spacing.stack.xs }}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.inline.sm }}>
@@ -672,7 +686,7 @@ function OtherCashboxes({
           />
         </View>
       ))}
-    </Card>
+    </RuledSection>
   );
 }
 

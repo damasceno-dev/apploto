@@ -95,9 +95,10 @@ const center = (id, optional = false) => ({
     ...(optional ? { optional: true } : {}),
   },
 });
-const centerUp = (id) => ({
+const centerUp = (id) => centerUpOn({ id });
+const centerUpOn = (element) => ({
   scrollUntilVisible: {
-    element: { id },
+    element,
     direction: 'UP',
     timeout: 6000,
     centerElement: true,
@@ -164,7 +165,23 @@ const scrollTo = (value) => {
                 },
               },
             ]
-          : [find(text), { extendedWaitUntil: { visible: text, timeout: 10000 } }],
+          : // Centred both ways like reach(): a text found scrolling up can sit under the top bar,
+            // where Maestro still reports it visible and a tap lands on the bar instead.
+            [
+              find(text),
+              centerUpOn({ text }),
+              {
+                scrollUntilVisible: {
+                  element: { text },
+                  direction: 'DOWN',
+                  timeout: 8000,
+                  centerElement: true,
+                  visibilityPercentage: 100,
+                  optional: true,
+                },
+              },
+              { extendedWaitUntil: { visible: text, timeout: 10000 } },
+            ],
     },
   };
 };

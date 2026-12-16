@@ -15,6 +15,7 @@ import {
   formatWallDateTime,
   settlementInstrumentLabels,
 } from '@loto/core';
+import { lockDateText } from '@/data/lock-date';
 import { useScopedApiClient, useSession } from '@/session/provider';
 import { spacing } from '@/theme/style';
 import { useTheme } from '@/theme/provider';
@@ -28,6 +29,7 @@ import {
   MonthField,
   Notice,
   SummaryStrip,
+  appliedFilters,
 } from '@/ui';
 import { usePageScope } from '@/ui/page-scope';
 import {
@@ -66,7 +68,6 @@ import {
   monthOf,
   monthParam,
   monthText,
-  neverLocked,
   operatorTransactionsPath,
   planPath,
   queuePath,
@@ -174,8 +175,12 @@ export function DashboardReport() {
       <FilterBar
         title="Mês do Dashboard"
         testID="dashboard-filters"
-        appliedSummary={explicit && ref ? [monthText(ref)] : []}
-        activeCount={explicit ? 1 : 0}
+        {...appliedFilters([
+          {
+            chosen: explicit ? (ref ? monthText(ref) : 'Mês inválido') : null,
+            standard: `mês atual (${monthText(current)})`,
+          },
+        ])}
         dirty={!!staged && !!ref && !sameMonth(staged, ref)}
         applying={read.phase === 'updating'}
         onApply={() => {
@@ -221,7 +226,6 @@ export function DashboardReport() {
           errorTitle="Não foi possível carregar o Dashboard."
         >
           {(o) => {
-            const month: MonthRef = { year: o.year, month: o.month };
             const reconciliation = o.reconciliation;
             const lockLabel = reconciliation.isMonthLocked
               ? 'Bloqueado'
@@ -242,8 +246,8 @@ export function DashboardReport() {
             });
             return (
               <ReportRows focusId={params.focus} loaded testID="dashboard-rows">
-                <AppText variant="section-title" testID="dashboard-scope">
-                  {`${monthText(month)} · ${dayText(o.monthDateFrom)} a ${dayText(o.monthDateTo)}${o.isPartialMonth ? ` · mês parcial até ${dayText(o.monthDateTo)}` : ''}`}
+                <AppText variant="helper" testID="dashboard-scope">
+                  {`${dayText(o.monthDateFrom)} a ${dayText(o.monthDateTo)}${o.isPartialMonth ? ` · mês parcial até ${dayText(o.monthDateTo)}` : ''}`}
                 </AppText>
                 <Line testID="dashboard-clock">
                   {`Posição em ${dayText(o.asOfDate)} · atualizado às ${formatWallDateTime(o.branchLocalNow)} (horário da lotérica)`}
@@ -472,11 +476,7 @@ export function DashboardReport() {
                   <Line testID="dashboard-reconciliation-state">
                     {`${lockLabel}${reconciliation.isMonthLocked || !reconciliation.isMonthElapsed ? '' : reconciliation.lockReady ? ' · Pronto para bloquear' : ` · ${plural(blockers, 'bloqueio', 'bloqueios')}`}`}
                   </Line>
-                  <Line>
-                    {neverLocked(reconciliation.lockDate)
-                      ? 'Nunca bloqueado.'
-                      : `Data de bloqueio ${dayText(reconciliation.lockDate)}.`}
-                  </Line>
+                  <Line>{`${lockDateText(reconciliation.lockDate)}.`}</Line>
                   <SummaryStrip
                     items={[
                       {

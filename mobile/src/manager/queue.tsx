@@ -22,6 +22,7 @@ import {
   type ResponseManagerQueueNotSubmittedJson,
 } from '@loto/api';
 import { formatDateWithWeekday, parseCalendarDate } from '@loto/core';
+import { lockDateText } from '@/data/lock-date';
 import { useSession, useScopedApiClient } from '@/session/provider';
 import { useShell } from '@/shell/provider';
 import { spacing } from '@/theme/style';
@@ -30,7 +31,6 @@ import {
   AppText,
   Badge,
   Button,
-  Card,
   DayStepper,
   GroupedRow,
   RuledSection,
@@ -57,7 +57,6 @@ import {
   closeRoute,
   draftTransactionsPath,
   linkRequestsPath,
-  noLockSet,
   notSubmittedRoute,
   queueGroups,
   queuePath,
@@ -303,7 +302,7 @@ export function QueueScreen() {
   const dateContext =
     formatDateWithWeekday(parsed) +
     (date === today ? ' (hoje na filial)' : '') +
-    (lockDate && !noLockSet(lockDate) ? ` · data de bloqueio ${day(lockDate)}` : '');
+    (lockDate ? ` · ${lockDateText(lockDate)}` : '');
   const scopeInHeader = usePageScope(dateContext, 'queue-date-context');
 
   if (!access) return <Notice kind="danger" title="Seu perfil não tem acesso a este destino." />;
@@ -585,7 +584,7 @@ function MonthContext({
   open: (path: string, row?: string) => void;
 }) {
   return (
-    <Card
+    <RuledSection
       title={blockers === null ? 'Bloqueios do mês' : `Bloqueios do mês (${blockers.length})`}
       testID="queue-group-month"
     >
@@ -595,11 +594,7 @@ function MonthContext({
         </AppText>
       ) : null}
       <AppText variant="helper" testID="queue-lock-date">
-        {lockDate === null
-          ? 'Data de bloqueio indisponível.'
-          : noLockSet(lockDate)
-            ? 'Nenhum período bloqueado.'
-            : `Dados bloqueados até ${day(lockDate)}.`}
+        {lockDate === null ? 'Data de bloqueio indisponível.' : `${lockDateText(lockDate)}.`}
       </AppText>
       {lockReady !== null ? (
         <AppText variant="helper" testID="queue-lock-ready">
@@ -620,7 +615,7 @@ function MonthContext({
         testID="queue-open-month"
         onPress={() => open(`/relatorios/fechamento-mensal/${year}/${month}`)}
       />
-    </Card>
+    </RuledSection>
   );
 }
 const blockerLabel = (type: string) =>
@@ -655,7 +650,7 @@ function PersonalAlert({ data }: { data: ResponseManagerQueueJson }) {
   )
     return null;
   return (
-    <Card title="Diferenças pessoais" testID="queue-personal">
+    <RuledSection title="Diferenças pessoais" testID="queue-personal">
       <AppText variant="helper">{`Janela: ${day(p.dateFrom)} a ${day(p.dateTo)} (até ${day(p.asOfDate)}).`}</AppText>
       {threshold === null || threshold === undefined ? (
         <AppText variant="helper">Alerta não configurado.</AppText>
@@ -688,6 +683,6 @@ function PersonalAlert({ data }: { data: ResponseManagerQueueJson }) {
           ? 'O servidor desconta automaticamente na folha.'
           : 'Informativo. Não há desconto automático em folha.'}
       </AppText>
-    </Card>
+    </RuledSection>
   );
 }

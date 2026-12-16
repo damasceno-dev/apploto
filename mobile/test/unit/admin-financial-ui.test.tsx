@@ -186,13 +186,15 @@ const closedWhileSaving = async (
   expect((await screen.findAllByText('Recusado.')).length).toBeGreaterThan(0);
   await waitFor(() => expect(screen.getByTestId(field).props.editable).toBe(true));
 };
+/** A row's action and its dialog's confirmation share a short label: the dialog comes last. */
+const inDialog = (label: string) => screen.getAllByText(label).at(-1)!;
 /** Sends with an unknown outcome (503): the choice is closed until the outcome is checked. */
 const closedWhileUnknown = async (
   send: string,
   closed: () => boolean | undefined,
   reread: string,
 ) => {
-  await act(async () => fireEvent.press(screen.getByText(send)));
+  await act(async () => fireEvent.press(inDialog(send)));
   await screen.findByText('Resultado não confirmado');
   // A retry sends what was sent: nothing is changed meanwhile.
   expect(closed()).toBe(true);
@@ -505,7 +507,7 @@ describe('Accounts', () => {
     });
     await open(r);
     await press(`account-tab-${lone.id}`);
-    await act(async () => fireEvent.press(screen.getByText('Criar conta fiado')));
+    await act(async () => fireEvent.press(inDialog('Criar conta fiado')));
     expect(await screen.findByText(/A conferência local não foi concluída/)).toBeTruthy();
     await act(async () => fireEvent.press(screen.getByText('Reler contas e conferir')));
     await waitFor(() => expect(screen.queryByTestId('account-command-tab')).toBeNull());
@@ -555,7 +557,7 @@ describe('Accounts', () => {
     await press(`account-pair-${lone.id}`);
     expect(screen.getAllByText(/Parear não dá acesso a ninguém/).length).toBeGreaterThan(0);
     await choose('account-pair-choice', freeTab.id);
-    await act(async () => fireEvent.press(screen.getByText('Parear')));
+    await act(async () => fireEvent.press(inDialog('Parear')));
     expect(
       await screen.findByText('A conta fiado já está vinculada a outro terminal.'),
     ).toBeTruthy();
@@ -567,7 +569,8 @@ describe('Accounts', () => {
     await act(async () => fireEvent.press(screen.getByText('Reler contas e conferir')));
     await waitFor(() => expect(reads(r, '/account')).toBeGreaterThan(before));
     expect(writes(r, '/account/pair-tab', 'POST')).toHaveLength(1);
-    expect(await screen.findByText('Parear')).toBeTruthy();
+    // The row's action and the dialog's confirmation, offered again.
+    await waitFor(() => expect(screen.getAllByText('Parear')).toHaveLength(2));
   });
   it('coordination busy is verbatim and a retry is explicit after rereading', async () => {
     const r = rig();
@@ -583,10 +586,11 @@ describe('Accounts', () => {
     await open(r);
     await press(`account-unpair-${caixa.id}`);
     expect(screen.getByText(/Fiado 1 continua ativa, com o saldo e o histórico/)).toBeTruthy();
-    await act(async () => fireEvent.press(screen.getByText('Desfazer pareamento')));
+    await act(async () => fireEvent.press(inDialog('Desfazer pareamento')));
     expect(await screen.findByText('Outra alteração de contas está em andamento.')).toBeTruthy();
     await act(async () => fireEvent.press(screen.getByText('Reler contas e conferir')));
-    await act(async () => fireEvent.press(await screen.findByText('Desfazer pareamento')));
+    await waitFor(() => expect(screen.getAllByText('Desfazer pareamento')).toHaveLength(2));
+    await act(async () => fireEvent.press(inDialog('Desfazer pareamento')));
     await waitFor(() =>
       expect(writes(r, `/account/terminal/${caixa.id}/tab`, 'DELETE')).toHaveLength(2),
     );
@@ -602,7 +606,7 @@ describe('Accounts', () => {
     await open(r);
     await press(`account-tab-${lone.id}`);
     expect(screen.getByText(/Uma conta fiado nova nasce pareada a Caixa 2/)).toBeTruthy();
-    await act(async () => fireEvent.press(screen.getByText('Criar conta fiado')));
+    await act(async () => fireEvent.press(inDialog('Criar conta fiado')));
     await waitFor(() => expect(writes(r, '/account/tab', 'POST')).toHaveLength(1));
     expect(writes(r, '/account/tab', 'POST')[0]!.body).toEqual({ terminalAccountId: lone.id });
   });
@@ -803,7 +807,7 @@ describe('Account assignment', () => {
     await open(r);
     expect(await screen.findByText('Principal')).toBeTruthy();
     await press(`assignment-primary-${safe.id}`);
-    await act(async () => fireEvent.press(screen.getByText('Definir como principal')));
+    await act(async () => fireEvent.press(inDialog('Definir como principal')));
     await waitFor(() =>
       expect(writes(r, `/operator/${id(31)}/accounts/${safe.id}/primary`, 'PUT')).toHaveLength(1),
     );
@@ -1747,7 +1751,7 @@ describe('Branch members and invitations', () => {
     await open(r);
     await press(`invitation-reissue-${id(75)}`);
     expect(screen.getByText(/O link anterior deixa de valer/)).toBeTruthy();
-    await act(async () => fireEvent.press(screen.getByText('Reenviar convite')));
+    await act(async () => fireEvent.press(inDialog('Reenviar convite')));
     await waitFor(() => expect(writes(r, `/invitation/${id(75)}/reissue`, 'POST')).toHaveLength(1));
     expect(writes(r, `/invitation/${id(75)}/reissue`, 'POST')[0]!.body).toBeUndefined();
     await screen.findByTestId('invitation-receipt');
@@ -1755,7 +1759,7 @@ describe('Branch members and invitations', () => {
     await waitFor(() => expect(screen.queryByTestId('invitation-reissue-dialog')).toBeNull());
     await press(`invitation-reissue-${id(75)}`);
     await choose('invitation-reissue-operator', 'none');
-    await act(async () => fireEvent.press(screen.getByText('Reenviar convite')));
+    await act(async () => fireEvent.press(inDialog('Reenviar convite')));
     await waitFor(() => expect(writes(r, `/invitation/${id(75)}/reissue`, 'POST')).toHaveLength(2));
     expect(writes(r, `/invitation/${id(75)}/reissue`, 'POST')[1]!.body).toEqual({
       operatorId: null,

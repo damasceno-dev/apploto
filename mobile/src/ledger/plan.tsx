@@ -33,7 +33,6 @@ import {
   AppText,
   Badge,
   Button,
-  Card,
   Checkbox,
   ConfirmDialog,
   DateField,
@@ -44,6 +43,8 @@ import {
   TextField,
   moveFocusTo,
   useToast,
+  RuledSection,
+  PageScope,
 } from '@/ui';
 import { RetainedNotice, useAdminDraft } from '@/admin/common';
 import { useTimeCommand } from '@/time/common';
@@ -240,7 +241,7 @@ export function NewPlanScreen() {
   };
   const origin = receipt?.installments[0]?.id;
   const receiptView = receipt ? (
-    <Card title="Plano registrado no servidor" testID="plan-receipt">
+    <RuledSection title="Plano registrado no servidor" testID="plan-receipt">
       <AppText>{`${formatCount(receipt.installments.length)} parcelas · ${receipt.installments[0]?.status === 'Draft' ? 'em rascunho' : 'ativas'}`}</AppText>
       {receipt.installments.map((row) => (
         <AppText
@@ -262,7 +263,7 @@ export function NewPlanScreen() {
         testID="plan-receipt-back"
         onPress={() => void shell.back()}
       />
-    </Card>
+    </RuledSection>
   ) : null;
   // The receipt takes the form's place only once nothing typed is only on this screen: until then
   // the form stays under it, with what was typed and its notices.
@@ -308,7 +309,7 @@ export function NewPlanScreen() {
           ) : undefined
         }
       />
-      <Card title="Plano de cheques">
+      <RuledSection title="Plano de cheques">
         <TypeField
           testID="plan-type"
           label="Tipo de cheque"
@@ -372,8 +373,8 @@ export function NewPlanScreen() {
             onChange={(operatorId) => setInput((p) => ({ ...p, operatorId }))}
           />
         ) : null}
-      </Card>
-      <Card title="Parcelas">
+      </RuledSection>
+      <RuledSection title="Parcelas">
         <SegmentedControl
           accessibilityLabel="Como informar as parcelas"
           testID="plan-mode"
@@ -482,7 +483,7 @@ export function NewPlanScreen() {
             </FormField>
           </>
         )}
-      </Card>
+      </RuledSection>
       {binding.view}
       {changedWhileChecking ? (
         <Notice
@@ -561,7 +562,7 @@ function PlanPreview({
   if (!preview.data) return null;
   const data = preview.data;
   return (
-    <Card title="Cronograma do servidor (nada foi salvo)" testID="plan-preview">
+    <RuledSection title="Cronograma do servidor (nada foi salvo)" testID="plan-preview">
       <AppText variant="body-strong">{`${formatCount(data.installmentCount)} parcelas · total ${formatBrlWire(data.totalValue)}`}</AppText>
       {data.rows.map((row) => (
         <AppText key={row.index} testID={`plan-preview-row-${row.index}`}>
@@ -593,7 +594,7 @@ function PlanPreview({
         checked={accepted}
         onCheckedChange={onAccept}
       />
-    </Card>
+    </RuledSection>
   );
 }
 
@@ -713,7 +714,8 @@ export function PlanScreen() {
   const busy = finalize.pending || cancel.pending;
   return (
     <>
-      <Card
+      <PageScope text={businessDay(data.date)} />
+      <RuledSection
         title={`Plano de cheques · ${installmentPlanStatusLabels[data.status]}`}
         testID="plan-summary"
       >
@@ -725,7 +727,7 @@ export function PlanScreen() {
         />
         <AppText testID="plan-total">{`Total sem canceladas: ${formatBrlWire(data.totalValue)} · ${businessDay(data.date)}`}</AppText>
         <AppText variant="helper">{`${formatCount(data.activeCount)} ativas · ${formatCount(data.draftCount)} em rascunho · ${formatCount(data.cancelledCount)} canceladas`}</AppText>
-      </Card>
+      </RuledSection>
       {finalize.uncertain || finalize.error || finalize.postWriteError ? (
         <Notice
           kind={finalize.error && !finalize.uncertain ? 'danger' : 'warning'}

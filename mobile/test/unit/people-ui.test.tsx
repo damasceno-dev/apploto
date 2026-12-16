@@ -455,6 +455,9 @@ const statement = {
     sourceMappingComplete: true,
     unmappedSourceIds: [],
     draws: [],
+    fees: [],
+    allocations: [],
+    history: [],
   },
 };
 
@@ -681,7 +684,7 @@ describe('Demonstrativo: an editor and its confirmation belong to the month they
     calculationId = `calculo-${month}-${amount}`,
   ) => ({
     ...statement,
-    dateFrom: `2026-${month}-01`,
+    dateFrom: `2026-${String(month).padStart(2, '0')}-01`,
     dateTo: `2026-${month}-${month === 10 ? 31 : 30}`,
     asOfDate: `2026-${month}-27`,
     payItemCount: 0,
@@ -2155,5 +2158,227 @@ describe('a People text that was sent', () => {
     const keys = sent(r).map((c) => c.headers['idempotency-key']);
     expect(keys).toHaveLength(2);
     expect(keys[1]).toBe(keys[0]);
+  });
+});
+
+/* Special fees --------------------------------------------------------------------------------- */
+
+describe('Tarifa Especial: distributed from the statement that lists it', () => {
+  const FEE = '71000000-0000-4000-8000-000000000051';
+  const SESSION = '71000000-0000-4000-8000-000000000052';
+  const fee = {
+    sessionFieldEffectId: FEE,
+    sessionId: SESSION,
+    sourceDate: '2026-10-20T00:00:00',
+    revision: 1,
+    value: 12,
+    official: true,
+    allocatedAmount: 0,
+    currentRevision: 1,
+    currentValue: 12,
+    currentOfficial: true,
+    currentAllocatedAmount: 0,
+  };
+  const changed = { ...fee, currentRevision: 2, currentValue: 15 };
+  const withFees = (...fees: object[]) => ({
+    ...statement,
+    specialDraws: { ...statement.specialDraws, fees },
+  });
+  const draw = { ...drawRow, periodFrom: '2026-10-01', periodTo: '2026-10-31' };
+  const statementOf = async (fees: object[], draws: object[] = [draw]) => {
+    const at = people();
+    at.state.lists['/people/special-draw'] = draws;
+    at.state.lists['/people/special-draw-allocation'] = [];
+    at.state.reports['/report/employee-statement'] = withFees(...fees);
+    const r = await at.open();
+    await mount(
+      r,
+      'employee-statement',
+      `/gestao/funcionarios/${OPERATOR}/demonstrativo`,
+      OPERATOR,
+    );
+    await act(async () => fireEvent.press(await screen.findByText('Sorteios especiais')));
+    return { ...at, r };
+  };
+  const ADDRESS = { feeId: FEE, operatorId: OPERATOR, year: '2026', month: '10' };
+  /** The special draws opened from a fee of the October statement. */
+  const drawsOf = async (shown: object, at = people()) => {
+    at.state.lists['/people/special-draw'] = [draw];
+    at.state.lists['/people/special-draw-allocation'] = [];
+    at.state.reports['/report/employee-statement'] = withFees(shown);
+    const r = await at.open();
+    const arrive = async (params: Record<string, string> = ADDRESS) => {
+      mockPath = '/gestao/sorteios-especiais';
+      mockParams = params;
+      await provide(
+        r,
+        <ShellProvider>
+          <ReportSurface destination="special-draws" />
+        </ShellProvider>,
+      );
+    };
+    await arrive();
+    return { ...at, r, arrive };
+  };
+  const fill = async (amount: string) => {
+    await press('draws-allocation-draw');
+    await press(`draws-allocation-draw-option-${draw.id}`);
+    await type('draws-allocation-amount', amount);
+    await type('draws-allocation-reason', 'Rateio');
+    await type('draws-allocation-evidence', 'Circular');
+  };
+  const send = async () => {
+    await press('draws-allocation-form-submit');
+    await press('draws-dialog-confirm');
+  };
+  const bodyOf = (r: Rig, index = 0) => sent(r)[index]!.body;
+
+  it('an unchanged fee shows one set of figures and opens its distribution', async () => {
+    await statementOf([fee]);
+    const row = within(await screen.findByTestId(`statement-fee-${FEE}`));
+    expect(row.getByText('Sessão de 20/10/2026')).toBeTruthy();
+    expect(row.getByText(/Tarifa publicada R\$\s12,00 · revisão 1/)).toBeTruthy();
+    expect(row.getByText(/Distribuído R\$\s0,00/)).toBeTruthy();
+    expect(row.getByText('Oficial')).toBeTruthy();
+    expect(row.queryByText(/Atual/)).toBeNull();
+    await press(`statement-fee-allocate-${FEE}`);
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledTimes(1));
+    expect(mockRouter.push).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pathname: '/gestao/sorteios-especiais',
+        params: expect.objectContaining({
+          feeId: FEE,
+          operatorId: OPERATOR,
+          year: '2026',
+          month: '10',
+        }),
+      }),
+    );
+  });
+
+  it('a fee changed after the statement date shows its present value beside the old one', async () => {
+    await statementOf([changed]);
+    const row = within(await screen.findByTestId(`statement-fee-${FEE}`));
+    expect(row.getByText(/Tarifa publicada R\$\s12,00 · revisão 1/)).toBeTruthy();
+    expect(row.getByText(/Atual: R\$\s15,00 · revisão 2/)).toBeTruthy();
+  });
+
+  it('a distribution posted after the statement date is shown as the present figure', async () => {
+    await statementOf([{ ...fee, allocatedAmount: 0, currentAllocatedAmount: 5 }]);
+    const row = within(await screen.findByTestId(`statement-fee-${FEE}`));
+    expect(row.getByText(/Distribuído R\$\s0,00 · atual R\$\s5,00/)).toBeTruthy();
+  });
+
+  it.each([
+    ['a zero fee', { ...fee, value: 0, currentValue: 0 }, 'Oficial'],
+    [
+      'a fee not official yet',
+      { ...fee, official: false, currentOfficial: false },
+      'Ainda não oficial',
+    ],
+    [
+      'a fee wholly distributed',
+      { ...fee, allocatedAmount: 12, currentAllocatedAmount: 12 },
+      'Oficial',
+    ],
+  ])('%s offers its session, not a distribution', async (_name, shown, situation) => {
+    await statementOf([shown]);
+    const row = within(await screen.findByTestId(`statement-fee-${FEE}`));
+    expect(row.getByText(situation)).toBeTruthy();
+    expect(screen.queryByTestId(`statement-fee-allocate-${FEE}`)).toBeNull();
+    await press(`statement-fee-session-${FEE}`);
+    await waitFor(() =>
+      expect(mockRouter.push).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pathname: '/gestao/conferencia/[id]',
+          params: expect.objectContaining({ id: SESSION }),
+        }),
+      ),
+    );
+  });
+
+  it('without an active draw it says one must be registered first', async () => {
+    await statementOf([fee], [{ ...draw, enabled: false }]);
+    expect(await screen.findByTestId('statement-fees-no-draw')).toBeTruthy();
+    expect(screen.queryByTestId(`statement-fee-allocate-${FEE}`)).toBeNull();
+    expect(screen.getByTestId(`statement-fee-session-${FEE}`)).toBeTruthy();
+  });
+
+  it('the form targets the present fee: its value and revision are shown and sent', async () => {
+    const { r } = await drawsOf(changed);
+    expect(await screen.findByTestId('draws-allocation-form')).toBeTruthy();
+    expect(
+      screen.getByText(/Tarifa oficial R\$\s15,00 da sessão de 20\/10\/2026 \(revisão 2\)/),
+    ).toBeTruthy();
+    await fill('5,00');
+    await send();
+    await waitFor(() => expect(sent(r)).toHaveLength(1));
+    expect(sent(r)[0]!.path).toBe('/people/special-draw-allocation');
+    expect(bodyOf(r)).toMatchObject({
+      drawId: draw.id,
+      sessionId: SESSION,
+      sessionFieldEffectId: FEE,
+      sourceRevision: 2,
+      sourceDate: '2026-10-20',
+      amount: 5,
+    });
+    // Registered: the form closes and does not open again by itself.
+    await screen.findByTestId('draws-receipt');
+    expect(screen.queryByTestId('draws-allocation-form')).toBeNull();
+    expect(screen.getByTestId('draws-fee')).toBeTruthy();
+  });
+
+  it('a distribution refused above the fee keeps the form and the server message', async () => {
+    const at = people();
+    at.state.post = () => response({ errorMessages: ['A soma passa da tarifa.'] }, 409);
+    const { r } = await drawsOf(fee, at);
+    await screen.findByTestId('draws-allocation-form');
+    await fill('13,00');
+    await send();
+    await screen.findByText('A soma passa da tarifa.');
+    expect(sent(r)).toHaveLength(1);
+    expect(screen.getByTestId('draws-allocation-reason').props.value).toBe('Rateio');
+  });
+
+  it('a fee revised under the open form is compared before anything is sent', async () => {
+    const { r, state } = await drawsOf(fee);
+    await screen.findByTestId('draws-allocation-form');
+    await fill('5,00');
+    state.reports['/report/employee-statement'] = withFees(changed);
+    await refocused();
+    await screen.findByTestId('draws-allocation-form-moved');
+    expect(disabled('draws-allocation-form-submit')).toBe(true);
+    await press('draws-allocation-form-adopt');
+    expect(screen.getByTestId('draws-allocation-reason').props.value).toBe('Rateio');
+    await send();
+    await waitFor(() => expect(sent(r)).toHaveLength(1));
+    expect(bodyOf(r)).toMatchObject({ sourceRevision: 2, amount: 5 });
+  });
+
+  it('the text kept on the device is taken back over the fee read again, from any address', async () => {
+    const { r, state, arrive } = await drawsOf(fee);
+    await screen.findByTestId('draws-allocation-form');
+    await fill('5,00');
+    await settle();
+    expect((await keptTexts()).join()).not.toMatch(/ersion|sourceValue|sourceRevision/i);
+    screen.unmount();
+    state.reports['/report/employee-statement'] = withFees(changed);
+    await arrive({});
+    await screen.findByTestId('draws-kept');
+    expect(screen.queryByTestId('draws-allocation-form')).toBeNull();
+    await press('draws-kept-restore');
+    await screen.findByTestId('draws-allocation-form');
+    expect(screen.getByTestId('draws-allocation-reason').props.value).toBe('Rateio');
+    await send();
+    await waitFor(() => expect(sent(r)).toHaveLength(1));
+    expect(bodyOf(r)).toMatchObject({ sessionFieldEffectId: FEE, sourceRevision: 2, amount: 5 });
+  });
+
+  it('a fee that stopped being official opens no form and says so', async () => {
+    await drawsOf({ ...fee, currentOfficial: false });
+    const chosen = within(await screen.findByTestId('draws-fee'));
+    expect(chosen.getByText('Ainda não oficial')).toBeTruthy();
+    expect(screen.queryByTestId('draws-fee-allocate')).toBeNull();
+    expect(screen.queryByTestId('draws-allocation-form')).toBeNull();
   });
 });

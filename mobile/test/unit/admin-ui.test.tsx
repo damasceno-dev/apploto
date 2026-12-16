@@ -250,7 +250,7 @@ describe('role, mode and direct-entry guards', () => {
         ['/gestao/operadores', 'Nenhum operador ativo.'],
         ['/gestao/produtos', 'Nenhum produto cadastrado.'],
         ['/gestao/feriados', 'Nenhum feriado em 2026.'],
-        ['/gestao/configuracoes', 'Nenhum mês bloqueado'],
+        ['/gestao/configuracoes', 'Nunca bloqueado'],
       ] as const) {
         mockPath = path;
         const view = mount(r);
@@ -298,7 +298,7 @@ describe('Clients', () => {
     await screen.findByText('Ana');
     expect(screen.queryByText('Desativar Ana')).toBeNull();
     expect(screen.getByText(/O extrato de fiado exige uma conta fiado/)).toBeTruthy();
-    expect(screen.queryByText('Ver extrato de Ana')).toBeNull();
+    expect(screen.queryByLabelText('Ver extrato de Ana')).toBeNull();
     fireEvent.press(screen.getByTestId('client-new'));
     fireEvent.changeText(await screen.findByTestId('client-name'), 'Nova Cliente');
     fireEvent.changeText(screen.getByTestId('client-phone'), '61912345678');
@@ -379,7 +379,8 @@ describe('Clients', () => {
     await act(async () => fireEvent.press(screen.getByText('Desativar cliente')));
     await waitFor(() => expect(writes(r, `/client/${id(1)}`, 'DELETE')).toHaveLength(1));
     // Still open (busy) while the reread is pending.
-    expect(screen.getAllByText('Desativar Ana')).toHaveLength(2);
+    expect(screen.getByText('Desativar Ana')).toBeTruthy();
+    expect(screen.getAllByLabelText('Desativar Ana').length).toBeGreaterThan(0);
     expect(screen.getByText('Desativando…')).toBeTruthy();
     await act(async () =>
       slow.resolve(response({ errorMessages: ['Leitura indisponível.'] }, 503)),
@@ -1388,7 +1389,7 @@ describe('Clients', () => {
       true,
     );
     await open(r);
-    fireEvent.press(await screen.findByText('Ver extrato de Ana'));
+    fireEvent.press(await screen.findByLabelText('Ver extrato de Ana'));
     await waitFor(() => expect(mockRouter.push).toHaveBeenCalled());
     expect(mockRouter.push.mock.calls.at(-1)![0]).toMatchObject({
       pathname: '/clientes/[id]/extrato',
@@ -2272,7 +2273,7 @@ describe('Settings', () => {
     await r.ready();
     settingsServer(r, () => response({}, 500));
     await open(r);
-    await screen.findByText('Nenhum mês bloqueado');
+    await screen.findByText('Nunca bloqueado');
     type('dailyTargetHours', '8', '00');
     expect(screen.getByText('Nenhuma alteração para salvar.')).toBeTruthy();
     expect(screen.getByTestId('setting-save').props.accessibilityState.disabled).toBe(true);
@@ -2286,7 +2287,7 @@ describe('Settings', () => {
     await r.ready();
     settingsServer(r, () => response({ ...setting(8, 7.5) }, 200, { etag: '"8"' }));
     await open(r);
-    await screen.findByText('Nenhum mês bloqueado');
+    await screen.findByText('Nunca bloqueado');
     type('dailyTargetHours', '7', '30');
     await act(async () => fireEvent.press(screen.getByTestId('setting-save')));
     expect(await screen.findByText('Confirmar alteração de meta?')).toBeTruthy();
@@ -2311,7 +2312,7 @@ describe('Settings', () => {
     await r.ready();
     settingsServer(r, () => response(setting(8), 200, { etag: '"8"' }));
     await open(r);
-    await screen.findByText('Nenhum mês bloqueado');
+    await screen.findByText('Nunca bloqueado');
     type('lunchDeductionOver6H', '0', '45');
     await act(async () => fireEvent.press(screen.getByTestId('setting-save')));
     expect(await screen.findByText('Confirmar alteração das regras de jornada?')).toBeTruthy();
@@ -2337,7 +2338,7 @@ describe('Settings', () => {
         : response(setting(9, 7.5), 200, { etag: '"9"' }),
     );
     await open(r);
-    await screen.findByText('Nenhum mês bloqueado');
+    await screen.findByText('Nunca bloqueado');
     type('dailyTargetHours', '7', '30');
     await act(async () => fireEvent.press(screen.getByTestId('setting-save')));
     {
@@ -2371,7 +2372,7 @@ describe('Settings', () => {
     await r.ready();
     settingsServer(r, () => response(setting(8, 7.5), 200, { etag: '"8"' }));
     await open(r);
-    await screen.findByText('Nenhum mês bloqueado');
+    await screen.findByText('Nunca bloqueado');
     type('dailyTargetHours', '7', '30');
     await act(async () => fireEvent.press(screen.getByTestId('setting-save')));
     await screen.findByText(/a partir de hoje, 31\/10\/2026/);
@@ -2387,7 +2388,7 @@ describe('Settings', () => {
     await r.ready();
     settingsServer(r, () => response({}, 500));
     await open(r);
-    await screen.findByText('Nenhum mês bloqueado');
+    await screen.findByText('Nunca bloqueado');
     type('dailyTargetHours', '7', '20');
     expect(screen.getByText(/Use minutos divisíveis por 3/)).toBeTruthy();
     expect(screen.getByTestId('setting-save').props.accessibilityState.disabled).toBe(true);

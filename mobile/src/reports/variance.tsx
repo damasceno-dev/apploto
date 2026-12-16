@@ -12,6 +12,8 @@ import {
   Notice,
   Select,
   SummaryStrip,
+  appliedFilters,
+  PageScope,
 } from '@/ui';
 import {
   ALL,
@@ -108,11 +110,17 @@ export function VarianceReport() {
       <FilterBar
         title="Filtros das diferenças de caixa"
         testID="variance-filters"
-        appliedSummary={[
-          window ? windowText(window) : 'Período inválido',
-          selectedAccount ? (accountName ?? 'Caixa selecionado') : 'Todos os caixas',
-        ]}
-        activeCount={(params.from || params.to ? 1 : 0) + (selectedAccount ? 1 : 0)}
+        {...appliedFilters([
+          {
+            chosen:
+              params.from || params.to ? (window ? windowText(window) : 'Período inválido') : null,
+            standard: window ? `mês até hoje (${windowText(window)})` : 'mês até hoje',
+          },
+          {
+            chosen: selectedAccount ? (accountName ?? 'Caixa selecionado') : null,
+            standard: 'todos os caixas',
+          },
+        ])}
         dirty={
           staged.from !== window?.from ||
           staged.to !== window?.to ||
@@ -166,9 +174,7 @@ export function VarianceReport() {
         >
           {(report) => (
             <>
-              <AppText variant="section-title" testID="variance-scope">
-                {`Diferenças oficiais · ${windowText(window)}`}
-              </AppText>
+              <PageScope testID="variance-scope" text={windowText(window)} />
               <SummaryStrip
                 testID="variance-summary"
                 variant="signed"

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getBankReceiptReceiptId, type ResponseBankReceiptJson } from '@loto/api';
-import { parseCalendarDate } from '@loto/core';
+import { parseCalendarDate, bankReceiptStatusLabels } from '@loto/core';
 import { useFormDraft, useLatestState } from '@/data/use-form-draft';
 import { IntentNotices, useFinancialIntent } from '@/ledger/common';
 import { managerRole } from '@/manager/contracts';
@@ -28,6 +28,7 @@ import {
   Notice,
   Skeleton,
   TextField,
+  PageScope,
 } from '@/ui';
 import { ReceiptFacts, UNREADABLE, intentBusy, intentLocked } from './common';
 import {
@@ -169,6 +170,10 @@ export function ReceiptScreen() {
       ) : null}
       {shown ? (
         <>
+          <PageScope
+            testID="receipt-scope"
+            text={`${shown.bankAccountName} · ${shown.status === 'Confirmed' ? 'Confirmado no extrato' : bankReceiptStatusLabels[shown.status]}`}
+          />
           <ReceiptFacts receipt={shown} open={(path) => open(path)} testID="receipt" />
           {shown.status === 'Pending' ? (
             <Button

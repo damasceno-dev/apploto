@@ -14,6 +14,8 @@ import {
   Select,
   Skeleton,
   SummaryStrip,
+  appliedFilters,
+  PageScope,
 } from '@/ui';
 import {
   Explanation,
@@ -113,11 +115,17 @@ export function LedgerReport() {
       <FilterBar
         title="Filtros do movimento da conta"
         testID="ledger-filters"
-        appliedSummary={[
-          accountName ?? (accountId ? 'Conta selecionada' : 'Nenhuma conta escolhida'),
-          window ? windowText(window) : 'Período inválido',
-        ]}
-        activeCount={(params.from || params.to ? 1 : 0) + (requested ? 1 : 0)}
+        {...appliedFilters([
+          {
+            chosen: requested ? (accountName ?? 'Conta selecionada') : null,
+            standard: accountName ?? 'nenhuma conta escolhida',
+          },
+          {
+            chosen:
+              params.from || params.to ? (window ? windowText(window) : 'Período inválido') : null,
+            standard: window ? `hoje (${windowText(window)})` : 'hoje',
+          },
+        ])}
         dirty={dirty}
         applying={read.phase === 'updating'}
         onApply={() => {
@@ -187,9 +195,10 @@ export function LedgerReport() {
         >
           {(ledger) => (
             <>
-              <AppText variant="section-title" testID="ledger-scope">
-                {`${ledger.accountName} · ${dayText(ledger.dateFrom)} a ${dayText(ledger.dateTo)}`}
-              </AppText>
+              <PageScope
+                testID="ledger-scope"
+                text={`${ledger.accountName} · ${dayText(ledger.dateFrom)} a ${dayText(ledger.dateTo)}`}
+              />
               {!ledger.accountActive ? (
                 <Badge kind="feedback" tone="neutral" label="Inativa" context="Conta" />
               ) : null}

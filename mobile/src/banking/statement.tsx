@@ -45,7 +45,6 @@ import {
   AppText,
   Badge,
   Button,
-  Card,
   ConfirmDialog,
   DateField,
   FormField,
@@ -55,6 +54,9 @@ import {
   Select,
   Skeleton,
   TextField,
+  RuledSection,
+  GroupedRow,
+  PageScope,
 } from '@/ui';
 import {
   DiscoveryLimit,
@@ -373,6 +375,12 @@ export function StatementScreen() {
         title="Importar o extrato não cria movimentações."
         body="O extrato é guardado como evidência. A conciliação confirma um recebimento que já existe; não cria outro pagamento nem outro crédito no banco."
       />
+      {shown ? (
+        <PageScope
+          testID="statement-scope"
+          text={`${banks.options.find((o) => o.value === shown.bankAccountId)?.label ?? 'Conta bancária'} · ${plural(shown.lines.length, 'lançamento', 'lançamentos')}`}
+        />
+      ) : null}
       <DiscoveryLimit testID="statement-discovery-limit" />
       {elsewhere ? (
         <Notice
@@ -399,7 +407,7 @@ export function StatementScreen() {
         />
       ) : null}
       {contextReceipt ? (
-        <Card title="Recebimento em contexto" testID="statement-context">
+        <RuledSection title="Recebimento em contexto" testID="statement-context">
           {context.isPending ? <Skeleton label="Lendo o recebimento…" /> : null}
           {context.isError ? (
             <Notice
@@ -416,9 +424,9 @@ export function StatementScreen() {
               testID="statement-context-receipt"
             />
           ) : null}
-        </Card>
+        </RuledSection>
       ) : null}
-      <Card title="Conta bancária e identidade do extrato" testID="statement-account">
+      <RuledSection title="Conta bancária e identidade do extrato" testID="statement-account">
         <FormField label="Conta bancária" required>
           <Select
             testID="statement-bank"
@@ -522,9 +530,9 @@ export function StatementScreen() {
             />
           </View>
         ) : null}
-      </Card>
+      </RuledSection>
       {binding && !shown ? (
-        <Card title="Arquivo do extrato" testID="statement-file">
+        <RuledSection title="Arquivo do extrato" testID="statement-file">
           <AppText variant="helper">{OFX_FORMATS}</AppText>
           <Button
             label={picked ? 'Escolher outro arquivo' : 'Escolher arquivo OFX'}
@@ -558,7 +566,7 @@ export function StatementScreen() {
             receipt="Extrato importado no servidor."
             testID="statement-import-command"
           />
-        </Card>
+        </RuledSection>
       ) : null}
       {importParam === 'invalid' ? (
         <Notice kind="danger" title="O extrato indicado não é válido." />
@@ -651,7 +659,7 @@ export function StatementScreen() {
               const chosen = selections.find((s) => s.proposal.lineId === review.line.id) ?? null;
               return (
                 <ReturnTarget key={review.line.id} id={review.line.id}>
-                  <Card
+                  <GroupedRow
                     testID={`statement-line-${review.line.id}`}
                     title={`${dayText(review.line.postedOn)} · ${signedMoney(review.line.amount)}`}
                   >
@@ -734,17 +742,13 @@ export function StatementScreen() {
                         onPress={() => open(receiptPath(proposal.receiptId), review.line.id)}
                       />
                     ))}
-                  </Card>
+                  </GroupedRow>
                 </ReturnTarget>
               );
             })}
           </ReportRows>
           {selections.length ? (
-            <Card
-              title="Seleção para confirmar"
-              testID="statement-review"
-              accent={stale || overtaken ? 'warning' : undefined}
-            >
+            <RuledSection title="Seleção para confirmar" testID="statement-review">
               {selections.map(({ proposal }) => {
                 const line = shown.lines.find((l) => l.id === proposal.lineId);
                 const receipt = receiptOf(proposal.receiptId);
@@ -785,7 +789,7 @@ export function StatementScreen() {
                 }
                 onPress={() => setConfirming(true)}
               />
-            </Card>
+            </RuledSection>
           ) : null}
           <IntentNotices intent={confirm} testID="statement-confirm-intent" />
           <Button
@@ -800,14 +804,14 @@ export function StatementScreen() {
           />
         </>
       ) : null}
-      <Card title="Abrir uma importação de extrato" testID="statement-open-import">
+      <RuledSection title="Abrir uma importação de extrato" testID="statement-open-import">
         <OpenImportById
           onOpen={(id) => apply({ importId: id, accountId: null, receiptId: params.receiptId })}
         />
-      </Card>
-      <Card title="Abrir um recebimento" testID="statement-open-by-id">
+      </RuledSection>
+      <RuledSection title="Abrir um recebimento" testID="statement-open-by-id">
         <OpenReceiptById onOpen={(receiptId) => open(receiptPath(receiptId))} />
-      </Card>
+      </RuledSection>
       <ConfirmDialog
         visible={confirming}
         testID="statement-confirm-dialog"

@@ -64,6 +64,7 @@ import {
   Skeleton,
   Switch,
   TextField,
+  RuledSection,
 } from '@/ui';
 import { DiscoveryLimit, ReceiptFacts, UNREADABLE, intentBusy, intentLocked } from './common';
 import {
@@ -385,7 +386,7 @@ export function SettlementScreen() {
   return (
     <>
       <DiscoveryLimit testID="settlement-discovery-limit" />
-      <Card title="Provedores" testID="settlement-providers">
+      <RuledSection title="Provedores" testID="settlement-providers">
         {providers.isPending ? <Skeleton label="Carregando provedores…" /> : null}
         {providers.isError ? (
           <Notice
@@ -545,8 +546,8 @@ export function SettlementScreen() {
             />
           </View>
         )}
-      </Card>
-      <Card title="Liquidar lote" testID="settlement-batch">
+      </RuledSection>
+      <RuledSection title="Liquidar lote" testID="settlement-batch">
         {result || !offerable ? null : (
           <KeptNotice
             draft={batchDraft}
@@ -946,7 +947,7 @@ export function SettlementScreen() {
             if (found === 'confirmed') batchDraft.forget();
           }}
         />
-      </Card>
+      </RuledSection>
       <View ref={resultAnchor} />
       {result ? (
         <Card title="Lote registrado no servidor" testID="settlement-result" accent="success">

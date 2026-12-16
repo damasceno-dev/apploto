@@ -34,6 +34,7 @@ import {
   Skeleton,
   Switch,
   moveFocusTo,
+  appliedFilters,
 } from '@/ui';
 import { FocusRing, PressableBox, useFocusState } from '@/ui/focus';
 import { pluralDrafts } from '@/day/contracts';
@@ -148,34 +149,44 @@ export function TransactionsScreen() {
   const [batch, setBatch] = useState(false);
   const accountName = (id: string | null) =>
     (accounts.data ?? []).find((a) => a.id === id)?.name ?? (id ? 'Conta' : null);
-  const summary = [
-    filter.from === filter.to
-      ? businessDay(filter.from)
-      : `${businessDay(filter.from)} a ${businessDay(filter.to)}`,
-    filter.status ? transactionStatusLabels[filter.status] : 'Todas as situações',
-    ...(filter.accountId ? [accountName(filter.accountId) ?? 'Conta'] : []),
-    ...(filter.typeId
-      ? [(types.data ?? []).find((t) => t.id === filter.typeId)?.name ?? 'Tipo escolhido']
-      : []),
-    ...(filter.clientId
-      ? [(clients.data ?? []).find((c) => c.id === filter.clientId)?.name ?? 'Cliente escolhido']
-      : []),
-    ...(filter.operatorId
-      ? [
-          (operators.data ?? []).find((o) => o.id === filter.operatorId)?.name ??
-            'Operador escolhido',
-        ]
-      : []),
-    ...(filter.mine ? ['Somente minhas'] : []),
-  ];
-  const active =
-    Number(filter.from !== today || filter.to !== today) +
-    Number(!!filter.status) +
-    Number(!!filter.accountId) +
-    Number(!!filter.typeId) +
-    Number(!!filter.clientId) +
-    Number(!!filter.operatorId) +
-    Number(filter.mine);
+  const pickedType = (types.data ?? []).find((t) => t.id === filter.typeId)?.name;
+  const pickedClient = (clients.data ?? []).find((c) => c.id === filter.clientId)?.name;
+  const pickedOperator = (operators.data ?? []).find((o) => o.id === filter.operatorId)?.name;
+  const applied = appliedFilters([
+    {
+      chosen:
+        filter.from === today && filter.to === today
+          ? null
+          : filter.from === filter.to
+            ? businessDay(filter.from)
+            : `${businessDay(filter.from)} a ${businessDay(filter.to)}`,
+      standard: `hoje (${businessDay(today)})`,
+    },
+    {
+      chosen: filter.status ? transactionStatusLabels[filter.status] : null,
+      standard: 'todas as situações',
+    },
+    {
+      chosen: filter.accountId ? (accountName(filter.accountId) ?? 'Conta') : null,
+      standard: 'todas as contas',
+    },
+    {
+      chosen: filter.typeId ? (pickedType ?? 'Tipo escolhido') : null,
+      standard: 'todos os tipos',
+    },
+    {
+      chosen: filter.clientId ? (pickedClient ?? 'Cliente escolhido') : null,
+      standard: 'todos os clientes',
+    },
+    {
+      chosen: filter.operatorId
+        ? (pickedOperator ?? 'Operador escolhido')
+        : filter.mine
+          ? 'Somente minhas'
+          : null,
+      standard: 'todos os operadores',
+    },
+  ]);
   const data = query.data;
   const open = (row: ResponseListTransactionItemJson) => {
     // A row of a plan that still has Draft installments opens the plan editor in view.
@@ -211,8 +222,7 @@ export function TransactionsScreen() {
       <FilterBar
         title="Filtros de transações"
         testID="list-filters"
-        appliedSummary={summary}
-        activeCount={active}
+        {...applied}
         dirty={JSON.stringify(staged) !== JSON.stringify(filter)}
         applying={query.isFetching}
         onApply={() => apply({ ...staged, page: 1 })}

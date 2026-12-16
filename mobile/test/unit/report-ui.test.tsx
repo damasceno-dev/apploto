@@ -380,8 +380,10 @@ describe('Diferenças por pessoa: two effects of one source', () => {
     for (const kind of KINDS) {
       await open(`source-${kind}-${SOURCE}`);
       const focused = (k: string) =>
-        (StyleSheet.flatten(screen.getByTestId(row(k)).props.style) as Record<string, unknown>)
-          .borderLeftColor === light.sem.focus.ring;
+        (
+          StyleSheet.flatten(screen.getByTestId(row(k)).props.style) as
+            Record<string, unknown> | undefined
+        )?.backgroundColor === light.sem.surface.selected;
       expect(KINDS.map(focused)).toEqual(KINDS.map((k) => k === kind));
       screen.unmount();
     }

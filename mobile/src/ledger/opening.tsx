@@ -13,7 +13,6 @@ import { spacing } from '@/theme/style';
 import {
   AppText,
   Button,
-  Card,
   Checkbox,
   FormField,
   Notice,
@@ -21,6 +20,7 @@ import {
   Skeleton,
   Switch,
   TextField,
+  RuledSection,
 } from '@/ui';
 import { CountMoneyField } from '@/day/arithmetic';
 import { businessDate } from '@/day/common';
@@ -187,7 +187,10 @@ export function useSessionBinding({
         return binding;
       },
       view: (
-        <Card title={`Lançamento retroativo em ${cashboxName}`} testID={`${testID}-historical`}>
+        <RuledSection
+          title={`Lançamento retroativo em ${cashboxName}`}
+          testID={`${testID}-historical`}
+        >
           <AppText>
             Em um dia anterior, a movimentação entra num turno em rascunho desse dia, escolhido por
             você, com o motivo registrado.
@@ -234,7 +237,7 @@ export function useSessionBinding({
           {problem ? (
             <Notice kind="warning" testID={`${testID}-opening-problem`} title={problem} />
           ) : null}
-        </Card>
+        </RuledSection>
       ),
     };
   }
@@ -408,7 +411,7 @@ function openingState(props: {
     binding,
     prepare,
     view: (
-      <Card
+      <RuledSection
         title={`Abrir o dia de ${props.cashboxName} com esta operação`}
         testID={`${testID}-opening`}
       >
@@ -529,7 +532,7 @@ function openingState(props: {
         {props.problem ? (
           <Notice kind="warning" testID={`${testID}-opening-problem`} title={props.problem} />
         ) : null}
-      </Card>
+      </RuledSection>
     ),
   };
 }

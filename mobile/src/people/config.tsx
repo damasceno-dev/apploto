@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -32,12 +31,10 @@ import {
 } from '@/reports/common';
 import { dateOf, dayText, employeeStatementPath, payConfigPath } from '@/reports/contracts';
 import { useScopedApiClient, useSession } from '@/session/provider';
-import { spacing } from '@/theme/style';
 import {
   AppText,
   Badge,
   Button,
-  Card,
   Checkbox,
   DateField,
   Disclosure,
@@ -49,6 +46,9 @@ import {
   Skeleton,
   Switch,
   TextField,
+  RuledSection,
+  PageScope,
+  GroupedRow,
 } from '@/ui';
 import {
   AuditLines,
@@ -367,9 +367,7 @@ export function PayConfigScreen() {
   const failed = [lists.categories, lists.rules, lists.sources].find((q) => q.isError);
   return (
     <>
-      <AppText variant="section-title" testID="config-person">
-        {person.data?.name ?? 'Funcionário'}
-      </AppText>
+      <PageScope testID="config-person" text={person.data?.name ?? 'Funcionário'} />
       {person.isError ? (
         <Notice
           kind="danger"
@@ -457,24 +455,29 @@ export function PayConfigScreen() {
           actions={<Button label="Tentar novamente" onPress={() => void failed.refetch()} />}
         />
       ) : null}
-      <Card title="Categorias de itens (filial)" testID="config-categories">
+      <RuledSection title="Categorias de itens (filial)" testID="config-categories">
         {heads(allCategories).map((cat) => (
-          <View key={cat.id} testID={`config-category-${cat.id}`} style={{ gap: spacing.stack.xs }}>
-            <AppText variant="body-strong">{`${cat.name} · ${payItemKindLabels[cat.kind]}`}</AppText>
+          <GroupedRow
+            key={cat.id}
+            testID={`config-category-${cat.id}`}
+            title={`${cat.name} · ${payItemKindLabels[cat.kind]}`}
+            action={
+              startable ? (
+                <Button
+                  label={cat.enabled ? 'Desativar categoria' : 'Reativar categoria'}
+                  variant="link"
+                  testID={`config-category-toggle-${cat.id}`}
+                  onPress={() => startCategory(cat)}
+                />
+              ) : undefined
+            }
+          >
             {!cat.enabled ? <Badge kind="feedback" tone="neutral" label="Desativada" /> : null}
             <AuditLines record={cat} />
             {chainOf(allCategories, cat.id).length > 1 ? (
               <AppText variant="helper">{`Revisões: ${chainOf(allCategories, cat.id).length}`}</AppText>
             ) : null}
-            {startable ? (
-              <Button
-                label={cat.enabled ? 'Desativar categoria' : 'Reativar categoria'}
-                variant="secondary"
-                testID={`config-category-toggle-${cat.id}`}
-                onPress={() => startCategory(cat)}
-              />
-            ) : null}
-          </View>
+          </GroupedRow>
         ))}
         {startable ? (
           <Button
@@ -483,7 +486,7 @@ export function PayConfigScreen() {
             onPress={() => startCategory(null)}
           />
         ) : null}
-      </Card>
+      </RuledSection>
       {editor?.kind === 'category' ? (
         <CommandPanel
           title={editor.prior ? 'Revisar categoria' : 'Nova categoria'}
@@ -541,30 +544,33 @@ export function PayConfigScreen() {
           />
         </CommandPanel>
       ) : null}
-      <Card title="Regras de comissão" testID="config-rules">
+      <RuledSection title="Regras de comissão" testID="config-rules">
         {heads(allRules).length === 0 && lists.rules.isSuccess ? (
           <AppText testID="config-rules-empty">
             Nenhuma regra: a comissão fica não configurada.
           </AppText>
         ) : null}
         {heads(allRules).map((r) => (
-          <View key={r.id} testID={`config-rule-${r.id}`} style={{ gap: spacing.stack.xs }}>
-            <AppText variant="body-strong">
-              {`${dayText(r.effectiveFrom)} a ${dayText(r.effectiveTo)} · ${formatPercent(r.ratePercent)}`}
-            </AppText>
+          <GroupedRow
+            key={r.id}
+            testID={`config-rule-${r.id}`}
+            title={`${dayText(r.effectiveFrom)} a ${dayText(r.effectiveTo)} · ${formatPercent(r.ratePercent)}`}
+            action={
+              startable ? (
+                <Button
+                  label="Revisar regra"
+                  variant="link"
+                  testID={`config-rule-revise-${r.id}`}
+                  onPress={() => startRule(r)}
+                />
+              ) : undefined
+            }
+          >
             <AppText variant="helper">
               {`Bases: ${basesOf(r)}${r.enabled ? '' : ' · desativada'}`}
             </AppText>
             <AuditLines record={r} />
-            {startable ? (
-              <Button
-                label="Revisar regra"
-                variant="secondary"
-                testID={`config-rule-revise-${r.id}`}
-                onPress={() => startRule(r)}
-              />
-            ) : null}
-          </View>
+          </GroupedRow>
         ))}
         {startable ? (
           <Button label="Nova regra" testID="config-rule-new" onPress={() => startRule(null)} />
@@ -573,7 +579,7 @@ export function PayConfigScreen() {
           Cada dia do período precisa de exatamente uma regra comprovada. Uma regra já iniciada em
           período bloqueado só pode encurtar o fim aberto.
         </AppText>
-      </Card>
+      </RuledSection>
       {editor?.kind === 'rule' ? (
         <CommandPanel
           title={editor.prior ? 'Revisar regra' : 'Nova regra'}
@@ -655,25 +661,28 @@ export function PayConfigScreen() {
           />
         </CommandPanel>
       ) : null}
-      <Card title="Bases explícitas de comissão" testID="config-sources">
+      <RuledSection title="Bases explícitas de comissão" testID="config-sources">
         {heads(allSources).map((src) => (
-          <View key={src.id} testID={`config-source-${src.id}`} style={{ gap: spacing.stack.xs }}>
-            <AppText variant="body-strong">
-              {`${sourceRoleLabels[src.sourceRole as (typeof SOURCE_ROLES)[number]] ?? src.sourceRole} · ${signedMoney(src.signedAmount)}`}
-            </AppText>
+          <GroupedRow
+            key={src.id}
+            testID={`config-source-${src.id}`}
+            title={`${sourceRoleLabels[src.sourceRole as (typeof SOURCE_ROLES)[number]] ?? src.sourceRole} · ${signedMoney(src.signedAmount)}`}
+            action={
+              startable ? (
+                <Button
+                  label="Corrigir base"
+                  variant="link"
+                  testID={`config-source-revise-${src.id}`}
+                  onPress={() => startSource(src)}
+                />
+              ) : undefined
+            }
+          >
             <AppText variant="helper" selectable>
               {`Origem ${dayText(src.sourceDate)} · lançada ${dayText(src.postedOn)} · identificação ${src.externalIdentity} · efeito ${src.signedContribution < 0 ? signedMoney(src.signedContribution) : money(src.signedContribution)}`}
             </AppText>
             <AuditLines record={src} />
-            {startable ? (
-              <Button
-                label="Corrigir base"
-                variant="secondary"
-                testID={`config-source-revise-${src.id}`}
-                onPress={() => startSource(src)}
-              />
-            ) : null}
-          </View>
+          </GroupedRow>
         ))}
         {startable ? (
           <Button
@@ -686,7 +695,7 @@ export function PayConfigScreen() {
           Sobras e prêmios entram só com origem e valor informados (inclusive zero comprovado); nada
           é distribuído automaticamente a partir de nomes de produtos.
         </AppText>
-      </Card>
+      </RuledSection>
       {editor?.kind === 'source' ? (
         <CommandPanel
           title={editor.prior ? 'Corrigir base' : 'Nova base explícita'}

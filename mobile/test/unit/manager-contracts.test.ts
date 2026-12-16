@@ -1,3 +1,4 @@
+import { neverLocked } from '../../src/data/lock-date';
 import {
   allClear,
   approvalChoice,
@@ -10,7 +11,6 @@ import {
   queueGroups,
   selectedQueueDate,
   managerRole,
-  noLockSet,
   explanationCheck,
   sameBatchSet,
   type BatchCandidate,
@@ -170,8 +170,8 @@ describe('cashbox-day batch', () => {
 
 describe('lock date', () => {
   it('treats the minimum date as no lock', () => {
-    expect(noLockSet('0001-01-01T00:00:00')).toBe(true);
-    expect(noLockSet('2026-09-30')).toBe(false);
+    expect(neverLocked('0001-01-01T00:00:00')).toBe(true);
+    expect(neverLocked('2026-09-30')).toBe(false);
   });
 });
 

@@ -16,7 +16,6 @@ import { CLIENT_DELIVERY, type ClientDelivery } from '@/data/navigation';
 import {
   AppText,
   Button,
-  Card,
   ConfirmDialog,
   EmptyState,
   FieldsLocked,
@@ -27,6 +26,8 @@ import {
   Overlay,
   TextField,
   useToast,
+  GroupedRow,
+  RowActions,
 } from '@/ui';
 import {
   clientCountLabel,
@@ -171,44 +172,21 @@ export function ClientsScreen() {
             <EmptyState kind="no-matches" statement="Nenhum cliente com este nome." />
           ) : null}
           {shown.map((row) => (
-            <Card key={row.id} title={row.name} testID={`client-row-${row.id}`}>
-              <AppText>{`Telefone: ${formatPhone(row.phone)}`}</AppText>
-              <AppText>{`CPF: ${formatOptional(row.cpf, formatCpf)}`}</AppText>
-              {canStatement ? (
-                <Button
-                  label={`Ver extrato de ${row.name}`}
-                  variant="secondary"
-                  ref={(node) => {
-                    if (node) rows.current.set(row.id, node);
-                  }}
-                  onPress={() =>
-                    void shell.navigate(`/clientes/${row.id}/extrato`, true, false, row.id)
-                  }
-                />
-              ) : null}
-              <Button
-                label={`Editar ${row.name}`}
-                testID={`client-edit-${row.id}`}
-                disabled={!reads}
-                ref={
-                  canStatement
-                    ? undefined
-                    : (node) => {
-                        if (node) rows.current.set(row.id, node);
-                      }
-                }
-                onPress={() => setEditing({ kind: 'edit', client: row })}
-              />
-              {elevated ? (
-                <Button
-                  label={`Desativar ${row.name}`}
-                  testID={`client-deactivate-${row.id}`}
-                  variant="danger"
-                  disabled={!reads}
-                  onPress={() => setDeactivating(row)}
-                />
-              ) : null}
-            </Card>
+            <ClientRow
+              key={row.id}
+              client={row}
+              register={(node) => {
+                if (node) rows.current.set(row.id, node);
+              }}
+              onStatement={
+                canStatement
+                  ? () => void shell.navigate(`/clientes/${row.id}/extrato`, true, false, row.id)
+                  : null
+              }
+              editable={reads}
+              onEdit={() => setEditing({ kind: 'edit', client: row })}
+              onDeactivate={elevated ? () => setDeactivating(row) : null}
+            />
           ))}
         </>
       ) : null}
@@ -522,5 +500,75 @@ function ClientDeactivation({
         }
       />
     </ConfirmDialog>
+  );
+}
+
+/** The statement leads the row when the caller may open it; otherwise the edit does. */
+function ClientRow({
+  client,
+  register,
+  onStatement,
+  editable,
+  onEdit,
+  onDeactivate,
+}: {
+  client: ResponseClientJson;
+  register: (node: View | null) => void;
+  onStatement: (() => void) | null;
+  editable: boolean;
+  onEdit: () => void;
+  onDeactivate: (() => void) | null;
+}) {
+  const edit = (
+    <Button
+      label="Editar"
+      accessibilityLabel={`Editar ${client.name}`}
+      testID={`client-edit-${client.id}`}
+      variant="link"
+      disabled={!editable}
+      ref={onStatement ? undefined : register}
+      onPress={onEdit}
+    />
+  );
+  return (
+    <GroupedRow
+      title={client.name}
+      testID={`client-row-${client.id}`}
+      details={
+        <AppText variant="helper" tone="secondary">
+          {`Telefone: ${formatPhone(client.phone)} · CPF: ${formatOptional(client.cpf, formatCpf)}`}
+        </AppText>
+      }
+      action={
+        onStatement ? (
+          <Button
+            label="Ver extrato"
+            accessibilityLabel={`Ver extrato de ${client.name}`}
+            variant="link"
+            ref={register}
+            onPress={onStatement}
+          />
+        ) : (
+          edit
+        )
+      }
+    >
+      {onStatement || onDeactivate ? (
+        <RowActions>
+          {onStatement ? edit : null}
+          {onDeactivate ? (
+            <Button
+              label="Desativar"
+              accessibilityLabel={`Desativar ${client.name}`}
+              testID={`client-deactivate-${client.id}`}
+              variant="danger"
+              compact
+              disabled={!editable}
+              onPress={onDeactivate}
+            />
+          ) : null}
+        </RowActions>
+      ) : null}
+    </GroupedRow>
   );
 }

@@ -26,7 +26,6 @@ import { spacing } from '@/theme/style';
 import {
   AppText,
   Button,
-  Card,
   DateField,
   FieldsLocked,
   FormField,
@@ -37,6 +36,7 @@ import {
   Select,
   Skeleton,
   TextField,
+  RuledSection,
 } from '@/ui';
 import {
   IntentNotices,
@@ -148,16 +148,16 @@ export function ChequeCard({
   ) : null;
   if (receivable.status === 'pending')
     return resultView ? (
-      <Card title="Cheque" testID="cheque-card">
+      <RuledSection title="Cheque" testID="cheque-card">
         {resultView}
         <Skeleton label="Relendo a situação do cheque…" />
-      </Card>
+      </RuledSection>
     ) : (
       <Skeleton label="Carregando a situação do cheque…" />
     );
   if (receivable.status === 'error')
     return (
-      <Card title="Cheque" testID="cheque-card">
+      <RuledSection title="Cheque" testID="cheque-card">
         {resultView}
         <Notice
           kind={resultView ? 'warning' : 'danger'}
@@ -175,7 +175,7 @@ export function ChequeCard({
           messages={errorMessages(receivable.error)}
           actions={<Button label="Reler o cheque" onPress={() => void receivable.refetch()} />}
         />
-      </Card>
+      </RuledSection>
     );
   const data = receivable.data;
   if (!data.isCheque) return null;
@@ -185,7 +185,7 @@ export function ChequeCard({
     onChanged();
   };
   return (
-    <Card title="Cheque" testID="cheque-card">
+    <RuledSection title="Cheque" testID="cheque-card">
       <AppText testID="cheque-state" variant="body-strong">
         {chequeLifecycleStateLabels[data.chequeState]}
       </AppText>
@@ -235,7 +235,7 @@ export function ChequeCard({
           onClose={() => setAction(null)}
         />
       ) : null}
-    </Card>
+    </RuledSection>
   );
 }
 

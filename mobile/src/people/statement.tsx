@@ -66,6 +66,7 @@ import {
   timeDayPath,
   transactionPath,
   type MonthRef,
+  monthKey,
 } from '@/reports/contracts';
 import { useScopedApiClient, useSession } from '@/session/provider';
 import { spacing } from '@/theme/style';
@@ -73,7 +74,6 @@ import {
   AppText,
   Badge,
   Button,
-  Card,
   ConfirmDialog,
   DateField,
   Disclosure,
@@ -85,6 +85,10 @@ import {
   Select,
   SummaryStrip,
   TextField,
+  appliedFilters,
+  RuledSection,
+  PageScope,
+  RowActions,
 } from '@/ui';
 import {
   AuditLines,
@@ -116,6 +120,8 @@ import {
   type Evidence,
   type KeptPay,
   type PayItemInput,
+  feeChanged,
+  feeDistributable,
 } from './contracts';
 
 type Editor =
@@ -142,7 +148,6 @@ interface CommissionInput extends Evidence {
   readonly categoryId: string | null;
   readonly sourceDate: string;
 }
-const monthKey = ({ year, month }: MonthRef) => `${year}-${String(month).padStart(2, '0')}`;
 /** An open form's month and cutoff, in words. */
 const periodText = (period: string) => {
   const [key, at] = period.split('|') as [string, string];
@@ -604,6 +609,7 @@ export function StatementScreen() {
     id ? (operators.nameOf(id) ?? 'Pessoa fora das opções atuais') : '—';
   const s = read.data;
   const c = s?.commission;
+  const activeDraw = heads(lists.draws.data ?? []).some((d) => d.enabled);
   // A form still open in another month or cutoff, with what was typed in it.
   const elsewhere = opened && opened.period !== period ? opened : null;
   // Of the month on screen only; nothing is offered over the previous one's figures. One text at a
@@ -634,11 +640,16 @@ export function StatementScreen() {
       <FilterBar
         title="Período do demonstrativo"
         testID="statement-filters"
-        appliedSummary={[
-          ref ? monthText(ref) : 'Mês inválido',
-          selectedCutoff ? `Corte em ${dayText(selectedCutoff)}` : 'Corte padrão do servidor',
-        ]}
-        activeCount={(params.year || params.month ? 1 : 0) + (selectedCutoff ? 1 : 0)}
+        {...appliedFilters([
+          {
+            chosen: params.year || params.month ? (ref ? monthText(ref) : 'Mês inválido') : null,
+            standard: ref ? `mês atual (${monthText(ref)})` : 'mês atual',
+          },
+          {
+            chosen: selectedCutoff ? `Corte em ${dayText(selectedCutoff)}` : null,
+            standard: 'corte do servidor',
+          },
+        ])}
         dirty={
           !!staged.month &&
           !!ref &&
@@ -789,9 +800,10 @@ export function StatementScreen() {
           >
             {(s) => (
               <>
-                <AppText variant="section-title" testID="statement-person">
-                  {s.operatorName}
-                </AppText>
+                <PageScope
+                  testID="statement-person"
+                  text={`${s.operatorName} · ${monthText(monthFromKey(s.dateFrom.slice(0, 7)))}`}
+                />
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.inline.sm }}>
                   {!s.operatorActive ? (
                     <Badge kind="feedback" tone="neutral" label="Inativo" />
@@ -904,24 +916,22 @@ export function StatementScreen() {
                   >
                     <AuditLines record={row} />
                     {isHead(row.id) && !row.cancelled && offered ? (
-                      <View
-                        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.inline.sm }}
-                      >
+                      <RowActions>
                         {!row.commissionCalculationId ? (
                           <Button
                             label="Corrigir item"
-                            variant="secondary"
+                            variant="link"
                             testID={`statement-item-revise-${row.id}`}
                             onPress={() => startRevision(row, false)}
                           />
                         ) : null}
                         <Button
                           label="Cancelar item"
-                          variant="secondary"
+                          variant="link"
                           testID={`statement-item-cancel-${row.id}`}
                           onPress={() => startRevision(row, true)}
                         />
-                      </View>
+                      </RowActions>
                     ) : null}
                   </ReportRow>
                 ))}
@@ -1074,7 +1084,7 @@ export function StatementScreen() {
           </CommandPanel>
         ) : null}
         {valid && s && c ? (
-          <Card title="Comissão calculada — proposta" testID="statement-commission">
+          <RuledSection title="Comissão calculada — proposta" testID="statement-commission">
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.inline.sm }}>
               <Badge
                 kind="feedback"
@@ -1164,7 +1174,7 @@ export function StatementScreen() {
                 </ReturnTarget>
               ))}
             </Disclosure>
-          </Card>
+          </RuledSection>
         ) : null}
         {editor?.kind === 'commission' || editor?.kind === 'commission-revise' ? (
           <CommandPanel
@@ -1328,7 +1338,11 @@ export function StatementScreen() {
                 <AppText variant="helper">{s.hourBank.missingInput}</AppText>
               ) : null}
             </Disclosure>
-            <Disclosure label="Sorteios especiais" testID="statement-special-draws">
+            <Disclosure
+              label="Sorteios especiais"
+              testID="statement-special-draws"
+              defaultExpanded={returning('fee')}
+            >
               <AppText variant="helper" selectable>
                 {`Tarifa Especial oficial ${signedMoney(s.specialDraws.sourceFeeTotal)} · distribuída ${signedMoney(s.specialDraws.allocatedFeeTotal)} · saldo sem distribuição no período ${signedMoney(s.specialDraws.unallocatedFeeTotal)} · origem sem mapeamento ${signedMoney(s.specialDraws.unmappedSourceFeeTotal)}`}
               </AppText>
@@ -1348,6 +1362,67 @@ export function StatementScreen() {
                   {`${d.name}: ${signedMoney(d.allocatedFee)}`}
                 </AppText>
               ))}
+              <AppText variant="body-strong">Tarifas das sessões</AppText>
+              {s.specialDraws.fees.length === 0 ? (
+                <AppText variant="helper" testID="statement-fees-empty">
+                  Nenhuma Tarifa Especial de sessão neste período.
+                </AppText>
+              ) : null}
+              {lists.draws.isSuccess && !activeDraw && s.specialDraws.fees.length ? (
+                <AppText variant="helper" testID="statement-fees-no-draw">
+                  Cadastre um sorteio ativo em Sorteios especiais para distribuir a tarifa.
+                </AppText>
+              ) : null}
+              {s.specialDraws.fees.map((fee) => {
+                const id = fee.sessionFieldEffectId;
+                const date = dayText(fee.sourceDate);
+                return (
+                  <ReportRow
+                    key={id}
+                    id={`fee-${id}`}
+                    testID={`statement-fee-${id}`}
+                    title={`Sessão de ${date}`}
+                    badges={
+                      <Badge
+                        kind="feedback"
+                        tone={fee.official ? 'success' : 'neutral'}
+                        label={fee.official ? 'Oficial' : 'Ainda não oficial'}
+                        context="Situação"
+                      />
+                    }
+                    lines={[
+                      `Tarifa publicada ${money(fee.value)} · revisão ${fee.revision}`,
+                      feeChanged(fee) &&
+                        `Atual: ${money(fee.currentValue)} · revisão ${fee.currentRevision}`,
+                      // A distribution posted after the statement's date counts only in the present one.
+                      `Distribuído ${money(fee.allocatedAmount)}${
+                        fee.currentAllocatedAmount === fee.allocatedAmount
+                          ? ''
+                          : ` · atual ${money(fee.currentAllocatedAmount)}`
+                      }`,
+                    ]}
+                    links={[
+                      activeDraw && feeDistributable(fee)
+                        ? {
+                            label: 'Distribuir tarifa',
+                            accessibilityLabel: `Distribuir tarifa da sessão de ${date}`,
+                            testID: `statement-fee-allocate-${id}`,
+                            onPress: () =>
+                              open(
+                                specialDrawsPath({ feeId: id, operatorId, ref: ref! }),
+                                `fee-${id}`,
+                              ),
+                          }
+                        : {
+                            label: 'Ver sessão',
+                            accessibilityLabel: `Ver sessão de ${date}`,
+                            testID: `statement-fee-session-${id}`,
+                            onPress: () => open(sessionReviewPath(fee.sessionId), `fee-${id}`),
+                          },
+                    ]}
+                  />
+                );
+              })}
               <Button
                 label="Abrir sorteios especiais"
                 role="link"
