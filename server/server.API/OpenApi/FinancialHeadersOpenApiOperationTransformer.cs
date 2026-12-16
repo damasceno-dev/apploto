@@ -22,8 +22,13 @@ internal sealed class FinancialHeadersOpenApiOperationTransformer : IOpenApiOper
                         "Required printable-ASCII idempotency key, scoped by endpoint, authenticated branch, and user.";
                     break;
                 case EntityTagHeader.IfMatchName:
-                    parameter.Required = true;
-                    parameter.Description = "Required strong ETag containing the quoted decimal PostgreSQL xmin value (for example \"123\").";
+                    var optionalTimeEntryIfMatch =
+                        context.Description.RelativePath?.Split('?', 2)[0]
+                            .StartsWith("timeentry", StringComparison.Ordinal) == true;
+                    parameter.Required = !optionalTimeEntryIfMatch;
+                    parameter.Description = optionalTimeEntryIfMatch
+                        ? "Optional strong ETag containing the quoted decimal PostgreSQL xmin value (for example \"123\"). When supplied, the write fails with 409 Conflict if the entry changed since it was read."
+                        : "Required strong ETag containing the quoted decimal PostgreSQL xmin value (for example \"123\").";
                     break;
             }
         }
@@ -56,6 +61,10 @@ internal sealed class FinancialHeadersOpenApiOperationTransformer : IOpenApiOper
         {
             "go-live/openings" or "go-live/openings/{id}/cancel" or "go-live/openings/{id}/amend" => method == "POST",
             "setting" or "setting/lock-month" => true,
+            "timeentry" => method == "PUT",
+            "timeentry/{timeEntryId}" => method == "GET",
+            "timeentry/{timeEntryId}/segment" => method == "POST",
+            "timeentry/segment/{segmentId}" => method == "PUT",
             "session/start" or "session/declare" or "session/opening-count" => method == "POST",
             "session/handover/{handoverId}/accept" or
                 "session/handover/{handoverId}/dispute" or

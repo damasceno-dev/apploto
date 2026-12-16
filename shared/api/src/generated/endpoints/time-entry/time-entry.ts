@@ -6,6 +6,8 @@
  */
 import type {
   GetTimeentryParams,
+  PutTimeentryHeaders,
+  PutTimeentrySegmentSegmentIdHeaders,
   RequestAddTimeEntrySegmentJson,
   RequestUpdateTimeEntrySegmentJson,
   RequestUpsertTimeEntryJson,
@@ -139,6 +141,7 @@ export const getPutTimeentryUrl = () => {
 
 export const putTimeentry = async (
   requestUpsertTimeEntryJson: RequestUpsertTimeEntryJson,
+  headers?: PutTimeentryHeaders,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<putTimeentryResponseSuccess> => {
   const getHeaders = (
@@ -163,7 +166,7 @@ export const putTimeentry = async (
   return apiFetch<putTimeentryResponseSuccess>(getPutTimeentryUrl(), {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
     callerHeaders: options?.headers,
     body: JSON.stringify(requestUpsertTimeEntryJson),
   });
@@ -787,6 +790,7 @@ export const getPutTimeentrySegmentSegmentIdUrl = (segmentId: string) => {
 export const putTimeentrySegmentSegmentId = async (
   segmentId: string,
   requestUpdateTimeEntrySegmentJson: RequestUpdateTimeEntrySegmentJson,
+  headers?: PutTimeentrySegmentSegmentIdHeaders,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<putTimeentrySegmentSegmentIdResponseSuccess> => {
   const getHeaders = (
@@ -813,7 +817,7 @@ export const putTimeentrySegmentSegmentId = async (
     {
       ...options,
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...headers },
       callerHeaders: options?.headers,
       body: JSON.stringify(requestUpdateTimeEntrySegmentJson),
     },

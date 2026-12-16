@@ -23,7 +23,8 @@ public class UpdateTimeEntrySegmentUseCase(
     public async Task<ResponseTimeEntryJson> Execute(
         Guid segmentId,
         RequestUpdateTimeEntrySegmentJson request,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        uint? expectedVersion = null)
     {
         var branchUser = await authenticationService.GetAuthenticatedBranchUser();
         Validate(request);
@@ -42,6 +43,9 @@ public class UpdateTimeEntrySegmentUseCase(
             parent.Date,
             ResourcesErrorMessages.TIMEENTRY_DATE_LOCKED,
             ct);
+
+        if (expectedVersion is { } expected && parent.Version != expected)
+            throw new ConflictException(ResourcesErrorMessages.TIMEENTRY_STALE_WRITE);
 
         var clockIn = TimeEntrySegmentMutationService.AsUnspecified(request.ClockIn);
         var clockOut = TimeEntrySegmentMutationService.AsUnspecified(request.ClockOut);

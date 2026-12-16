@@ -128,6 +128,8 @@ export * from './postTransactionTransactionIdEditPreviewParams';
 export * from './postTransactionTransactionIdFinalizeHeaders';
 export * from './putSessionSessionIdItemsHeaders';
 export * from './putSettingHeaders';
+export * from './putTimeentryHeaders';
+export * from './putTimeentrySegmentSegmentIdHeaders';
 export * from './putTransactionTransactionIdHeaders';
 export * from './receivableCutoffBasis';
 export * from './receivableSettlementStatus';

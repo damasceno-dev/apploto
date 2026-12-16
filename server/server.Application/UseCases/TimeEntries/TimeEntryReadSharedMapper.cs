@@ -58,6 +58,7 @@ public static class TimeEntryReadSharedMapper
                 CreatedAt = timeEntry.CreatedAt,
                 UpdatedAt = timeEntry.UpdatedAt,
                 UpdatedByUserId = timeEntry.UpdatedByUserId,
+                Version = timeEntry.Version,
                 Active = timeEntry.Active
             };
         }

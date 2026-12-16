@@ -3,7 +3,7 @@
 Sync group: loto-backend-docs
 Canonical source: docs/loto-specs.md
 Coverage: Entities, keys, relationships, and cardinality only.
-Spec revision: v68
+Spec revision: v69
 -->
 <html lang="en">
 <head>
@@ -625,6 +625,7 @@ Spec revision: v68
     '    uuid branchId FK\n' +
     '    timestamp updatedAt\n' +
     '    uuid updatedByUserId FK\n' +
+    '    uint version "PostgreSQL xmin rowVersion (ETag / optional If-Match)"\n' +
     '  }\n' +
     '\n' +
     '  TimeEntry ||--o{ TimeEntrySegment : has\n' +

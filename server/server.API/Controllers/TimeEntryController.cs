@@ -10,6 +10,7 @@ using server.Communication.Requests;
 using server.Communication.Responses;
 using server.Domain.Entities.Enums;
 using server.Filters;
+using server.Headers;
 
 namespace server.Controllers;
 
@@ -28,10 +29,16 @@ public class TimeEntryController : ControllerBase
     [ProducesResponseType(typeof(ResponseErrorJson), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Upsert(
         [FromServices] UpsertTimeEntryUseCase useCase,
+        [FromHeader(Name = EntityTagHeader.IfMatchName)] string? ifMatch,
         [FromBody] RequestUpsertTimeEntryJson request,
         CancellationToken cancellationToken)
     {
-        var response = await useCase.Execute(request, cancellationToken);
+        var response = await useCase.Execute(
+            request,
+            cancellationToken,
+            EntityTagHeader.ParseOptional(ifMatch));
+        if (response.Version > 0)
+            EntityTagHeader.Set(Response, response.Version);
         return Ok(response);
     }
 
@@ -47,6 +54,8 @@ public class TimeEntryController : ControllerBase
         [FromRoute] Guid timeEntryId)
     {
         var response = await useCase.Execute(timeEntryId);
+        if (response.Version > 0)
+            EntityTagHeader.Set(Response, response.Version);
         return Ok(response);
     }
 
@@ -81,6 +90,8 @@ public class TimeEntryController : ControllerBase
         CancellationToken cancellationToken)
     {
         var response = await useCase.Execute(timeEntryId, request, cancellationToken);
+        if (response.Version > 0)
+            EntityTagHeader.Set(Response, response.Version);
         var location = response.Segments
             .OrderByDescending(segment => segment.CreatedAt)
             .ThenByDescending(segment => segment.Id)
@@ -102,10 +113,17 @@ public class TimeEntryController : ControllerBase
     public async Task<IActionResult> UpdateSegment(
         [FromServices] UpdateTimeEntrySegmentUseCase useCase,
         [FromRoute] Guid segmentId,
+        [FromHeader(Name = EntityTagHeader.IfMatchName)] string? ifMatch,
         [FromBody] RequestUpdateTimeEntrySegmentJson request,
         CancellationToken cancellationToken)
     {
-        var response = await useCase.Execute(segmentId, request, cancellationToken);
+        var response = await useCase.Execute(
+            segmentId,
+            request,
+            cancellationToken,
+            EntityTagHeader.ParseOptional(ifMatch));
+        if (response.Version > 0)
+            EntityTagHeader.Set(Response, response.Version);
         return Ok(response);
     }
 
@@ -124,6 +142,8 @@ public class TimeEntryController : ControllerBase
         CancellationToken cancellationToken)
     {
         var response = await useCase.Execute(segmentId, cancellationToken);
+        if (response.Version > 0)
+            EntityTagHeader.Set(Response, response.Version);
         return Ok(response);
     }
 

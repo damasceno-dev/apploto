@@ -17,5 +17,6 @@ public class ResponseTimeEntryJson
     public DateTime CreatedAt { get; init; }
     public DateTime? UpdatedAt { get; init; }
     public Guid? UpdatedByUserId { get; init; }
+    public uint Version { get; init; }
     public bool Active { get; init; }
 }

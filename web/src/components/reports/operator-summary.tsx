@@ -3,8 +3,12 @@
 import { useState } from 'react';
 import { keepPreviousData } from '@tanstack/react-query';
 import { useGetReportOperatorSummary } from '@loto/api/queries';
+import { formatCount } from '@loto/core';
 import { ScreenHeader } from '@/components/shell/screen-header';
 import { useScopedApiClient } from '@/client/query/scoped-query-provider';
+import { FeedbackBadge } from '@/components/ui/badge';
+import { EmptyState } from '@/components/ui/empty-state';
+import { monthPeriod } from '@/components/time/time-contracts';
 import {
   DateInput,
   day,
@@ -28,29 +32,55 @@ import {
   isDirty,
 } from './report-kit';
 
-/** One operator's registered volume for a period: the Dashboard's operator-activity drill-down. */
-export function OperatorSummary({ id, today }: { readonly id: string; readonly today: string }) {
+/**
+ * One operator's registered volume for a period:
+ * - Own context (`/turno/minhas-transacoes`, `own: true`): current month default, `Mine=true`.
+ * - Manager context (`/gestao/operadores/:id/transacoes`, `id`): Dashboard/operator drill-down, `OperatorId=id`.
+ */
+export function OperatorSummary({
+  id = '',
+  today,
+  own = false,
+}: {
+  readonly id?: string;
+  readonly today: string;
+  readonly own?: boolean;
+}) {
+  if (own) return <OperatorSummaryContent key="own" id="" today={today} own />;
   return (
     <ManagementOnly>
-      <OperatorSummaryContent key={id} id={id} today={today} />
+      <OperatorSummaryContent key={id} id={id} today={today} own={false} />
     </ManagementOnly>
   );
 }
 
-function OperatorSummaryContent({ id, today }: { readonly id: string; readonly today: string }) {
+function OperatorSummaryContent({
+  id,
+  today,
+  own,
+}: {
+  readonly id: string;
+  readonly today: string;
+  readonly own: boolean;
+}) {
   const client = useScopedApiClient();
   const base = useBase();
-  const [applied, apply] = useAddressState({ de: today, ate: today });
+  const defaultRange = own ? monthPeriod(today) : { from: today, to: today };
+  const [applied, apply] = useAddressState({ de: defaultRange.from, ate: defaultRange.to });
   const [draft, setDraft] = useState(applied);
-  const from = validDate(applied.de) ? applied.de : today;
+  const from = validDate(applied.de) ? applied.de : defaultRange.from;
   const to = validDate(applied.ate) && applied.ate >= from ? applied.ate : from;
   const read = useGetReportOperatorSummary(
-    { OperatorId: id, DateFrom: from, DateTo: to },
-    { query: { placeholderData: keepPreviousData }, request: { client } },
+    own
+      ? { Mine: true, DateFrom: from, DateTo: to }
+      : { OperatorId: id, DateFrom: from, DateTo: to },
+    { query: { placeholderData: keepPreviousData, staleTime: 0 }, request: { client } },
   );
   const data = read.data?.data;
   const scope = data
-    ? `${data.operatorName}${data.operatorActive ? '' : ' (inativo)'} · ${day(data.dateFrom)} a ${day(data.dateTo)} · volume registrado, não receita própria nem responsabilidade pelo fechamento`
+    ? own
+      ? `${day(data.dateFrom)} a ${day(data.dateTo)} · volume registrado, não receita própria nem responsabilidade pelo fechamento`
+      : `${data.operatorName}${data.operatorActive ? '' : ' (inativo)'} · ${day(data.dateFrom)} a ${day(data.dateTo)} · volume registrado, não receita própria nem responsabilidade pelo fechamento`
     : `${day(from)} a ${day(to)}`;
   const problem =
     !validDate(draft.de) || !validDate(draft.ate)
@@ -58,18 +88,34 @@ function OperatorSummaryContent({ id, today }: { readonly id: string; readonly t
       : draft.ate < draft.de
         ? 'A data final não pode ser anterior à inicial.'
         : '';
+  const isDefault = from === defaultRange.from && to === defaultRange.to;
+  const ledgerHref = own
+    ? `${base}/transacoes?mine=true&de=${from}&ate=${to}`
+    : `${base}/transacoes?operador=${id}&de=${from}&ate=${to}`;
   return (
     <div className="flex flex-col gap-stack-lg">
-      <ScreenHeader context={scope} />
+      <ScreenHeader
+        context={scope}
+        status={
+          !own && data && !data.operatorActive ? (
+            <FeedbackBadge kind="neutral">Inativo</FeedbackBadge>
+          ) : undefined
+        }
+      />
       <ReportFilters
-        label="Período do operador"
+        label={own ? 'Período das transações' : 'Período do operador'}
         values={[
-          from === today && to === today
-            ? [`hoje (${day(today)})`, 'default']
+          isDefault
+            ? [
+                own
+                  ? `mês atual (${day(defaultRange.from)} a ${day(defaultRange.to)})`
+                  : `hoje (${day(today)})`,
+                'default',
+              ]
             : [`${day(from)} a ${day(to)}`, 'set'],
         ]}
         onClear={() => {
-          const cleared = { de: today, ate: today };
+          const cleared = { de: defaultRange.from, ate: defaultRange.to };
           setDraft(cleared);
           apply(cleared);
         }}
@@ -104,51 +150,63 @@ function OperatorSummaryContent({ id, today }: { readonly id: string; readonly t
       ) : (
         <>
           <UpdatingNote read={read} />
-          <Figures label="Registros do operador">
+          <Figures label={own ? 'Minhas transações' : 'Registros do operador'}>
             <Figure
-              label="Registros"
-              value={String(data.totalTransactionCount)}
+              label="Transações"
+              value={formatCount(data.totalTransactionCount)}
+              caption={`${formatCount(data.totalTransactionCount)} transações, ${formatCount(data.generatedTransactionCount)} delas automáticas`}
               testId="operator-count"
             />
-            <Figure label="Entradas" value={moneyOf(data, 'totalInValue')} />
-            <Figure label="Saídas" value={moneyOf(data, 'totalOutValue')} />
-            <Figure label="Líquido" value={signedMoneyOf(data, 'netValue')} />
             <Figure
-              label="Dos quais, automáticos"
-              value={String(data.generatedTransactionCount)}
-              caption={`${moneyOf(data, 'generatedInValue')} / ${moneyOf(data, 'generatedOutValue')}`}
+              label="Entradas"
+              value={moneyOf(data, 'totalInValue')}
+              caption={`${moneyOf(data, 'generatedInValue')} automáticas`}
+            />
+            <Figure
+              label="Saídas"
+              value={moneyOf(data, 'totalOutValue')}
+              caption={`${moneyOf(data, 'generatedOutValue')} automáticas`}
+            />
+            <Figure
+              label="Líquido"
+              value={signedMoneyOf(data, 'netValue')}
+              caption={`${moneyOf(data, 'generatedInValue')} entradas / ${moneyOf(data, 'generatedOutValue')} saídas automáticas`}
             />
           </Figures>
-          <SourceLink
-            id="operator-ledger"
-            href={`${base}/transacoes?operador=${id}&de=${from}&ate=${to}`}
-          >
-            Ver os lançamentos no razão
-          </SourceLink>
+          <div>
+            <SourceLink id="operator-ledger" href={ledgerHref}>
+              Ver transações
+            </SourceLink>
+          </div>
           <Section id="categories" title="Por categoria">
             {data.byCategory.length === 0 ? (
-              <p>Nenhum registro no período.</p>
+              <EmptyState
+                kind="no-records"
+                statement="Nenhuma transação no período."
+                explanation="As transações registradas no período selecionado aparecem aqui agrupadas por categoria."
+              />
             ) : (
               <ScrollTable caption="Registros por categoria">
                 <thead>
                   <tr>
                     <Th>Categoria</Th>
-                    <Th end>Registros</Th>
+                    <Th end>Quantidade</Th>
                     <Th end>Entradas</Th>
                     <Th end>Saídas</Th>
-                    <Th end>Automáticos</Th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.byCategory.map((row) => (
                     <tr key={row.categoryId}>
                       <Td>{row.categoryName}</Td>
-                      <Td end>{row.count}</Td>
-                      <Td end>{moneyOf(row, 'totalIn')}</Td>
-                      <Td end>{moneyOf(row, 'totalOut')}</Td>
                       <Td end>
-                        {row.generatedCount} ({moneyOf(row, 'generatedIn')} /{' '}
-                        {moneyOf(row, 'generatedOut')})
+                        {formatCount(row.count)} ({formatCount(row.generatedCount)} automáticas)
+                      </Td>
+                      <Td end>
+                        {moneyOf(row, 'totalIn')} ({moneyOf(row, 'generatedIn')} automáticas)
+                      </Td>
+                      <Td end>
+                        {moneyOf(row, 'totalOut')} ({moneyOf(row, 'generatedOut')} automáticas)
                       </Td>
                     </tr>
                   ))}

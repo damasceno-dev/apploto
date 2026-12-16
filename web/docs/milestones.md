@@ -539,7 +539,19 @@ Inputs read: tokens and their README (all eight files), the 25-spec component in
 - [x] **1.12** Form width: command forms on M8 screens and the banking workspace are capped at two form columns (`formMeasure`: 2 × `spacing.form.column-min` + gap) and filter fields use FormGrid; report tables keep the content width. Sidebar items stay text only: `shell-and-identity.md` defines label, fill and marker and no item icons; the reference images are illustrative.
 - [x] **1.13** Updated E2E assertions: return links through the header breadcrumb (`Você está em`) by name or exact origin href, and the foreign-origin check as no breadcrumb link to that record; report paging through the Pagination range (`1–25 de 30`); loading through `aria-busy` instead of **Carregando…** text; the queue day through the header's long date; the shell mode through the top-bar mode badge; the Hour Bank return through the compact header origin, with one visible return at 375 px. Report filters read their first values from the router's search params, so a client-side return reopens the same filtered report; B02 covers the compact header return with its rows and focus. The full report proof passes with W01–W18, W17–W18 and B19 included, and the verifier rejects tampered evidence. Screenshot review: 20 screens at 375, 900 and 1440 px in light and dark plus 200% text at 1440 (140 private captures outside Git). Chrome's own 200% zoom in a 1440 px window is checked on every report, the employee statement, Hour Bank, operator summary, banking, the bank receipt and the queue (B19). Later assertion changes: the queue's mean compared with the server's own decimal text, its month in the blockers heading, the shortage alert read as a table row, and the returned report scope read in the header now that the filter line states the applied values; the special-fee screens read by the design's terms (**Cadastrar sorteio**, **Distribuir tarifa**, **Corrigir distribuição**, **Sem distribuição**).
 
-**Remaining design deviations.** M8: the monthly report's nine-column terminal table still scrolls inside its region at 1440 px. M4–M7 (shared fixes only): their buttons without an explicit variant still take the primary default, so several regions show more than one primary; their screens keep the fallback header without a context line; lists and tables outside M8 are not yet ui Table/Pagination.
+**Remaining design deviations.** M8: the monthly report's nine-column terminal table still scrolls inside its region at 1440 px. M4–M7 deviations tracked for the Part 2 design pass:
+
+| Screen / file | Blueprint deviations (audited & closed 2026-12-14) |
+| --- | --- |
+| `password-login.tsx`, `account-menu.tsx`, `application-frame.tsx` | Closed: explicit `variant` on every button/link (`primary`/`secondary`/`danger`/`text`). |
+| `operator-day.tsx` (`/turno/hoje`, `/fechamentos/abrir`) | Closed: `ScreenHeader` scope (date + terminal), `Card variant="next-action"`, two-column wide layout with compact reading/Tab order (`Próximo passo` → `Outros caixas abertos` → `Ponto` → `Transações de hoje` → `Meus números`), ruled sections, `LoadingRegion`/`Skeleton`, explicit button variants. |
+| `session-close.tsx` (`/fechamentos/:id`, `/correcao`, `/gestao/conferencia/:id`) | Closed: `ScreenHeader` scope + status badge + approval actions in header, `DetailList` identities, `SummaryStrip` conference totals, `Table` for product counts at `>= medium` (stacked rows on compact), `LoadingRegion`/`Skeleton`, explicit button variants (one primary per region). |
+| `session-custody.tsx`, `session-ledger.tsx`, `opening-responsibility.tsx` | Closed: explicit button variants, ruled rows with `StatusBadge`/`GeneratedMarker`, `LoadingRegion`/`Skeleton`. |
+| `transaction-ledger.tsx` (`/transacoes`, `/nova`, `/:id`) | Closed: `ScreenHeader` scope + actions, `FilterBar` with full applied scope (period, account, type, status, operator, client, mine, page size, with `padrão` on defaults) + `Limpar filtros`, `Table` at `>= medium` (grouped rows on compact), `Pagination`, `DetailList` fixed facts, `LoadingRegion`/`Skeleton`, explicit button variants. |
+| `cheque-plan.tsx` (`/transacoes/cheque-pre-datado/novo`, `/:id`) | Closed: `ScreenHeader` scope + plan status badge, `SummaryStrip` plan totals, ruled installment rows, `LoadingRegion`/`Skeleton`, explicit button variants. |
+| `receivable-detail.tsx` | Closed: `SummaryStrip` receivable totals, ruled section, `LoadingRegion`/`Skeleton`, explicit button variants. |
+| `client-statement.tsx` (`/clientes`, `/:id/extrato`, `/:id/receber`, `/transacoes/deposito-cofre`) | Closed: `ScreenHeader` scope + primary action, `SummaryStrip` balances including oldest unpaid sale date, `FilterBar` period controls, full movement `Table` at `>= medium` (grouped rows on compact), `Pagination`, `formMeasure` width cap, `LoadingRegion`/`Skeleton`, explicit button variants. |
+| `operation-feedback.tsx`, `use-retained-candidate.tsx`, `session-binding.tsx`, `claim-picker.tsx`, `money-expression.tsx` | Closed: explicit `secondary`/`text` variants on all shared recovery/helper buttons and skeleton loading in `session-binding.tsx`. |
 
 **Known limits:** no command creates a close for session-less cashbox rows, so a missing-close blocker opens that day's rows for correction. Category and type configuration is Web M10; the Dashboard states it instead of linking.
 
@@ -556,6 +568,32 @@ Inputs read: tokens and their README (all eight files), the 25-spec component in
 ---
 
 ## Milestone 9 — Time & Self-Service
+
+**Execution status (2026-12-14): Complete for the local environment (all 7 phases and T01–T14 passed).** Own context in Meu turno, manager-selected and team contexts in Gestão. API owns calculations, effective-dated targets, lock enforcement and permissions.
+
+### Phases and completion criteria
+
+- [x] **Phase 1 — Frame & routing.** Replace the availability notice on `/turno/ponto`, `/turno/minhas-transacoes`, `/turno/banco-de-horas`, `/gestao/ponto` and `/gestao/ponto/banco-de-horas` with real screens under `src/components/time/`. Guard role and operator link before protected reads; preserve period, filters, page, row and focus through reload, Back and nested returns.
+- [x] **Phase 2 — Ponto (Member only).** Branch-local today, one-tap Entrada/Saída (`PUT /timeentry` Member Action shape), segments and server totals. Explicit overnight choice when yesterday has an open segment (close yesterday vs start today). Repeated clicks dispatch one command; live running duration updates once per minute without screen-reader announcements; Managers/Admins never see the Member tap.
+- [x] **Phase 3 — Gestão de ponto.** Filters (Operador, De/Até default current month, Situação, Somente em andamento, Em andamento primeiro on by default, Somente minhas), server paging, side-by-side detail on wide screens and full-screen detail below `breakpoint.wide`. Set day status, add segments, granular edit and remove segment, confirmed day removal with catalog text. Existing segments keep their ids with read-only Entrada in the day form; omission is never deletion; locked days are read-only with the lock reason.
+- [x] **Phase 4 — Minhas transações.** Own totals and per-category breakdown with automatic share beside each figure, reusing `src/components/reports/operator-summary.tsx`. Link **Ver transações** sends `Mine` or `OperatorId`, never both.
+- [x] **Phase 5 — Banco de horas.** Own view, team roll-up and single-operator view with `Sem registro` derived for missing days and per-day target (`TotalHours − BalanceHours`) only in the single-operator view. Kept separate from the M8 lifetime hour bank and linked where the blueprint specifies.
+- [x] **Phase 6 — Recovery & authority fences.** Typed input survives failed saves and token renewal; writes without idempotency key or version recover a lost response by re-reading and never resending; role or branch changes close open dialogs and ignore late responses.
+- [x] **Phase 7 — Verification (T01–T14).** Real browser and real API suite (`web/e2e/time*.spec.ts`) in a dedicated `time` Playwright project after `reports` (excluded from `regressions`), reading the API back after every write (14/14 passed):
+  - **T01** All M9 routes by menu and direct link for Member, Manager and Admin; linked and unlinked.
+  - **T02** Clock in, running duration, clock out, second segment; double click sends one command.
+  - **T03** Yesterday still open: close yesterday; and, separately, start today.
+  - **T04** Branch day changes while the page is open.
+  - **T05** Manager filters, paging and in-progress first beyond one page.
+  - **T06** Day status, new segment, edit and remove segment, remove day; existing segment ids kept.
+  - **T07** Overlap, over 24 hours and invalid times refused verbatim, typed input kept.
+  - **T08** Locked day: read-only, and a write refused when the lock lands after the page opened.
+  - **T09** Own transactions with automatic share; **Ver transações** opens the right filter (`Mine` or `OperatorId`, never both).
+  - **T10** Manager opens an operator from the Dashboard and returns to the same row and period.
+  - **T11** Own, team and operator hours: inactive and empty operators, `Sem registro` days, targets across a settings change.
+  - **T12** Monthly financial report → operator hours → day → back, preserving period, filters and focus.
+  - **T13** Lost response, failed reread, token renewal while editing, role change and branch switch.
+  - **T14** Keyboard navigation, focus return, 375 px, 200% text, both themes and axe on every M9 screen.
 
 **Goal:** Clock in / out (Member), Time-entry management (Manager/Admin, including their own hours), My transaction summary, and My time-entry balance — own context in Meu turno, manager-selected context from Gestão.
 
