@@ -37,7 +37,14 @@ import {
 import { useScopedApiClient } from '@/client/query/scoped-query-provider';
 import { useDeviceDraft } from '@/client/drafts/use-device-draft';
 import { useSession } from '@/client/session/session-provider';
+import { ScreenHeader } from '@/components/shell/screen-header';
+import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DetailList } from '@/components/ui/detail-list';
+import { LoadingRegion, Skeleton } from '@/components/ui/skeleton';
+import { SummaryStrip, SummaryStripItem } from '@/components/ui/summary-strip';
+import { Table, TableBody, TableHead, TableScroll, Td, Th, Tr } from '@/components/ui/table';
+import { useCompact } from '@/components/ui/use-media-query';
 import { OperationLink as ButtonLink } from './operational-navigation';
 import { Notice } from '@/components/ui/notice';
 import { Dialog } from '@/components/ui/dialog';
@@ -78,10 +85,26 @@ export function SessionClose({
         kind="danger"
         title="Não foi possível ler este fechamento."
         messages={review.error.errorMessages}
-        actions={<Button onClick={() => void review.refetch()}>Tentar novamente</Button>}
+        actions={
+          <Button variant="secondary" onClick={() => void review.refetch()}>
+            Tentar novamente
+          </Button>
+        }
       />
     );
-  if (!review.data) return <p role="status">Carregando fechamento…</p>;
+  if (!review.data)
+    return (
+      <LoadingRegion
+        loading
+        label="Carregando fechamento…"
+        skeleton={
+          <div className="flex flex-col gap-stack-md">
+            <Skeleton className="h-size-touch-target-comfortable w-full" />
+            <Skeleton className="h-size-control-height w-full" />
+          </div>
+        }
+      />
+    );
   return (
     <>
       {review.isError && (
@@ -89,7 +112,11 @@ export function SessionClose({
           kind="warning"
           title="Não foi possível atualizar o fechamento. As ações aguardam uma leitura válida."
           messages={review.error.errorMessages}
-          actions={<Button onClick={() => void review.refetch()}>Atualizar fechamento</Button>}
+          actions={
+            <Button variant="secondary" onClick={() => void review.refetch()}>
+              Atualizar fechamento
+            </Button>
+          }
         />
       )}
       <CloseForm
@@ -122,7 +149,9 @@ export function SessionClose({
                 title="Não foi possível verificar o histórico."
                 messages={history.error.errorMessages}
                 actions={
-                  <Button onClick={() => void history.refetch()}>Verificar histórico</Button>
+                  <Button variant="secondary" onClick={() => void history.refetch()}>
+                    Verificar histórico
+                  </Button>
                 }
               />
             ) : history.data ? (
@@ -180,7 +209,11 @@ export function SessionClose({
                   ))}
               </section>
             ) : (
-              <p role="status">Carregando histórico…</p>
+              <LoadingRegion
+                loading
+                label="Carregando histórico…"
+                skeleton={<Skeleton className="h-size-control-height w-full" />}
+              />
             )}
           </>
         }
@@ -392,22 +425,72 @@ function CloseForm({
     attempt &&
     (omittedOpening.length > 0 ||
       (approval && officialVariance != null && officialVariance !== attempt.difference));
+  const compact = useCompact();
+  const approvalActions = approval ? (
+    <div className="flex flex-wrap gap-inline-sm">
+      <Button
+        variant="primary"
+        disabled={
+          blocked ||
+          !historyKnown ||
+          drafts.isError ||
+          drafts.isFetching ||
+          !review.allowedActions.canApprove
+        }
+        onClick={async () => {
+          if (await approve.run({ version, single: false, reason: '' })) await refresh();
+        }}
+      >
+        Aprovar
+      </Button>
+      <Button
+        variant="secondary"
+        disabled={blocked || !historyKnown || !review.allowedActions.canApproveAsSingleManager}
+        onClick={() => setDecision('single')}
+      >
+        Aprovar como único gestor
+      </Button>
+      <Button
+        variant="danger"
+        disabled={blocked || !historyKnown || !review.allowedActions.canReject}
+        onClick={() => setDecision('reject')}
+      >
+        Rejeitar
+      </Button>
+      <Button
+        variant="danger"
+        disabled={blocked || !historyKnown || !review.allowedActions.canReopen}
+        onClick={() => setDecision('reopen')}
+      >
+        Reabrir fechamento aprovado
+      </Button>
+    </div>
+  ) : undefined;
   return (
-    <div className="flex flex-col gap-stack-lg">
-      <p>
-        {review.accountName} · {formatDate(parseCalendarDate(review.date.slice(0, 10))!)} ·{' '}
-        {dailyCloseStatusLabels[review.status]}
-      </p>
-      <dl>
-        <dt>Aberto por</dt>
-        <dd>{review.openedByUserName}</dd>
-        <dt>Contado por</dt>
-        <dd>{review.recordedByUserName ?? 'ainda não'}</dd>
-        <dt>Enviado por</dt>
-        <dd>{review.submittedByUserName ?? 'ainda não'}</dd>
-        <dt>Responsável pelo caixa</dt>
-        <dd>{review.custody.custodianOperatorName ?? 'Sem responsável identificado'}</dd>
-      </dl>
+    <div
+      className={
+        approval && compact ? 'flex flex-col gap-stack-lg pb-32' : 'flex flex-col gap-stack-lg'
+      }
+    >
+      <ScreenHeader
+        context={`${review.accountName} · ${formatDate(parseCalendarDate(review.date.slice(0, 10))!)} · ${dailyCloseStatusLabels[review.status]}`}
+        status={<StatusBadge domain="daily-close-status" value={review.status} />}
+        actions={!compact ? approvalActions : undefined}
+      />
+      {approval && review.allowedActions.approvalBlockedReason && (
+        <Notice kind="warning" title={review.allowedActions.approvalBlockedReason} />
+      )}
+      <DetailList
+        rows={[
+          { label: 'Aberto por', value: review.openedByUserName },
+          { label: 'Contado por', value: review.recordedByUserName ?? 'ainda não' },
+          { label: 'Enviado por', value: review.submittedByUserName ?? 'ainda não' },
+          {
+            label: 'Responsável pelo caixa',
+            value: review.custody.custodianOperatorName ?? 'Sem responsável identificado',
+          },
+        ]}
+      />
       {review.rejectionReason && (
         <Notice kind="warning" title="Observação da gerência">
           {review.rejectionReason}
@@ -425,6 +508,7 @@ function CloseForm({
         isCountDraft(savedInput.state.result.data, review) && (
           <Notice kind="info" title="Há uma contagem guardada neste dispositivo.">
             <Button
+              variant="secondary"
               disabled={!editable || blocked}
               onClick={() => {
                 if (
@@ -437,7 +521,9 @@ function CloseForm({
             >
               Restaurar para conferir
             </Button>
-            <Button onClick={clear}>Descartar contagem guardada</Button>
+            <Button variant="text" onClick={clear}>
+              Descartar contagem guardada
+            </Button>
           </Notice>
         )}
       {conflict && (
@@ -446,7 +532,9 @@ function CloseForm({
             Sua contagem permanece abaixo. Compare-a com a contagem atual antes de preparar um novo
             salvamento.
           </p>
-          <Button onClick={() => void refresh()}>Ler fechamento atual</Button>
+          <Button variant="secondary" onClick={() => void refresh()}>
+            Ler fechamento atual
+          </Button>
           <details>
             <summary>Contagem atual no servidor</summary>
             {review.items.map((row) => (
@@ -456,6 +544,7 @@ function CloseForm({
             ))}
           </details>
           <Button
+            variant="secondary"
             disabled={refreshing || writesPaused}
             onClick={async () => {
               await save.reconcile(async () => {
@@ -471,64 +560,164 @@ function CloseForm({
           </Button>
         </Notice>
       )}
-      <section className="flex flex-col gap-stack-md">
+      <section className="flex flex-col gap-stack-md border-t border-border-subtle pt-4">
         <h2 className="type-section-title">Contagem por produto</h2>
-        {review.items.map((row) => (
-          <article key={row.productId} className="rounded-panel border border-border-default p-4">
-            <p>
-              {row.productName} · Abertura {amountText(row.openingValue) || 'não informada'}
-            </p>
-            {row.isCashVarianceProduct ? (
-              <p>
-                {review.status === 'Draft' ? 'em branco até o envio' : amountText(row.closingValue)}
-              </p>
-            ) : editable ? (
-              <>
-                <MoneyExpression
-                  label={`Fechamento · ${row.productName}`}
-                  value={draft.values[row.productId] ?? { text: '', accepted: false }}
-                  disabled={blocked}
-                  onChange={(value) =>
-                    setDraft((previous) => ({
-                      ...previous,
-                      values: { ...previous.values, [row.productId]: value },
-                    }))
-                  }
-                />
-                <Button
-                  disabled={blocked || row.openingValue == null}
-                  onClick={() =>
-                    setDraft((previous) => {
-                      const prior = previous.repeatBefore?.[row.productId];
-                      const repeatBefore = { ...previous.repeatBefore };
-                      if (prior) delete repeatBefore[row.productId];
-                      else
-                        repeatBefore[row.productId] = previous.values[row.productId] ?? {
-                          text: '',
-                          accepted: false,
-                        };
-                      return {
-                        ...previous,
-                        repeatBefore,
-                        values: {
-                          ...previous.values,
-                          [row.productId]: prior ?? {
-                            text: amountText(row.openingValue),
-                            accepted: true,
-                          },
-                        },
-                      };
-                    })
-                  }
-                >
-                  {draft.repeatBefore?.[row.productId] ? 'Desfazer repetição' : 'Repetir abertura'}
-                </Button>
-              </>
-            ) : (
-              <p>Fechamento: {amountText(row.closingValue) || 'não informado'}</p>
-            )}
-          </article>
-        ))}
+        {!compact ? (
+          <TableScroll label="Contagem por produto, role horizontalmente">
+            <Table caption="Contagem por produto">
+              <TableHead>
+                <tr>
+                  <Th>Produto</Th>
+                  <Th align="end">Abertura</Th>
+                  <Th>Fechamento</Th>
+                  {editable && (
+                    <Th align="end" action>
+                      Ação
+                    </Th>
+                  )}
+                </tr>
+              </TableHead>
+              <TableBody>
+                {review.items.map((row) => (
+                  <Tr key={row.productId}>
+                    <Td>
+                      <span className="type-body-strong text-text-primary">{row.productName}</span>
+                    </Td>
+                    <Td align="end">{amountText(row.openingValue) || 'não informada'}</Td>
+                    <Td>
+                      {row.isCashVarianceProduct ? (
+                        <p className="tabular-nums">
+                          {review.status === 'Draft'
+                            ? 'em branco até o envio'
+                            : amountText(row.closingValue)}
+                        </p>
+                      ) : editable ? (
+                        <MoneyExpression
+                          label={`Fechamento · ${row.productName}`}
+                          value={draft.values[row.productId] ?? { text: '', accepted: false }}
+                          disabled={blocked}
+                          onChange={(value) =>
+                            setDraft((previous) => ({
+                              ...previous,
+                              values: { ...previous.values, [row.productId]: value },
+                            }))
+                          }
+                        />
+                      ) : (
+                        <p className="tabular-nums">
+                          {amountText(row.closingValue) || 'não informado'}
+                        </p>
+                      )}
+                    </Td>
+                    {editable && (
+                      <Td align="end" action>
+                        {!row.isCashVarianceProduct && (
+                          <Button
+                            variant="text"
+                            disabled={blocked || row.openingValue == null}
+                            onClick={() =>
+                              setDraft((previous) => {
+                                const prior = previous.repeatBefore?.[row.productId];
+                                const repeatBefore = { ...previous.repeatBefore };
+                                if (prior) delete repeatBefore[row.productId];
+                                else
+                                  repeatBefore[row.productId] = previous.values[row.productId] ?? {
+                                    text: '',
+                                    accepted: false,
+                                  };
+                                return {
+                                  ...previous,
+                                  repeatBefore,
+                                  values: {
+                                    ...previous.values,
+                                    [row.productId]: prior ?? {
+                                      text: amountText(row.openingValue),
+                                      accepted: true,
+                                    },
+                                  },
+                                };
+                              })
+                            }
+                          >
+                            {draft.repeatBefore?.[row.productId]
+                              ? 'Desfazer repetição'
+                              : 'Repetir abertura'}
+                          </Button>
+                        )}
+                      </Td>
+                    )}
+                  </Tr>
+                ))}
+              </TableBody>
+            </Table>
+          </TableScroll>
+        ) : (
+          <div className="flex flex-col divide-y divide-border-subtle border-y border-border-subtle">
+            {review.items.map((row) => (
+              <article key={row.productId} className="flex flex-col gap-stack-sm py-3">
+                <p className="type-body-strong text-text-primary">
+                  {row.productName} · Abertura {amountText(row.openingValue) || 'não informada'}
+                </p>
+                {row.isCashVarianceProduct ? (
+                  <p>
+                    {review.status === 'Draft'
+                      ? 'em branco até o envio'
+                      : amountText(row.closingValue)}
+                  </p>
+                ) : editable ? (
+                  <>
+                    <MoneyExpression
+                      label={`Fechamento · ${row.productName}`}
+                      value={draft.values[row.productId] ?? { text: '', accepted: false }}
+                      disabled={blocked}
+                      onChange={(value) =>
+                        setDraft((previous) => ({
+                          ...previous,
+                          values: { ...previous.values, [row.productId]: value },
+                        }))
+                      }
+                    />
+                    <div>
+                      <Button
+                        variant="text"
+                        disabled={blocked || row.openingValue == null}
+                        onClick={() =>
+                          setDraft((previous) => {
+                            const prior = previous.repeatBefore?.[row.productId];
+                            const repeatBefore = { ...previous.repeatBefore };
+                            if (prior) delete repeatBefore[row.productId];
+                            else
+                              repeatBefore[row.productId] = previous.values[row.productId] ?? {
+                                text: '',
+                                accepted: false,
+                              };
+                            return {
+                              ...previous,
+                              repeatBefore,
+                              values: {
+                                ...previous.values,
+                                [row.productId]: prior ?? {
+                                  text: amountText(row.openingValue),
+                                  accepted: true,
+                                },
+                              },
+                            };
+                          })
+                        }
+                      >
+                        {draft.repeatBefore?.[row.productId]
+                          ? 'Desfazer repetição'
+                          : 'Repetir abertura'}
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <p>Fechamento: {amountText(row.closingValue) || 'não informado'}</p>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
         {(Object.keys(closeFieldLabels) as SessionCloseField[]).map((field) => (
           <Fragment key={field}>
             {editable ? (
@@ -553,6 +742,7 @@ function CloseForm({
             )}
             {!!review.closeFields.find((row) => row.field === field)?.transactionId && (
               <ButtonLink
+                variant="text"
                 href={
                   `${base}/transacoes/${review.closeFields.find((row) => row.field === field)!.transactionId}` as never
                 }
@@ -571,11 +761,12 @@ function CloseForm({
           />
         </FormField>
         {!approval && (
-          <>
-            <p role="status">
+          <div className="flex flex-wrap items-center gap-inline-md">
+            <p role="status" className="type-helper text-text-secondary">
               {dirty ? 'Alterações não salvas no servidor' : 'Contagem sincronizada'}
             </p>
             <Button
+              variant="secondary"
               disabled={
                 !editable || blocked || !payload || (!dirty && !!review.itemsFirstRecordedAt)
               }
@@ -583,7 +774,7 @@ function CloseForm({
             >
               Salvar
             </Button>
-          </>
+          </div>
         )}
       </section>
       {save.feedback}
@@ -591,7 +782,7 @@ function CloseForm({
       {confer.feedback}
       {recount.feedback}
       {!decision && approve.feedback}
-      <section className="flex flex-col gap-stack-md">
+      <section className="flex flex-col gap-stack-md border-t border-border-subtle pt-4">
         <h2 className="type-section-title">Conferência</h2>
         <p>
           {dirty
@@ -611,8 +802,8 @@ function CloseForm({
           </Notice>
         )}
         {currentResult && attempt ? (
-          <div>
-            <h3>
+          <div className="flex flex-col gap-stack-sm">
+            <h3 className="type-body-strong text-text-primary">
               {approval
                 ? 'Conferência enviada'
                 : count.candidateState === 'Unconfirmed'
@@ -620,20 +811,19 @@ function CloseForm({
                   : 'Resultado da conferência'}{' '}
               {attempt.attemptNumber}
             </h3>
-            <dl>
-              {[
-                ['Total da abertura', attempt.totalOpening],
-                ['Entradas', attempt.totalIn],
-                ['Saídas', attempt.totalOut],
-                ['Total do fechamento', attempt.totalClosing],
-                ['Diferença', attempt.difference],
-              ].map(([label, value]) => (
-                <div key={String(label)}>
-                  <dt>{label}</dt>
-                  <dd>{formatSignedBrlWire(value as number)}</dd>
-                </div>
-              ))}
-            </dl>
+            <SummaryStrip label="Totais da conferência">
+              <SummaryStripItem
+                label="Total da abertura"
+                value={formatSignedBrlWire(attempt.totalOpening)}
+              />
+              <SummaryStripItem label="Entradas" value={formatSignedBrlWire(attempt.totalIn)} />
+              <SummaryStripItem label="Saídas" value={formatSignedBrlWire(attempt.totalOut)} />
+              <SummaryStripItem
+                label="Total do fechamento"
+                value={formatSignedBrlWire(attempt.totalClosing)}
+              />
+              <SummaryStripItem label="Diferença" value={formatSignedBrlWire(attempt.difference)} />
+            </SummaryStrip>
           </div>
         ) : approval ? (
           <Notice
@@ -673,6 +863,7 @@ function CloseForm({
         {!approval && (
           <div className="flex flex-wrap gap-inline-md">
             <Button
+              variant={count.candidateState === 'Current' ? 'secondary' : 'primary'}
               disabled={
                 blocked ||
                 dirty ||
@@ -698,6 +889,7 @@ function CloseForm({
               Conferir
             </Button>
             <Button
+              variant="secondary"
               disabled={
                 blocked || dirty || !review.allowedActions.canRecount || !count.latestAttemptId
               }
@@ -712,6 +904,7 @@ function CloseForm({
               Recontar
             </Button>
             <Button
+              variant={count.candidateState === 'Current' ? 'primary' : 'secondary'}
               disabled={
                 blocked ||
                 dirty ||
@@ -748,6 +941,7 @@ function CloseForm({
             </Button>
             {review.allowedActions.canRecall && (
               <Button
+                variant="secondary"
                 disabled={blocked}
                 onClick={async () => {
                   if (await action.run((options) => postSessionSessionIdRecall(review.id, options)))
@@ -762,46 +956,6 @@ function CloseForm({
       </section>
       {approval && (
         <section className="flex flex-col gap-stack-md">
-          <h2 className="type-section-title">Decisão da gerência</h2>
-          {review.allowedActions.approvalBlockedReason && (
-            <Notice kind="warning" title={review.allowedActions.approvalBlockedReason} />
-          )}
-          <div className="flex flex-wrap gap-inline-md">
-            <Button
-              disabled={
-                blocked ||
-                !historyKnown ||
-                drafts.isError ||
-                drafts.isFetching ||
-                !review.allowedActions.canApprove
-              }
-              onClick={async () => {
-                if (await approve.run({ version, single: false, reason: '' })) await refresh();
-              }}
-            >
-              Aprovar
-            </Button>
-            <Button
-              disabled={
-                blocked || !historyKnown || !review.allowedActions.canApproveAsSingleManager
-              }
-              onClick={() => setDecision('single')}
-            >
-              Aprovar como único gestor
-            </Button>
-            <Button
-              disabled={blocked || !historyKnown || !review.allowedActions.canReject}
-              onClick={() => setDecision('reject')}
-            >
-              Rejeitar
-            </Button>
-            <Button
-              disabled={blocked || !historyKnown || !review.allowedActions.canReopen}
-              onClick={() => setDecision('reopen')}
-            >
-              Reabrir fechamento aprovado
-            </Button>
-          </div>
           <Dialog
             open={decision !== null}
             busy={approve.inFlight || action.inFlight}
@@ -832,6 +986,7 @@ function CloseForm({
               </FormField>
             )}
             <Button
+              variant={decision === 'reject' || decision === 'reopen' ? 'danger' : 'primary'}
               disabled={
                 blocked ||
                 !historyKnown ||
@@ -878,6 +1033,7 @@ function CloseForm({
       ) : draftCount > 0 ? (
         <Notice kind="warning" title={`${draftCount} movimentações em rascunho`}>
           <ButtonLink
+            variant="secondary"
             href={
               `${base}/transacoes?conta=${review.accountId}&data=${review.date.slice(0, 10)}&status=Draft&mine=false` as never
             }
@@ -899,6 +1055,14 @@ function CloseForm({
         onPending={setCustodyPending}
       />
       {history}
+      {approval && compact && (
+        <div
+          data-testid="approval-sticky-bar"
+          className="fixed inset-x-0 bottom-0 layer-raised border-t border-border-default bg-surface-default px-4 py-3 shadow-floating"
+        >
+          {approvalActions}
+        </div>
+      )}
     </div>
   );
 }

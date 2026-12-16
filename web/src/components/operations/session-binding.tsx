@@ -5,6 +5,7 @@ import { useGetSession } from '@loto/api/queries';
 import { useScopedApiClient } from '@/client/query/scoped-query-provider';
 import { Notice } from '@/components/ui/notice';
 import { Button } from '@/components/ui/button';
+import { LoadingRegion, Skeleton } from '@/components/ui/skeleton';
 import { OpeningAcknowledgment } from './operator-day';
 
 /** Today's active turno is resolved by the API. A request SessionId is reserved for historical management writes. */
@@ -37,10 +38,18 @@ export function useSessionBinding(accountId: string | null, date: string, disabl
         kind="warning"
         title="Não foi possível verificar o turno."
         messages={sessions.error.errorMessages}
-        actions={<Button onClick={() => void sessions.refetch()}>Verificar turno</Button>}
+        actions={
+          <Button variant="secondary" onClick={() => void sessions.refetch()}>
+            Verificar turno
+          </Button>
+        }
       />
     ) : !sessions.data || sessions.isFetching ? (
-      <p role="status">Verificando turno…</p>
+      <LoadingRegion
+        loading
+        label="Verificando turno…"
+        skeleton={<Skeleton className="h-size-control-height w-full" />}
+      />
     ) : !active ? (
       <OpeningAcknowledgment
         key={accountId}

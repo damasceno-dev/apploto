@@ -32,12 +32,24 @@ import {
   evaluateMoneyExpression,
   wireFromCents,
   formatSignedBrlWire,
+  formatDate,
+  parseCalendarDate,
   transactionStatusLabels,
   financialClassLabels,
 } from '@loto/core';
 import { useScopedApiClient } from '@/client/query/scoped-query-provider';
 import { useSession } from '@/client/session/session-provider';
+import { ScreenHeader } from '@/components/shell/screen-header';
+import { GeneratedMarker, StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/choice';
+import { DetailList } from '@/components/ui/detail-list';
+import { EmptyState } from '@/components/ui/empty-state';
+import { FilterBar } from '@/components/ui/filter-bar';
+import { Pagination } from '@/components/ui/pagination';
+import { LoadingRegion, Skeleton } from '@/components/ui/skeleton';
+import { Table, TableBody, TableHead, TableRegion, Td, Th, Tr } from '@/components/ui/table';
+import { useCompact } from '@/components/ui/use-media-query';
 import { OperationLink as ButtonLink } from './operational-navigation';
 import { FormField } from '@/components/ui/form-field';
 import { Input, Textarea } from '@/components/ui/input';
@@ -64,6 +76,10 @@ export function TransactionLedger({
   const client = useScopedApiClient();
   const { snapshot } = useSession();
   const base = `/f/${snapshot.branch!.id}`;
+  const isManager = snapshot.branch?.role !== 'Member';
+  const defaultMine = mode === 'shift';
+  const compact = useCompact();
+
   const [date, setDate] = useState(initial.get('de') || initial.get('data') || today);
   const [until, setUntil] = useState(initial.get('ate') || initial.get('data') || today);
   const [size, setSize] = useState(
@@ -73,27 +89,42 @@ export function TransactionLedger({
   const [clientFilter, setClientFilter] = useState(initial.get('cliente') ?? '');
   const [status, setStatus] = useState(initial.get('status') ?? '');
   const [mine, setMine] = useState(
-    initial.get('mine') ? initial.get('mine') === 'true' : mode === 'shift',
+    initial.get('mine')
+      ? initial.get('mine') === 'true'
+      : initial.get('operador')
+        ? false
+        : defaultMine,
   );
   const [page, setPage] = useState(Math.max(1, Number(initial.get('pagina')) || 1));
   const [account, setAccount] = useState(initial.get('conta') ?? '');
   const [type, setType] = useState(initial.get('tipo') ?? '');
+
+  const [draftDate, setDraftDate] = useState(date);
+  const [draftUntil, setDraftUntil] = useState(until);
+  const [draftSize, setDraftSize] = useState(size);
+  const [draftOperator, setDraftOperator] = useState(operator);
+  const [draftClient, setDraftClient] = useState(clientFilter);
+  const [draftStatus, setDraftStatus] = useState(status);
+  const [draftMine, setDraftMine] = useState(mine);
+  const [draftAccount, setDraftAccount] = useState(account);
+  const [draftType, setDraftType] = useState(type);
+
   const accounts = useOperationalAccounts();
   const types = useGetTransactionType({ request: { client } });
   const operators = useGetOperator({
-    query: { enabled: snapshot.branch?.role !== 'Member' },
+    query: { enabled: isManager },
     request: { client },
   });
   const clients = useGetClient({ request: { client } });
   const params = {
     DateFrom: date,
     DateTo: until,
-    OperatorId: snapshot.branch?.role !== 'Member' ? operator || undefined : undefined,
+    OperatorId: isManager && !mine ? operator || undefined : undefined,
     ClientId: clientFilter || undefined,
     Status: ['Draft', 'Active', 'Cancelled'].includes(status)
       ? (status as TransactionStatus)
       : undefined,
-    Mine: mine,
+    Mine: mine ? true : undefined,
     AccountId: account || undefined,
     TransactionTypeId: type || undefined,
     Page: page,
@@ -126,191 +157,392 @@ export function TransactionLedger({
     });
     window.history.replaceState(window.history.state, '', `${base}/transacoes?${search}`);
   }
+
+  const accountName = accounts.options.find((x) => x.value === account)?.label;
+  const typeName = (types.data?.data.items ?? []).find((x) => x.id === type)?.name;
+  const operatorName = (operators.data?.data.operators ?? []).find((x) => x.id === operator)?.name;
+  const clientName = (clients.data?.data.clients ?? []).find((x) => x.id === clientFilter)?.name;
+
+  const filterScope = [
+    date === today && until === today ? `hoje (${today}, padrão)` : `${date} a ${until}`,
+    account ? (accountName ?? 'conta selecionada') : 'todas as contas (padrão)',
+    type ? (typeName ?? 'tipo selecionado') : 'todos os tipos (padrão)',
+    status ? transactionStatusLabels[status as TransactionStatus] : 'todas as situações (padrão)',
+    ...(isManager && !mine && operator ? [`operador: ${operatorName ?? 'selecionado'}`] : []),
+    ...(clientFilter ? [`cliente: ${clientName ?? 'selecionado'}`] : []),
+    mine
+      ? defaultMine
+        ? 'somente minhas (padrão)'
+        : 'somente minhas'
+      : !defaultMine
+        ? 'todos os operadores (padrão)'
+        : 'todos os operadores',
+    ...(size !== 20 ? [`${size} por página`] : []),
+  ].join(' · ');
+
+  const activeCount = [
+    date !== today || until !== today,
+    !!account,
+    !!type,
+    !!status,
+    isManager && !mine && !!operator,
+    !!clientFilter,
+    mine !== defaultMine,
+    size !== 20,
+  ].filter(Boolean).length;
+
+  const dirty =
+    draftDate !== date ||
+    draftUntil !== until ||
+    draftSize !== size ||
+    draftOperator !== operator ||
+    draftClient !== clientFilter ||
+    draftStatus !== status ||
+    draftMine !== mine ||
+    draftAccount !== account ||
+    draftType !== type;
+
+  function applyFilters() {
+    setDate(draftDate);
+    setUntil(draftUntil);
+    setSize(draftSize);
+    setOperator(draftOperator);
+    setClientFilter(draftClient);
+    setStatus(draftStatus);
+    setMine(draftMine);
+    setAccount(draftAccount);
+    setType(draftType);
+    setPage(1);
+    retain({
+      date: draftDate,
+      until: draftUntil,
+      size: draftSize,
+      operator: draftOperator,
+      client: draftClient,
+      status: draftStatus,
+      mine: draftMine,
+      account: draftAccount,
+      type: draftType,
+      page: 1,
+    });
+  }
+
+  function clearFilters() {
+    setDraftDate(today);
+    setDraftUntil(today);
+    setDraftSize(20);
+    setDraftOperator('');
+    setDraftClient('');
+    setDraftStatus('');
+    setDraftMine(defaultMine);
+    setDraftAccount('');
+    setDraftType('');
+    setDate(today);
+    setUntil(today);
+    setSize(20);
+    setOperator('');
+    setClientFilter('');
+    setStatus('');
+    setMine(defaultMine);
+    setAccount('');
+    setType('');
+    setPage(1);
+    retain({
+      date: today,
+      until: today,
+      size: 20,
+      operator: '',
+      client: '',
+      status: '',
+      mine: defaultMine,
+      account: '',
+      type: '',
+      page: 1,
+    });
+  }
+
+  const envelope = rows.data?.data;
+  const formatDay = (raw: string) => {
+    const parsed = parseCalendarDate(raw.slice(0, 10));
+    return parsed ? formatDate(parsed) : raw.slice(0, 10);
+  };
+
   return (
     <div className="flex flex-col gap-stack-md">
-      <div className="grid medium:grid-cols-2 gap-stack-md">
-        <FormField label="De (AAAA-MM-DD)">
-          <Input
-            value={date}
-            onChange={(e) => {
-              setDate(e.target.value);
-              setPage(1);
-              retain({ date: e.target.value });
-            }}
-          />
-        </FormField>
-        <FormField label="Situação">
-          <NativeSelect
-            value={status}
-            options={[
-              { value: '', label: 'Todas' },
-              ...Object.entries(transactionStatusLabels).map(([value, label]) => ({
-                value,
-                label,
-              })),
-            ]}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(1);
-              retain({ status: e.target.value });
-            }}
-          />
-        </FormField>
-        <FormField label="Conta">
-          <NativeSelect
-            value={account}
-            options={[{ value: '', label: 'Todas as contas permitidas' }, ...accounts.options]}
-            onChange={(e) => {
-              setAccount(e.target.value);
-              setPage(1);
-              retain({ account: e.target.value });
-            }}
-          />
-        </FormField>
-        <FormField label="Tipo">
-          <NativeSelect
-            value={type}
-            options={[
-              { value: '', label: 'Todos os tipos' },
-              ...(types.data?.data.items ?? []).map((x) => ({ value: x.id, label: x.name })),
-            ]}
-            onChange={(e) => {
-              setType(e.target.value);
-              setPage(1);
-              retain({ type: e.target.value });
-            }}
-          />
-        </FormField>
-      </div>
-      <TextField
-        label="Até (AAAA-MM-DD)"
-        value={until}
-        onChange={(value) => {
-          setUntil(value);
-          setPage(1);
-          retain({ until: value });
-        }}
+      <ScreenHeader
+        context={`${isManager && mode !== 'shift' ? 'Toda a filial · Gestão' : 'Suas contas · Meu turno'} · ${filterScope}`}
+        actions={
+          <div className="flex flex-wrap gap-inline-sm">
+            <ButtonLink
+              variant="secondary"
+              href={`${base}/transacoes/cheque-pre-datado/novo` as never}
+            >
+              Novo cheque pré-datado
+            </ButtonLink>
+            <ButtonLink variant="secondary" href={`${base}/transacoes/deposito-cofre` as never}>
+              Depósito Dinheiro
+            </ButtonLink>
+            <ButtonLink
+              variant="primary"
+              href={`${base}/transacoes/nova${account ? `?conta=${account}` : ''}` as never}
+            >
+              Nova transação
+            </ButtonLink>
+          </div>
+        }
       />
-      <ChoiceField
-        label="Tamanho da página"
-        value={String(size)}
-        options={[20, 50, 100].map((value) => ({
-          value: String(value),
-          label: `${value} transações`,
-        }))}
-        onChange={(value) => {
-          setSize(Number(value));
-          setPage(1);
-          retain({ size: Number(value) });
-        }}
+      <FilterBar
+        label="Filtros de transações"
+        scopeTestId="ledger-scope"
+        scopeSummary={`Filtro ativo: ${filterScope}`}
+        activeCount={activeCount}
+        dirty={dirty}
+        applying={rows.isFetching}
+        resultsAnnouncement={envelope ? `${envelope.totalCount} transações encontradas` : undefined}
+        onApply={applyFilters}
+        onClear={activeCount > 0 ? clearFilters : undefined}
+        fields={
+          <div className="flex flex-col gap-stack-sm">
+            <div className="grid grid-cols-1 gap-stack-sm gap-inline-md medium:grid-cols-2 wide:grid-cols-4">
+              <FormField label="De (AAAA-MM-DD)">
+                <Input value={draftDate} onChange={(e) => setDraftDate(e.target.value)} />
+              </FormField>
+              <FormField label="Até (AAAA-MM-DD)">
+                <Input value={draftUntil} onChange={(e) => setDraftUntil(e.target.value)} />
+              </FormField>
+              <FormField label="Situação">
+                <NativeSelect
+                  value={draftStatus}
+                  options={[
+                    { value: '', label: 'Todas' },
+                    ...Object.entries(transactionStatusLabels).map(([value, label]) => ({
+                      value,
+                      label,
+                    })),
+                  ]}
+                  onChange={(e) => setDraftStatus(e.target.value)}
+                />
+              </FormField>
+              <FormField label="Conta">
+                <NativeSelect
+                  value={draftAccount}
+                  options={[
+                    { value: '', label: 'Todas as contas permitidas' },
+                    ...accounts.options,
+                  ]}
+                  onChange={(e) => setDraftAccount(e.target.value)}
+                />
+              </FormField>
+              <FormField label="Tipo">
+                <NativeSelect
+                  value={draftType}
+                  options={[
+                    { value: '', label: 'Todos os tipos' },
+                    ...(types.data?.data.items ?? []).map((x) => ({ value: x.id, label: x.name })),
+                  ]}
+                  onChange={(e) => setDraftType(e.target.value)}
+                />
+              </FormField>
+              {isManager && (
+                <FormField label="Operador">
+                  <NativeSelect
+                    value={draftOperator}
+                    options={[
+                      { value: '', label: 'Todos os operadores' },
+                      ...(operators.data?.data.operators ?? []).map((row) => ({
+                        value: row.id,
+                        label: row.name,
+                      })),
+                    ]}
+                    onChange={(e) => setDraftOperator(e.target.value)}
+                  />
+                </FormField>
+              )}
+              <FormField label="Cliente">
+                <NativeSelect
+                  value={draftClient}
+                  options={[
+                    { value: '', label: 'Todos os clientes' },
+                    ...(clients.data?.data.clients ?? []).map((row) => ({
+                      value: row.id,
+                      label: row.name,
+                    })),
+                  ]}
+                  onChange={(e) => setDraftClient(e.target.value)}
+                />
+              </FormField>
+              <FormField label="Tamanho da página">
+                <NativeSelect
+                  value={String(draftSize)}
+                  options={[20, 50, 100].map((value) => ({
+                    value: String(value),
+                    label: `${value} transações`,
+                  }))}
+                  onChange={(e) => setDraftSize(Number(e.target.value))}
+                />
+              </FormField>
+            </div>
+            <Checkbox
+              label="Somente minhas transações"
+              checked={draftMine}
+              onChange={(e) => setDraftMine(e.target.checked)}
+            />
+          </div>
+        }
       />
-      {snapshot.branch?.role !== 'Member' && (
-        <ChoiceField
-          label="Operador"
-          value={operator}
-          options={(operators.data?.data.operators ?? []).map((row) => ({
-            value: row.id,
-            label: row.name,
-          }))}
-          onChange={(value) => {
-            setOperator(value);
-            setPage(1);
-            retain({ operator: value });
-          }}
-        />
-      )}
-      <ChoiceField
-        label="Cliente"
-        value={clientFilter}
-        options={(clients.data?.data.clients ?? []).map((row) => ({
-          value: row.id,
-          label: row.name,
-        }))}
-        onChange={(value) => {
-          setClientFilter(value);
-          setPage(1);
-          retain({ client: value });
-        }}
-      />
-      <label>
-        <input
-          type="checkbox"
-          checked={mine}
-          onChange={(e) => {
-            setMine(e.target.checked);
-            setPage(1);
-            retain({ mine: e.target.checked });
-          }}
-        />
-        Somente minhas transações
-      </label>
-      <ButtonLink href={`${base}/transacoes/cheque-pre-datado/novo` as never}>
-        Novo cheque pré-datado
-      </ButtonLink>
-      <ButtonLink href={`${base}/transacoes/deposito-cofre` as never}>Depósito Dinheiro</ButtonLink>
-      <ButtonLink href={`${base}/transacoes/nova${account ? `?conta=${account}` : ''}` as never}>
-        Nova transação
-      </ButtonLink>
       {rows.isError ? (
         <Notice
           kind="danger"
           title="Não foi possível ler as transações."
           messages={rows.error.errorMessages}
-          actions={<Button onClick={() => void rows.refetch()}>Tentar novamente</Button>}
+          actions={
+            <Button variant="secondary" onClick={() => void rows.refetch()}>
+              Tentar novamente
+            </Button>
+          }
         />
-      ) : !rows.data || rows.isFetching ? (
-        <p role="status">Carregando transações…</p>
+      ) : !envelope ? (
+        <LoadingRegion
+          loading
+          label="Carregando transações…"
+          skeleton={
+            <div className="flex flex-col gap-stack-xs">
+              <Skeleton className="h-size-control-height w-full" />
+              <Skeleton className="h-size-control-height w-full" />
+              <Skeleton className="h-size-control-height w-full" />
+            </div>
+          }
+        />
+      ) : envelope.items.length === 0 ? (
+        <EmptyState
+          kind="no-matches"
+          statement="Nenhuma transação corresponde aos filtros."
+          explanation="Ajuste o período ou limpe os filtros para ver outros lançamentos."
+          primaryAction={
+            activeCount > 0 ? (
+              <Button variant="secondary" onClick={clearFilters}>
+                Limpar filtros
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <>
-          <p>
-            {rows.data.data.totalCount} transações · página {rows.data.data.page} de{' '}
-            {rows.data.data.totalPages || 1}
-          </p>
-          {rows.data.data.items.length === 0 && <p>Nenhuma transação corresponde aos filtros.</p>}
-          <ul className="flex flex-col gap-stack-sm">
-            {rows.data.data.items.map((row) => (
-              <li key={row.id} className="rounded-panel border border-border-default p-4">
-                <ButtonLink
-                  id={`transaction-${row.id}`}
-                  href={
-                    `${base}/transacoes/${row.status === 'Draft' && row.originTransactionId ? `cheque-pre-datado/${row.originTransactionId}` : row.id}` as never
-                  }
+          {!compact ? (
+            <TableRegion
+              caption={`Transações (${envelope.totalCount})`}
+              scrollLabel="Tabela de transações, role horizontalmente"
+              updating={rows.isFetching}
+            >
+              <Table caption={`Transações (${envelope.totalCount})`}>
+                <TableHead>
+                  <tr>
+                    <Th sticky="start">Data</Th>
+                    <Th>Tipo</Th>
+                    <Th>Conta</Th>
+                    <Th>Cliente</Th>
+                    <Th>Direção</Th>
+                    <Th align="end">Valor</Th>
+                    <Th>Vencimento</Th>
+                    <Th>Pagamento</Th>
+                    <Th>Situação</Th>
+                    <Th align="end" action>
+                      Ação
+                    </Th>
+                  </tr>
+                </TableHead>
+                <TableBody>
+                  {envelope.items.map((row) => {
+                    const href = `${base}/transacoes/${row.status === 'Draft' && row.originTransactionId ? `cheque-pre-datado/${row.originTransactionId}` : row.id}`;
+                    return (
+                      <Tr key={row.id} muted={row.status === 'Cancelled'}>
+                        <Td sticky="start" className="tabular-nums">
+                          {formatDay(row.date)}
+                        </Td>
+                        <Td>
+                          <div className="flex flex-wrap items-center gap-inline-xs">
+                            <span className="type-body-strong text-text-primary">
+                              {row.transactionTypeName}
+                            </span>
+                            {row.generationKind ? <GeneratedMarker /> : null}
+                          </div>
+                        </Td>
+                        <Td>{row.accountName}</Td>
+                        <Td>{row.clientName ?? '—'}</Td>
+                        <Td>{row.direction === 'In' ? 'Entrada' : 'Saída'}</Td>
+                        <Td align="end">
+                          {formatSignedBrlWire(row.direction === 'Out' ? -row.value : row.value)}
+                        </Td>
+                        <Td className="tabular-nums">
+                          {row.dueDate ? formatDay(row.dueDate) : '—'}
+                        </Td>
+                        <Td>
+                          {row.status === 'Cancelled'
+                            ? 'Cancelada'
+                            : row.status === 'Draft'
+                              ? 'Rascunho'
+                              : '—'}
+                        </Td>
+                        <Td>
+                          <StatusBadge domain="transaction-status" value={row.status} />
+                        </Td>
+                        <Td align="end" action>
+                          <ButtonLink
+                            id={`transaction-${row.id}`}
+                            variant="text"
+                            href={href as never}
+                          >
+                            Abrir transação
+                          </ButtonLink>
+                        </Td>
+                      </Tr>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </TableRegion>
+          ) : (
+            <ul className="flex flex-col divide-y divide-border-subtle border-y border-border-subtle">
+              {envelope.items.map((row) => (
+                <li
+                  key={row.id}
+                  className="flex flex-wrap items-center justify-between gap-inline-md py-3"
                 >
-                  {row.transactionTypeName} ·{' '}
-                  {formatSignedBrlWire(row.direction === 'Out' ? -row.value : row.value)}
-                </ButtonLink>
-                <p>
-                  {row.accountName} · {row.date.slice(0, 10)} ·{' '}
-                  {transactionStatusLabels[row.status]} {row.generationKind ? '· Automática' : ''}
-                </p>
-                <p>
-                  {row.classification
-                    ? financialClassLabels[row.classification.financialClass]
-                    : 'Classificação indisponível'}
-                </p>
-              </li>
-            ))}
-          </ul>
-          <div className="flex gap-inline-md">
-            <Button
-              disabled={!rows.data.data.hasPrevious}
-              onClick={() => {
-                setPage(page - 1);
-                retain({ page: page - 1 });
-              }}
-            >
-              Página anterior
-            </Button>
-            <Button
-              disabled={!rows.data.data.hasNext}
-              onClick={() => {
-                setPage(page + 1);
-                retain({ page: page + 1 });
-              }}
-            >
-              Próxima página
-            </Button>
-          </div>
+                  <div className="flex flex-col gap-stack-xs">
+                    <ButtonLink
+                      id={`transaction-${row.id}`}
+                      variant="text"
+                      href={
+                        `${base}/transacoes/${row.status === 'Draft' && row.originTransactionId ? `cheque-pre-datado/${row.originTransactionId}` : row.id}` as never
+                      }
+                    >
+                      {row.transactionTypeName} ·{' '}
+                      {formatSignedBrlWire(row.direction === 'Out' ? -row.value : row.value)}
+                    </ButtonLink>
+                    <p className="type-helper text-text-secondary">
+                      {row.accountName} · {formatDay(row.date)} ·{' '}
+                      {row.classification
+                        ? financialClassLabels[row.classification.financialClass]
+                        : 'Classificação indisponível'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-inline-xs">
+                    <StatusBadge domain="transaction-status" value={row.status} />
+                    {row.generationKind ? <GeneratedMarker /> : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Pagination
+            envelope={envelope}
+            listName="transações"
+            updating={rows.isFetching}
+            onPageChange={(next) => {
+              setPage(next);
+              retain({ page: next });
+            }}
+          />
         </>
       )}
     </div>
@@ -500,6 +732,7 @@ export function TransactionCreate({ today, accountId }: { today: string; account
     types.isPending;
   return (
     <div className="flex flex-col gap-stack-md">
+      <ScreenHeader context={`${manager ? 'Gestão' : 'Meu turno'} · ${date}`} />
       {retained.feedback}
       {(accounts.isError || types.isError) && (
         <Notice kind="danger" title="Não foi possível verificar as contas e os tipos permitidos." />
@@ -576,7 +809,9 @@ export function TransactionCreate({ today, accountId }: { today: string; account
           kind="warning"
           title="Este formulário foi guardado em outro dia. Confira os valores para o dia atual."
         >
-          <Button onClick={() => setDate(today)}>Usar o dia atual da filial</Button>
+          <Button variant="secondary" onClick={() => setDate(today)}>
+            Usar o dia atual da filial
+          </Button>
         </Notice>
       )}
       {historical && manager && (
@@ -591,7 +826,9 @@ export function TransactionCreate({ today, accountId }: { today: string; account
               title="Não foi possível verificar os turnos desta data."
               messages={past.error.errorMessages}
               actions={
-                <Button onClick={() => void past.refetch()}>Verificar turnos anteriores</Button>
+                <Button variant="secondary" onClick={() => void past.refetch()}>
+                  Verificar turnos anteriores
+                </Button>
               }
             />
           )}
@@ -613,12 +850,14 @@ export function TransactionCreate({ today, accountId }: { today: string; account
           />
           <div className="flex gap-inline-md">
             <Button
+              variant="secondary"
               disabled={past.isFetching || !past.data?.data.hasPrevious}
               onClick={() => setHistoricalPage(historicalPage - 1)}
             >
               Página anterior de turnos
             </Button>
             <Button
+              variant="secondary"
               disabled={past.isFetching || !past.data?.data.hasNext}
               onClick={() => setHistoricalPage(historicalPage + 1)}
             >
@@ -633,7 +872,11 @@ export function TransactionCreate({ today, accountId }: { today: string; account
           kind="warning"
           title="Não foi possível verificar o turno do caixa."
           messages={active.error.errorMessages}
-          actions={<Button onClick={() => void active.refetch()}>Verificar turno</Button>}
+          actions={
+            <Button variant="secondary" onClick={() => void active.refetch()}>
+              Verificar turno
+            </Button>
+          }
         />
       )}
       {cashboxId &&
@@ -681,11 +924,12 @@ export function TransactionCreate({ today, accountId }: { today: string; account
       )}
       {command.feedback}
       {command.receipt && (
-        <>
-          <ButtonLink href={`${base}/transacoes/${command.receipt.id}` as never}>
+        <div className="flex flex-wrap gap-inline-md">
+          <ButtonLink variant="text" href={`${base}/transacoes/${command.receipt.id}` as never}>
             Abrir transação confirmada
           </ButtonLink>
           <Button
+            variant="secondary"
             disabled={command.blocked || writesPaused || active.isFetching || active.isError}
             onClick={() => {
               if (!command.newIntent()) return;
@@ -697,10 +941,11 @@ export function TransactionCreate({ today, accountId }: { today: string; account
           >
             Registrar outra transação
           </Button>
-        </>
+        </div>
       )}
       <div className="flex flex-wrap gap-inline-md">
         <Button
+          variant="secondary"
           disabled={
             blocked ||
             !body ||
@@ -718,6 +963,7 @@ export function TransactionCreate({ today, accountId }: { today: string; account
           Salvar rascunho
         </Button>
         <Button
+          variant="primary"
           disabled={
             blocked ||
             !body ||
@@ -748,7 +994,11 @@ export function TransactionDetail({ id, today }: { id: string; today: string }) 
         kind="danger"
         title="Não foi possível ler esta transação."
         messages={transaction.error.errorMessages}
-        actions={<Button onClick={() => void transaction.refetch()}>Tentar novamente</Button>}
+        actions={
+          <Button variant="secondary" onClick={() => void transaction.refetch()}>
+            Tentar novamente
+          </Button>
+        }
       />
     );
   return transaction.data ? (
@@ -773,12 +1023,25 @@ export function TransactionDetail({ id, today }: { id: string; today: string }) 
           kind="warning"
           title="A transação não pôde ser atualizada. O comprovante anterior permanece disponível."
           messages={transaction.error.errorMessages}
-          actions={<Button onClick={() => void transaction.refetch()}>Atualizar transação</Button>}
+          actions={
+            <Button variant="secondary" onClick={() => void transaction.refetch()}>
+              Atualizar transação
+            </Button>
+          }
         />
       )}
     </>
   ) : (
-    <p role="status">Carregando transação…</p>
+    <LoadingRegion
+      loading
+      label="Carregando transação…"
+      skeleton={
+        <div className="flex flex-col gap-stack-md">
+          <Skeleton className="h-size-touch-target-comfortable w-full" />
+          <Skeleton className="h-size-control-height w-full" />
+        </div>
+      }
+    />
   );
 }
 
@@ -897,26 +1160,42 @@ function TransactionEditor({
   });
   return (
     <div className="flex flex-col gap-stack-md">
-      <p>
-        {formatSignedBrlWire(value.direction === 'Out' ? -value.value : value.value)} ·{' '}
-        {transactionStatusLabels[value.status]} {value.generationKind ? '· Automática' : ''}
-      </p>
-      <p>
-        Registrada em {value.createdAt}
-        {value.updatedAt ? ` · Atualizada em ${value.updatedAt}` : ''}
-      </p>
-      <p>
-        {value.classification
-          ? financialClassLabels[value.classification.financialClass]
-          : 'Classificação indisponível'}
-      </p>
+      <ScreenHeader
+        context={`${formatSignedBrlWire(value.direction === 'Out' ? -value.value : value.value)} · ${value.date.slice(0, 10)}`}
+        status={
+          <span className="inline-flex flex-wrap items-center gap-inline-xs">
+            <StatusBadge domain="transaction-status" value={value.status} />
+            {value.generationKind ? <GeneratedMarker /> : null}
+          </span>
+        }
+      />
+      <DetailList
+        rows={[
+          {
+            label: 'Valor',
+            value: formatSignedBrlWire(value.direction === 'Out' ? -value.value : value.value),
+          },
+          {
+            label: 'Classificação',
+            value: value.classification
+              ? financialClassLabels[value.classification.financialClass]
+              : 'Classificação indisponível',
+          },
+          { label: 'Registrada em', value: value.createdAt },
+          ...(value.updatedAt ? [{ label: 'Atualizada em', value: value.updatedAt }] : []),
+        ]}
+      />
       {value.generatedFromTransactionId && (
-        <ButtonLink href={`${base}/transacoes/${value.generatedFromTransactionId}` as never}>
+        <ButtonLink
+          variant="text"
+          href={`${base}/transacoes/${value.generatedFromTransactionId}` as never}
+        >
           Abrir operação de origem
         </ButtonLink>
       )}
       {value.originTransactionId && (
         <ButtonLink
+          variant="text"
           href={`${base}/transacoes/cheque-pre-datado/${value.originTransactionId}` as never}
         >
           Abrir plano completo
@@ -932,6 +1211,7 @@ function TransactionEditor({
             Seus valores: {description || 'sem descrição'} · {dueDate}
           </p>
           <Button
+            variant="secondary"
             disabled={!fresh || writesPaused}
             onClick={() =>
               void edit.reconcile(async () => {
@@ -983,6 +1263,7 @@ function TransactionEditor({
       {manager && (
         <>
           <Button
+            variant="secondary"
             disabled={blocked || protectedRow}
             onClick={() => setPreviewRequested(previewSignature)}
           >
@@ -1023,6 +1304,7 @@ function TransactionEditor({
       )}
       {command.uncertain && (
         <Button
+          variant="secondary"
           disabled={!fresh || writesPaused}
           onClick={() =>
             void command.reconcile(async () => {
@@ -1037,43 +1319,47 @@ function TransactionEditor({
           Conferir a situação atual sem repetir o comando
         </Button>
       )}
-      <Button
-        disabled={blocked || protectedRow}
-        onClick={async () => {
-          const body: RequestUpdateTransactionJson = {
-            description,
-            dueDate,
-            clientId: clientId || null,
-            transactionTime: time || null,
-          };
-          const saved = await edit.run((options) =>
-            putTransactionTransactionId(
-              value.id,
-              body,
-              { 'If-Match': toIfMatch(editVersion) },
-              options,
-            ),
-          );
-          if (saved) {
-            setEditVersion(saved.data.version);
-            setEditBaseline(JSON.stringify(editCandidate));
-            retained.clear();
-            await queries.invalidateQueries();
+      <div className="flex flex-wrap gap-inline-md">
+        <Button
+          variant="primary"
+          disabled={blocked || protectedRow}
+          onClick={async () => {
+            const body: RequestUpdateTransactionJson = {
+              description,
+              dueDate,
+              clientId: clientId || null,
+              transactionTime: time || null,
+            };
+            const saved = await edit.run((options) =>
+              putTransactionTransactionId(
+                value.id,
+                body,
+                { 'If-Match': toIfMatch(editVersion) },
+                options,
+              ),
+            );
+            if (saved) {
+              setEditVersion(saved.data.version);
+              setEditBaseline(JSON.stringify(editCandidate));
+              retained.clear();
+              await queries.invalidateQueries();
+            }
+          }}
+        >
+          Salvar correção
+        </Button>
+        <Button
+          variant="secondary"
+          disabled={
+            blocked || protectedRow || value.status !== 'Draft' || !!value.originTransactionId
           }
-        }}
-      >
-        Salvar correção
-      </Button>
-      <Button
-        disabled={
-          blocked || protectedRow || value.status !== 'Draft' || !!value.originTransactionId
-        }
-        onClick={async () => {
-          await decide('finalize');
-        }}
-      >
-        Finalizar transação
-      </Button>
+          onClick={async () => {
+            await decide('finalize');
+          }}
+        >
+          Finalizar transação
+        </Button>
+      </div>
       <FormField label="Motivo do cancelamento">
         <Textarea
           value={reason}
@@ -1082,20 +1368,23 @@ function TransactionEditor({
           onChange={(e) => setReason(e.target.value)}
         />
       </FormField>
-      <Button
-        disabled={
-          blocked ||
-          protectedRow ||
-          !reason.trim() ||
-          (!!value.originTransactionId &&
-            cancelConfirmed !== JSON.stringify([value.id, value.version, reason]))
-        }
-        onClick={async () => {
-          await decide('cancel');
-        }}
-      >
-        Cancelar transação
-      </Button>
+      <div>
+        <Button
+          variant="danger"
+          disabled={
+            blocked ||
+            protectedRow ||
+            !reason.trim() ||
+            (!!value.originTransactionId &&
+              cancelConfirmed !== JSON.stringify([value.id, value.version, reason]))
+          }
+          onClick={async () => {
+            await decide('cancel');
+          }}
+        >
+          Cancelar transação
+        </Button>
+      </div>
       {value.originTransactionId && (
         <label>
           <input

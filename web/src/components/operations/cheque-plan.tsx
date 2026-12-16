@@ -26,7 +26,11 @@ import {
 import { formatBrlWire, installmentPlanStatusLabels } from '@loto/core';
 import { useSession } from '@/client/session/session-provider';
 import { useScopedApiClient } from '@/client/query/scoped-query-provider';
+import { ScreenHeader } from '@/components/shell/screen-header';
+import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { LoadingRegion, Skeleton } from '@/components/ui/skeleton';
+import { SummaryStrip, SummaryStripItem } from '@/components/ui/summary-strip';
 import { OperationLink as ButtonLink } from './operational-navigation';
 import { Notice } from '@/components/ui/notice';
 import { useOperationalAccounts } from './use-operational-accounts';
@@ -194,6 +198,9 @@ export function ChequePlanCreate({ today }: { today: string }) {
     types.isPending;
   return (
     <div className="flex flex-col gap-stack-md">
+      <ScreenHeader
+        context={selected ? `${selected.label} · ${today}` : `Data da filial ${today}`}
+      />
       {retained.feedback}
       <ChoiceField
         label="Tipo de cheque"
@@ -295,6 +302,7 @@ export function ChequePlanCreate({ today }: { today: string }) {
                 disabled={blocked}
               />
               <Button
+                variant="text"
                 disabled={blocked || rows.length <= 2}
                 onClick={() =>
                   setRows((previous) => previous.filter((item) => item.key !== row.key))
@@ -305,6 +313,7 @@ export function ChequePlanCreate({ today }: { today: string }) {
             </article>
           ))}
           <Button
+            variant="secondary"
             disabled={blocked || rows.length >= 24}
             onClick={() =>
               setRows((previous) => [
@@ -352,6 +361,7 @@ export function ChequePlanCreate({ today }: { today: string }) {
       {command.feedback}
       {command.receipt && (
         <Button
+          variant="secondary"
           disabled={command.blocked || writesPaused}
           onClick={() => {
             if (!command.newIntent()) return;
@@ -368,12 +378,16 @@ export function ChequePlanCreate({ today }: { today: string }) {
         </Button>
       )}
       {command.receipt?.installments[0] && (
-        <ButtonLink href={`${base}/transacoes/${command.receipt.installments[0].id}` as never}>
+        <ButtonLink
+          variant="text"
+          href={`${base}/transacoes/${command.receipt.installments[0].id}` as never}
+        >
           Abrir parcela confirmada
         </ButtonLink>
       )}
       {created.data?.data.originTransactionId && (
         <ButtonLink
+          variant="text"
           href={
             `${base}/transacoes/cheque-pre-datado/${created.data.data.originTransactionId}` as never
           }
@@ -381,60 +395,64 @@ export function ChequePlanCreate({ today }: { today: string }) {
           Abrir plano salvo
         </ButtonLink>
       )}
-      <Button
-        disabled={
-          blocked ||
-          !body ||
-          !binding.ready ||
-          preview.isFetching ||
-          preview.isError ||
-          !preview.data ||
-          accepted !== signature
-        }
-        onClick={() => {
-          if (body && preview.data)
-            void command.run({
-              ...body,
-              autoGenerateInstallments: false,
-              dueDate: undefined,
-              installmentCount: undefined,
-              installments: preview.data.rows.map((row) => ({
-                dueDate: row.dueDate,
-                value: row.value,
-              })),
-              saveAsDraft: true,
-            });
-        }}
-      >
-        Salvar plano como rascunho
-      </Button>
-      <Button
-        disabled={
-          blocked ||
-          !body ||
-          !binding.ready ||
-          preview.isFetching ||
-          preview.isError ||
-          !preview.data ||
-          accepted !== signature
-        }
-        onClick={() => {
-          if (body && preview.data)
-            void command.run({
-              ...body,
-              autoGenerateInstallments: false,
-              dueDate: undefined,
-              installmentCount: undefined,
-              installments: preview.data.rows.map((row) => ({
-                dueDate: row.dueDate,
-                value: row.value,
-              })),
-              saveAsDraft: false,
-            });
-        }}
-      >
-        Salvar plano
-      </Button>
+      <div className="flex flex-wrap gap-inline-md">
+        <Button
+          variant="secondary"
+          disabled={
+            blocked ||
+            !body ||
+            !binding.ready ||
+            preview.isFetching ||
+            preview.isError ||
+            !preview.data ||
+            accepted !== signature
+          }
+          onClick={() => {
+            if (body && preview.data)
+              void command.run({
+                ...body,
+                autoGenerateInstallments: false,
+                dueDate: undefined,
+                installmentCount: undefined,
+                installments: preview.data.rows.map((row) => ({
+                  dueDate: row.dueDate,
+                  value: row.value,
+                })),
+                saveAsDraft: true,
+              });
+          }}
+        >
+          Salvar plano como rascunho
+        </Button>
+        <Button
+          variant="primary"
+          disabled={
+            blocked ||
+            !body ||
+            !binding.ready ||
+            preview.isFetching ||
+            preview.isError ||
+            !preview.data ||
+            accepted !== signature
+          }
+          onClick={() => {
+            if (body && preview.data)
+              void command.run({
+                ...body,
+                autoGenerateInstallments: false,
+                dueDate: undefined,
+                installmentCount: undefined,
+                installments: preview.data.rows.map((row) => ({
+                  dueDate: row.dueDate,
+                  value: row.value,
+                })),
+                saveAsDraft: false,
+              });
+          }}
+        >
+          Salvar plano
+        </Button>
+      </div>
     </div>
   );
 }
@@ -463,10 +481,26 @@ export function ChequePlan({ id, today }: { id: string; today: string }) {
         kind="danger"
         title="Não foi possível ler o plano."
         messages={plan.error.errorMessages}
-        actions={<Button onClick={() => void plan.refetch()}>Recarregar plano</Button>}
+        actions={
+          <Button variant="secondary" onClick={() => void plan.refetch()}>
+            Recarregar plano
+          </Button>
+        }
       />
     );
-  if (!plan.data) return <p role="status">Carregando plano…</p>;
+  if (!plan.data)
+    return (
+      <LoadingRegion
+        loading
+        label="Carregando plano…"
+        skeleton={
+          <div className="flex flex-col gap-stack-md">
+            <Skeleton className="h-size-touch-target-comfortable w-full" />
+            <Skeleton className="h-size-control-height w-full" />
+          </div>
+        }
+      />
+    );
   const value = plan.data.data;
   const canMutate = (row: ResponseTransactionJson) =>
     !row.generationKind &&
@@ -486,37 +520,48 @@ export function ChequePlan({ id, today }: { id: string; today: string }) {
         )));
   const signature = JSON.stringify(value.installments.map((row) => [row.id, row.version]));
   return (
-    <section className="flex flex-col gap-stack-md">
-      <h2 className="type-section-title">{installmentPlanStatusLabels[value.status]}</h2>
-      <p>
-        {value.draftCount} em rascunho · {value.activeCount} ativas · {value.cancelledCount}{' '}
-        canceladas · {formatBrlWire(value.totalValue)}
-      </p>
+    <section className="flex flex-col gap-stack-lg">
+      <ScreenHeader
+        context={`${installmentPlanStatusLabels[value.status]} · ${formatBrlWire(value.totalValue)}`}
+        status={<StatusBadge domain="installment-plan-status" value={value.status} />}
+      />
+      <SummaryStrip label="Resumo do plano">
+        <SummaryStripItem label="Total do plano" value={formatBrlWire(value.totalValue)} />
+        <SummaryStripItem label="Em rascunho" value={String(value.draftCount)} />
+        <SummaryStripItem label="Ativas" value={String(value.activeCount)} />
+        <SummaryStripItem label="Canceladas" value={String(value.cancelledCount)} />
+      </SummaryStrip>
       {plan.isError && (
         <Notice
           kind="warning"
           title="O plano não pôde ser atualizado. As decisões aguardam uma leitura válida."
           messages={plan.error.errorMessages}
-          actions={<Button onClick={() => void plan.refetch()}>Atualizar plano</Button>}
+          actions={
+            <Button variant="secondary" onClick={() => void plan.refetch()}>
+              Atualizar plano
+            </Button>
+          }
         />
       )}
-      {value.installments.map((row, index) => (
-        <article
-          key={row.id}
-          className="rounded-panel border border-border-default p-4 flex flex-col gap-stack-sm"
-        >
-          <ButtonLink href={`/f/${snapshot.branch!.id}/transacoes/${row.id}` as never}>
-            Parcela {index + 1}: {row.dueDate.slice(0, 10)} · {formatBrlWire(row.value)} ·{' '}
-            {row.status}
-          </ButtonLink>
-          <PlanRowEditor
-            row={row}
-            onDirty={onDirty}
-            stale={plan.isError || plan.isFetching}
-            permitted={canMutate(row)}
-          />
-        </article>
-      ))}
+      <div className="flex flex-col divide-y divide-border-subtle border-y border-border-subtle">
+        {value.installments.map((row, index) => (
+          <article key={row.id} className="flex flex-col gap-stack-sm py-4">
+            <ButtonLink
+              variant="text"
+              href={`/f/${snapshot.branch!.id}/transacoes/${row.id}` as never}
+            >
+              Parcela {index + 1}: {row.dueDate.slice(0, 10)} · {formatBrlWire(row.value)} ·{' '}
+              {row.status}
+            </ButtonLink>
+            <PlanRowEditor
+              row={row}
+              onDirty={onDirty}
+              stale={plan.isError || plan.isFetching}
+              permitted={canMutate(row)}
+            />
+          </article>
+        ))}
+      </div>
       {value.status === 'Mixed' && (
         <label>
           <input
@@ -530,6 +575,7 @@ export function ChequePlan({ id, today }: { id: string; today: string }) {
       {action.feedback}
       {action.uncertain && (
         <Button
+          variant="secondary"
           disabled={plan.isError || plan.isFetching}
           onClick={() =>
             void action.reconcile(async () => {
@@ -543,36 +589,39 @@ export function ChequePlan({ id, today }: { id: string; today: string }) {
           Conferir situação atual das parcelas sem repetir a finalização
         </Button>
       )}
-      <Button
-        disabled={
-          value.installments.some((row) => row.status === 'Draft' && !canMutate(row)) ||
-          Object.values(dirtyRows).some(Boolean) ||
-          plan.isError ||
-          plan.isFetching ||
-          action.blocked ||
-          !value.draftCount ||
-          (value.status === 'Mixed' && confirmedMixed !== signature)
-        }
-        onClick={async () => {
-          if (
-            await action.run((options) =>
-              postTransactionInstallmentOriginTransactionIdFinalize(
-                id,
-                {
-                  installments: value.installments
-                    .filter((row) => row.status === 'Draft')
-                    .map((row) => ({ transactionId: row.id, version: row.version })),
-                  confirmMixedPlan: confirmedMixed === signature,
-                },
-                options,
-              ),
+      <div>
+        <Button
+          variant="primary"
+          disabled={
+            value.installments.some((row) => row.status === 'Draft' && !canMutate(row)) ||
+            Object.values(dirtyRows).some(Boolean) ||
+            plan.isError ||
+            plan.isFetching ||
+            action.blocked ||
+            !value.draftCount ||
+            (value.status === 'Mixed' && confirmedMixed !== signature)
+          }
+          onClick={async () => {
+            if (
+              await action.run((options) =>
+                postTransactionInstallmentOriginTransactionIdFinalize(
+                  id,
+                  {
+                    installments: value.installments
+                      .filter((row) => row.status === 'Draft')
+                      .map((row) => ({ transactionId: row.id, version: row.version })),
+                    confirmMixedPlan: confirmedMixed === signature,
+                  },
+                  options,
+                ),
+              )
             )
-          )
-            await queries.invalidateQueries();
-        }}
-      >
-        Finalizar plano
-      </Button>
+              await queries.invalidateQueries();
+          }}
+        >
+          Finalizar plano
+        </Button>
+      </div>
     </section>
   );
 }
@@ -642,6 +691,7 @@ function PlanRowEditor({
             Seus valores: {draft.description || 'sem descrição'} · {draft.dueDate}
           </p>
           <Button
+            variant="secondary"
             disabled={stale || !permitted}
             onClick={() =>
               void action.reconcile(async () => {
@@ -656,30 +706,39 @@ function PlanRowEditor({
           </Button>
         </Notice>
       )}
-      <Button
-        disabled={stale || action.blocked || !dirty || !permitted}
-        onClick={async () => {
-          const sent = draft;
-          const result = await action.run((options) =>
-            putTransactionTransactionId(row.id, sent, { 'If-Match': toIfMatch(version) }, options),
-          );
-          if (result) {
-            setVersion(result.data.version);
-            setBaseline(JSON.stringify(sent));
-            await queries.invalidateQueries();
-          }
-        }}
-      >
-        Salvar esta parcela
-      </Button>
-      <Button
-        disabled={action.blocked || !dirty}
-        onClick={() => {
-          setDraft(JSON.parse(baseline) as typeof draft);
-        }}
-      >
-        Descartar alterações desta parcela
-      </Button>
+      <div className="flex flex-wrap gap-inline-md">
+        <Button
+          variant="secondary"
+          disabled={stale || action.blocked || !dirty || !permitted}
+          onClick={async () => {
+            const sent = draft;
+            const result = await action.run((options) =>
+              putTransactionTransactionId(
+                row.id,
+                sent,
+                { 'If-Match': toIfMatch(version) },
+                options,
+              ),
+            );
+            if (result) {
+              setVersion(result.data.version);
+              setBaseline(JSON.stringify(sent));
+              await queries.invalidateQueries();
+            }
+          }}
+        >
+          Salvar esta parcela
+        </Button>
+        <Button
+          variant="text"
+          disabled={action.blocked || !dirty}
+          onClick={() => {
+            setDraft(JSON.parse(baseline) as typeof draft);
+          }}
+        >
+          Descartar alterações desta parcela
+        </Button>
+      </div>
     </>
   );
 }

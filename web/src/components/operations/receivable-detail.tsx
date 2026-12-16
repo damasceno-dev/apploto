@@ -23,6 +23,8 @@ import { useScopedApiClient } from '@/client/query/scoped-query-provider';
 import { useSession } from '@/client/session/session-provider';
 import { Notice } from '@/components/ui/notice';
 import { Button } from '@/components/ui/button';
+import { LoadingRegion, Skeleton } from '@/components/ui/skeleton';
+import { SummaryStrip, SummaryStripItem } from '@/components/ui/summary-strip';
 import { OperationLink as ButtonLink } from './operational-navigation';
 import { useOperationalAccounts } from './use-operational-accounts';
 import { ChoiceField, PostingDates, TextField } from './command-fields';
@@ -147,10 +149,21 @@ function ReceivableContent({
         kind="warning"
         title="Não foi possível verificar os recebíveis desta transação."
         messages={receivable.error.errorMessages}
-        actions={<Button onClick={() => void receivable.refetch()}>Verificar recebível</Button>}
+        actions={
+          <Button variant="secondary" onClick={() => void receivable.refetch()}>
+            Verificar recebível
+          </Button>
+        }
       />
     );
-  if (!receivable.data) return <p role="status">Carregando recebível…</p>;
+  if (!receivable.data)
+    return (
+      <LoadingRegion
+        loading
+        label="Carregando recebível…"
+        skeleton={<Skeleton className="h-size-control-height w-full" />}
+      />
+    );
   const value = receivable.data.data;
   const blocked =
     writesPaused ||
@@ -165,14 +178,15 @@ function ReceivableContent({
     value.chequeState === 'AwaitingRedeposit';
   const base = `/f/${snapshot.branch!.id}`;
   return (
-    <section className="flex flex-col gap-stack-md">
+    <section className="flex flex-col gap-stack-md border-t border-border-subtle pt-4">
       <h2 className="type-section-title">
         Recebível · {receivableSettlementStatusLabels[value.status]}
       </h2>
-      <p>
-        Valor original {formatBrlWire(value.value)} · Em aberto{' '}
-        {formatBrlWire(value.outstandingValue)} · Liquidado {formatBrlWire(value.settledValue)}
-      </p>
+      <SummaryStrip label="Totais do recebível">
+        <SummaryStripItem label="Valor original" value={formatBrlWire(value.value)} />
+        <SummaryStripItem label="Em aberto" value={formatBrlWire(value.outstandingValue)} />
+        <SummaryStripItem label="Liquidado" value={formatBrlWire(value.settledValue)} />
+      </SummaryStrip>
       {value.isCheque && (
         <p>
           {chequeLifecycleStateLabels[value.chequeState]} · {value.depositAttempts} apresentações
@@ -183,12 +197,17 @@ function ReceivableContent({
           kind="warning"
           title="Leitura desatualizada. As ações aguardam uma verificação válida."
           messages={receivable.error.errorMessages}
-          actions={<Button onClick={() => void receivable.refetch()}>Atualizar recebível</Button>}
+          actions={
+            <Button variant="secondary" onClick={() => void receivable.refetch()}>
+              Atualizar recebível
+            </Button>
+          }
         />
       )}
       {command.feedback}
       {command.receipt?.bankReceipt && (
         <ButtonLink
+          variant="text"
           href={`${base}/liquidacoes/comprovantes/${command.receipt.bankReceipt.id}` as never}
         >
           Abrir comprovante do depósito
@@ -196,13 +215,17 @@ function ReceivableContent({
       )}
       {command.receipt?.returnBankReceipt && (
         <ButtonLink
+          variant="text"
           href={`${base}/liquidacoes/comprovantes/${command.receipt.returnBankReceipt.id}` as never}
         >
           Abrir comprovante da devolução
         </ButtonLink>
       )}
       {command.receipt?.convertedTransactionId && (
-        <ButtonLink href={`${base}/transacoes/${command.receipt.convertedTransactionId}` as never}>
+        <ButtonLink
+          variant="text"
+          href={`${base}/transacoes/${command.receipt.convertedTransactionId}` as never}
+        >
           Abrir conversão em fiado
         </ButtonLink>
       )}
@@ -226,6 +249,7 @@ function ReceivableContent({
           />
           <div className="flex flex-wrap gap-inline-md">
             <Button
+              variant="secondary"
               disabled={
                 blocked ||
                 value.chequeState !== 'Received' ||
@@ -245,6 +269,7 @@ function ReceivableContent({
               Levar ao cofre
             </Button>
             <Button
+              variant="secondary"
               disabled={
                 blocked ||
                 !outgoing ||
@@ -289,6 +314,7 @@ function ReceivableContent({
             disabled={command.blocked}
           />
           <Button
+            variant="secondary"
             disabled={
               blocked ||
               value.chequeState !== 'Deposited' ||
@@ -316,6 +342,7 @@ function ReceivableContent({
             Cheque devolvido
           </Button>
           <Button
+            variant="secondary"
             disabled={blocked || value.chequeState !== 'Returned'}
             onClick={() =>
               void run({
@@ -337,6 +364,7 @@ function ReceivableContent({
             disabled={command.blocked}
           />
           <Button
+            variant="secondary"
             disabled={
               blocked || value.chequeState !== 'Returned' || !tab || !(clientId || value.clientId)
             }
@@ -367,12 +395,18 @@ function ReceivableContent({
             {event.occurredOn.slice(0, 10)} · Lançado em {event.postedOn.slice(0, 10)}
           </p>
           {event.bankReceiptId && (
-            <ButtonLink href={`${base}/liquidacoes/comprovantes/${event.bankReceiptId}` as never}>
+            <ButtonLink
+              variant="text"
+              href={`${base}/liquidacoes/comprovantes/${event.bankReceiptId}` as never}
+            >
               Ver comprovante
             </ButtonLink>
           )}
           {event.convertedTransactionId && (
-            <ButtonLink href={`${base}/transacoes/${event.convertedTransactionId}` as never}>
+            <ButtonLink
+              variant="text"
+              href={`${base}/transacoes/${event.convertedTransactionId}` as never}
+            >
               Ver operação de conversão
             </ButtonLink>
           )}
