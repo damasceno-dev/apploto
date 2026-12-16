@@ -16,6 +16,7 @@ import { BankReceipt } from './bank-receipt';
 import { ManagerQueue } from './manager-queue';
 import { ClientStatements, ClientStatement, CounterTransfer } from './client-statement';
 import { ReportContent, reportKeys } from '@/components/reports/report-surface';
+import { TimeContent, timeKeys } from '@/components/time/time-surface';
 
 export const operationalKeys = new Set([
   'today',
@@ -36,6 +37,7 @@ export const operationalKeys = new Set([
   'banking',
   'bank-receipt',
   ...reportKeys,
+  ...timeKeys,
 ]);
 
 function OperationalContent({
@@ -61,6 +63,7 @@ function OperationalContent({
   )
     return <Notice kind="neutral" title="Seu perfil não permite acessar esta página." />;
   if (reportKeys.has(entry.key)) return <ReportContent entry={entry} today={today} />;
+  if (timeKeys.has(entry.key)) return <TimeContent entry={entry} today={today} self={self} />;
   switch (entry.key) {
     case 'plan-new':
       return <ChequePlanCreate today={today} />;

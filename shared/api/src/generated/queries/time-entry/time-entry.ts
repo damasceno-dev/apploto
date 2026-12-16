@@ -22,6 +22,8 @@ import type {
 
 import type {
   GetTimeentryParams,
+  PutTimeentryHeaders,
+  PutTimeentrySegmentSegmentIdHeaders,
   RequestAddTimeEntrySegmentJson,
   RequestUpdateTimeEntrySegmentJson,
   RequestUpsertTimeEntryJson,
@@ -177,6 +179,7 @@ export const getPutTimeentryUrl = () => {
 
 export const putTimeentry = async (
   requestUpsertTimeEntryJson: RequestUpsertTimeEntryJson,
+  headers?: PutTimeentryHeaders,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<putTimeentryResponseSuccess> => {
   const getHeaders = (
@@ -201,7 +204,7 @@ export const putTimeentry = async (
   return apiFetch<putTimeentryResponseSuccess>(getPutTimeentryUrl(), {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
     callerHeaders: options?.headers,
     body: JSON.stringify(requestUpsertTimeEntryJson),
   });
@@ -237,9 +240,9 @@ export const getPutTimeentryMutationOptions = <
     Awaited<ReturnType<typeof putTimeentry>>,
     PutTimeentryMutationVariables
   > = (props) => {
-    const { data } = props ?? {};
+    const { data, headers } = props ?? {};
 
-    return putTimeentry(data, requestOptions);
+    return putTimeentry(data, headers, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -248,7 +251,10 @@ export const getPutTimeentryMutationOptions = <
 export type PutTimeentryMutationResult = NonNullable<Awaited<ReturnType<typeof putTimeentry>>>;
 export type PutTimeentryMutationBody = RequestUpsertTimeEntryJson;
 export type PutTimeentryMutationError = ErrorType<ResponseErrorJson>;
-export type PutTimeentryMutationVariables = { data: RequestUpsertTimeEntryJson };
+export type PutTimeentryMutationVariables = {
+  data: RequestUpsertTimeEntryJson;
+  headers?: PutTimeentryHeaders;
+};
 
 export const usePutTimeentry = <TError = ErrorType<ResponseErrorJson>, TContext = unknown>(
   options?: {
@@ -1244,6 +1250,7 @@ export const getPutTimeentrySegmentSegmentIdUrl = (segmentId: string) => {
 export const putTimeentrySegmentSegmentId = async (
   segmentId: string,
   requestUpdateTimeEntrySegmentJson: RequestUpdateTimeEntrySegmentJson,
+  headers?: PutTimeentrySegmentSegmentIdHeaders,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<putTimeentrySegmentSegmentIdResponseSuccess> => {
   const getHeaders = (
@@ -1270,7 +1277,7 @@ export const putTimeentrySegmentSegmentId = async (
     {
       ...options,
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...headers },
       callerHeaders: options?.headers,
       body: JSON.stringify(requestUpdateTimeEntrySegmentJson),
     },
@@ -1308,9 +1315,9 @@ export const getPutTimeentrySegmentSegmentIdMutationOptions = <
     Awaited<ReturnType<typeof putTimeentrySegmentSegmentId>>,
     PutTimeentrySegmentSegmentIdMutationVariables
   > = (props) => {
-    const { segmentId, data } = props ?? {};
+    const { segmentId, data, headers } = props ?? {};
 
-    return putTimeentrySegmentSegmentId(segmentId, data, requestOptions);
+    return putTimeentrySegmentSegmentId(segmentId, data, headers, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1324,6 +1331,7 @@ export type PutTimeentrySegmentSegmentIdMutationError = ErrorType<ResponseErrorJ
 export type PutTimeentrySegmentSegmentIdMutationVariables = {
   segmentId: string;
   data: RequestUpdateTimeEntrySegmentJson;
+  headers?: PutTimeentrySegmentSegmentIdHeaders;
 };
 
 export const usePutTimeentrySegmentSegmentId = <

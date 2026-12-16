@@ -4,8 +4,10 @@
 Sync group: loto-backend-docs
 Canonical source: docs/loto-specs.md (this file is canonical; derived artifacts: docs/loto_presentation.html, docs/loto_entity_relationship_diagram.html)
 Coverage: Full entity model, relationships, invariants, workflows, and Access-to-Lotero mapping.
-Spec revision: v68
+Spec revision: v69
 -->
+
+> **v69 — TimeEntry optimistic concurrency (2026-12-15).** `TimeEntry` adds PostgreSQL `xmin` row-versioning (`Version`, migration `TimeEntryRowVersion`) and emits `Version` plus strong `ETag` headers on single-entry reads and mutations. `PUT /timeentry` and `PUT /timeentry/segment/{segmentId}` accept an optional `If-Match` header: malformed values return 400 `CONCURRENCY_IF_MATCH_INVALID`, stale versions (and concurrent `TimeEntry` `DbUpdateConcurrencyException` races) return 409 `TIMEENTRY_STALE_WRITE`, and omitted `If-Match` preserves Member taps and brand-new day creates. OpenAPI, `@loto/api`, web BFF allowlist, and design catalog markers are aligned to v69.
 
 > **v68 — M10 local go-live (2026-11-09); technical/semantic reconciliation independently accepted 2026-12-12.** Dedicated opening obligations, bounded Access evidence, persistent mapping/preview/activation and the protected Web desk are implemented. Existing financial/session/people contracts remain authoritative. This revision does not accept private historical data, close gap AA or claim production/native evidence. Design semantics are reconciled and both design markers are v68.
 
@@ -1734,6 +1736,10 @@ The PUT /timeentry endpoint accepts two mutually exclusive shapes:
 
 - **Member shape:** supplies `Action: Open | Close` (no `Segments`). The server stamps the current branch-local `DateTime` as the segment clock. `Open` appends a new open segment (ClockOut = null). `Close` closes the single open segment for that TimeEntry. Sending both `Action` and `Segments` is rejected with `TIMEENTRY_MEMBER_SHOULD_NOT_SEND_SEGMENTS`. Sending neither when the caller is a Member is rejected with `TIMEENTRY_MEMBER_TAP_ACTION_REQUIRED`.
 - **Admin shape (Manager or Admin):** supplies `Segments` (no `Action`) as an explicit list of `RequestTimeEntrySegmentJson { Id?, ClockIn: DateTime, ClockOut: DateTime? }`. The server **reconciles** that snapshot against the entry's active segments by id, in one save — it never replaces the set wholesale: every active persisted segment must be listed by its `Id` (an omitted one, or an unknown `Id`, → 400 `TIMEENTRY_SEGMENT_NOT_FOUND`), so the snapshot cannot delete; an item without `Id` is inserted; a listed segment keeps its `ClockIn` (a changed value → 400 `TIMEENTRY_SEGMENT_CLOCK_IN_LOCKED`) and may change only its `ClockOut`. The resulting active set is then validated as a whole (day bounds, one open segment, no overlap). Removing a segment or correcting its `ClockIn` uses the granular routes: `DELETE /timeentry/segment/{segmentId}` deactivates one segment, `PUT /timeentry/segment/{segmentId}` corrects one segment's `ClockIn`/`ClockOut`, and `POST /timeentry/{timeEntryId}/segment` adds one. Sending both `Action` and `Segments` is rejected with `TIMEENTRY_ADMIN_SHOULD_NOT_SEND_TAP_ACTION`. Sending neither `Action` nor `Segments` as an Admin is rejected with `TIMEENTRY_ADMIN_REQUIRES_SEGMENTS`.
+
+**Optimistic concurrency (`Version` / `ETag` / optional `If-Match`, v69):**
+
+`TimeEntry` carries a PostgreSQL `xmin` row-version column (`Version`, migration `TimeEntryRowVersion`). `ResponseTimeEntryJson` includes `Version`, and `GET /timeentry/{timeEntryId}`, `PUT /timeentry`, `POST /timeentry/{timeEntryId}/segment`, `PUT /timeentry/segment/{segmentId}`, and `DELETE /timeentry/segment/{segmentId}` emit a strong `ETag` header (`"<version>"`) whenever `Version > 0`. Both `PUT /timeentry` and `PUT /timeentry/segment/{segmentId}` accept an **optional** `If-Match` header: when supplied, a malformed tag returns 400 `CONCURRENCY_IF_MATCH_INVALID` and a version mismatch (or a commit-time `DbUpdateConcurrencyException` on `TimeEntry`) returns 409 `TIMEENTRY_STALE_WRITE` without modifying persisted segments. Omitting `If-Match` remains valid for Member taps, brand-new day creates, and legacy callers.
 
 **Idempotent Member no-ops:**
 

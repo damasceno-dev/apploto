@@ -184,7 +184,12 @@ export function AccountMenu({
             <Button variant="secondary" onClick={() => setConfirm(false)}>
               Continuar aqui
             </Button>
-            <Button loading={pending} loadingLabel="Saindo…" onClick={() => void signOut(true)}>
+            <Button
+              variant="danger"
+              loading={pending}
+              loadingLabel="Saindo…"
+              onClick={() => void signOut(true)}
+            >
               Sair
             </Button>
           </>

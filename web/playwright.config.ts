@@ -18,11 +18,12 @@ export default defineConfig({
   projects: [
     {
       name: 'regressions',
-      testIgnore: ['operations*.spec.ts', 'reports*.spec.ts', 'admin*.spec.ts'],
+      testIgnore: ['operations*.spec.ts', 'reports*.spec.ts', 'time*.spec.ts', 'admin*.spec.ts'],
     },
     { name: 'operations', testMatch: 'operations*.spec.ts', dependencies: ['regressions'] },
     { name: 'reports', testMatch: 'reports*.spec.ts', dependencies: ['operations'] },
-    { name: 'admin', testMatch: 'admin*.spec.ts', dependencies: ['reports'] },
+    { name: 'time', testMatch: 'time*.spec.ts', dependencies: ['reports'] },
+    { name: 'admin', testMatch: 'admin*.spec.ts', dependencies: ['time'] },
   ],
   timeout: 180_000,
   expect: { timeout: 15_000 },

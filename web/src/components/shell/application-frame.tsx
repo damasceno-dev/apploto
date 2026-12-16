@@ -735,8 +735,10 @@ export function ApplicationFrame({
                   <ButtonLink href={href('operators') as never} variant="primary">
                     Ir para Operadores
                   </ButtonLink>
-                  <ButtonLink href={href('assignments') as never}>Contas dos operadores</ButtonLink>
-                  <ButtonLink href={href('queue') as never}>
+                  <ButtonLink href={href('assignments') as never} variant="secondary">
+                    Contas dos operadores
+                  </ButtonLink>
+                  <ButtonLink href={href('queue') as never} variant="text">
                     Voltar para a fila de trabalho
                   </ButtonLink>
                 </div>

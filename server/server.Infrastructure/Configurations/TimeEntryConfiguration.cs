@@ -17,6 +17,7 @@ internal class TimeEntryConfiguration : IEntityTypeConfiguration<TimeEntry>
         builder.Property(te => te.BalanceHours).HasPrecision(6, 2).IsRequired();
         builder.Property(te => te.UpdatedAt).HasColumnType("timestamp with time zone").IsRequired(false);
         builder.Property(te => te.UpdatedByUserId).IsRequired(false);
+        builder.Property(te => te.Version).IsRowVersion();
 
         builder.HasOne(te => te.Operator)
             .WithMany()

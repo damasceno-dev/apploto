@@ -26,6 +26,7 @@ export const entry: ResponseTimeEntryJson = {
   totalHours: 3,
   balanceHours: -5,
   isInProgress: false,
+  version: 1,
   active: true,
   createdAt: '2026-10-30T12:00:00Z',
   segments: [

@@ -54,6 +54,9 @@ const allowedQueries = new Set([
   'corte',
   'classe',
   'extrato',
+  'registro',
+  'andamento',
+  'primeiro',
 ]);
 interface Position {
   href: string;
@@ -337,6 +340,7 @@ export function OperationLink({ onClick, ...props }: ComponentProps<typeof Butto
         )
           return;
         event.preventDefault();
+        event.currentTarget.focus();
         void navigate(String(props.href));
       }}
     />

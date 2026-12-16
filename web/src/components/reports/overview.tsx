@@ -671,6 +671,14 @@ function OverviewContent({ today }: { readonly today: string }) {
               title="Horas do mês"
               status={data.hours.status}
               scope={`${day(data.hours.dateFrom)} a ${day(data.hours.dateTo)} · ${data.hours.totalCount} operadores${data.hours.containsInProgress ? ' · Provisório' : ''}`}
+              link={
+                <SourceLink
+                  id="hours-team-link"
+                  href={`${base}/gestao/ponto/banco-de-horas?de=${data.hours.dateFrom.slice(0, 10)}&ate=${data.hours.dateTo.slice(0, 10)}`}
+                >
+                  Banco de horas da equipe
+                </SourceLink>
+              }
             >
               <Figures label="Horas do mês">
                 <Figure label="Em turno agora" value={String(data.hours.liveNowCount)} />

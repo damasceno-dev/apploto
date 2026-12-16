@@ -132,6 +132,7 @@ test('every visible management destination resolves to its protected product or 
         '/gestao/implantacao',
         '/gestao/conferencia-extrato',
         '/gestao/sorteios-especiais',
+        '/gestao/ponto',
         '/gestao/operadores',
         '/gestao/contas-dos-operadores',
         '/gestao/contas',

@@ -87,7 +87,8 @@ public class UpsertTimeEntryUseCase(
     /// </exception>
     public async Task<ResponseTimeEntryJson> Execute(
         RequestUpsertTimeEntryJson request,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        uint? expectedVersion = null)
     {
         Validate(request);
 
@@ -124,6 +125,9 @@ public class UpsertTimeEntryUseCase(
             request.Date,
             ResourcesErrorMessages.TIMEENTRY_DATE_LOCKED,
             ct);
+
+        if (expectedVersion is { } expected && (existing is null || existing.Version != expected))
+            throw new ConflictException(ResourcesErrorMessages.TIMEENTRY_STALE_WRITE);
 
         var response = branchUser.Role is Role.Member
             ? await ExecuteMemberTapAsync(request, branchUser, targetOperator, existing, ct)

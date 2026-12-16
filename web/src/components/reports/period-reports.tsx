@@ -668,11 +668,19 @@ function MonthlyFinancialContent({
                       <Td end>{hours(row.totalHours)}</Td>
                       <Td end>{hours(row.balanceHours, true)}</Td>
                       <Td action>
-                        <SourceLink
-                          href={`${base}/relatorios/funcionarios/${row.operatorId}?ano=${year}&mes=${month}`}
-                        >
-                          Ver demonstrativo de {row.operatorName} neste mês
-                        </SourceLink>
+                        <div className="flex flex-col gap-stack-xs">
+                          <SourceLink
+                            id={`month-hours-${row.date.slice(0, 10)}-${row.operatorId}`}
+                            href={`${base}/gestao/ponto/banco-de-horas?operador=${row.operatorId}&de=${data.dateFrom.slice(0, 10)}&ate=${data.dateTo.slice(0, 10)}`}
+                          >
+                            Ver horas de {row.operatorName} no mês
+                          </SourceLink>
+                          <SourceLink
+                            href={`${base}/relatorios/funcionarios/${row.operatorId}?ano=${year}&mes=${month}`}
+                          >
+                            Ver demonstrativo de {row.operatorName} neste mês
+                          </SourceLink>
+                        </div>
                       </Td>
                     </tr>
                   ))}
