@@ -1,0 +1,177 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "true"
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  server:
+    name: Server build, tests & architecture
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+          cache: true
+          cache-dependency-path: server/**/*.csproj
+
+      - name: Restore and build solution
+        run: dotnet build server/server.sln --configuration Release
+
+      - name: Run Validators.Test
+        run: dotnet test server/tests/Validators.Test/Validators.Test.csproj --configuration Release --no-build
+
+      - name: Run UseCases.Test
+        run: dotnet test server/tests/UseCases.Test/UseCases.Test.csproj --configuration Release --no-build
+
+      - name: Run Architecture tests
+        run: dotnet test server/tests/WebApi.Test/WebApi.Test.csproj --configuration Release --no-build --filter "FullyQualifiedName~ArchitectureTest"
+
+      - name: Run WebApi.Test (Testcontainers PostgreSQL)
+        run: dotnet test server/tests/WebApi.Test/WebApi.Test.csproj --configuration Release --no-build
+
+  shared:
+    name: Shared contract checks & unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+          cache: true
+          cache-dependency-path: server/**/*.csproj
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check project doc sync
+        run: bash docs/check-loto-doc-sync.sh
+
+      - name: Check OpenAPI export
+        run: pnpm --filter @loto/api export:check
+
+      - name: Check generated API client
+        run: pnpm --filter @loto/api generate:check
+
+      - name: Typecheck shared packages
+        run: |
+          pnpm --filter @loto/api typecheck
+          pnpm --filter @loto/core typecheck
+
+      - name: Lint shared packages
+        run: |
+          pnpm --filter @loto/api lint
+          pnpm --filter @loto/core lint
+
+      - name: Check formatting on shared packages
+        run: |
+          pnpm --filter @loto/api format:check
+          pnpm --filter @loto/core format:check
+
+      - name: Run shared unit tests
+        run: |
+          pnpm --filter @loto/api test
+          pnpm --filter @loto/core test
+
+  web:
+    name: Web quality gates & production build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck web
+        run: pnpm --filter @loto/web typecheck
+
+      - name: Lint web
+        run: pnpm --filter @loto/web lint
+
+      - name: Check formatting on web
+        run: pnpm --filter @loto/web format:check
+
+      - name: Run web unit tests
+        run: pnpm --filter @loto/web test
+
+      - name: Build web production bundle
+        env:
+          LOTO_API_BASE_URL: http://127.0.0.1:59999
+        run: pnpm --filter @loto/web build
+
+  mobile:
+    name: Mobile quality gates & production bundles
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck mobile
+        run: pnpm --filter @loto/mobile typecheck
+
+      - name: Lint mobile
+        run: pnpm --filter @loto/mobile lint
+
+      - name: Check formatting on mobile
+        run: pnpm --filter @loto/mobile format:check
+
+      - name: Run mobile unit tests
+        run: pnpm --filter @loto/mobile test
+
+      - name: Export and verify mobile production bundles (iOS & Android)
+        env:
+          EXPO_PUBLIC_API_BASE_URL: https://api.example.invalid
+        run: |
+          pnpm --filter @loto/mobile exec expo export --platform all --source-maps --output-dir dist/ci-proof
+          pnpm --filter @loto/mobile exec node tooling/check-bundles.mjs dist/ci-proof --production

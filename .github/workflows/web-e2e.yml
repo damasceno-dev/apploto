@@ -1,0 +1,92 @@
+name: Web E2E Suite
+
+on:
+  workflow_dispatch:
+    inputs:
+      spec:
+        description: "Optional single Playwright spec path (leave empty for full reports-proof suite)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "true"
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  web-e2e:
+    # `pnpm --filter @loto/web e2e:stack start` launches and owns its own disposable
+    # `postgres:16-alpine` and `axllent/mailpit:v1.31.5` Docker containers on ephemeral
+    # loopback ports (using the runner's built-in Docker daemon) and removes them on stop.
+    name: Web browser suite (owned disposable PostgreSQL & Mailpit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+          cache: true
+          cache-dependency-path: server/**/*.csproj
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @loto/web exec playwright install --with-deps chromium
+
+      - name: Start owned E2E stack (disposable PostgreSQL & Mailpit)
+        id: stack
+        run: |
+          output="$(pnpm --filter @loto/web e2e:stack start)"
+          echo "$output"
+          state_path="$(echo "$output" | awk -F': ' '/Private fixture state:/ {print $2}')"
+          if [[ -z "$state_path" || ! -f "$state_path" ]]; then
+            echo "Failed to capture private fixture state path." >&2
+            exit 1
+          fi
+          echo "state_path=$state_path" >> "$GITHUB_OUTPUT"
+
+      - name: Run Playwright browser suite
+        env:
+          LOTO_WEB_E2E_STATE: ${{ steps.stack.outputs.state_path }}
+          CI_SPEC: ${{ inputs.spec }}
+        run: |
+          if [[ -n "$CI_SPEC" ]]; then
+            pnpm --filter @loto/web exec playwright test "$CI_SPEC" --no-deps
+          else
+            pnpm --filter @loto/web test:reports-proof
+          fi
+
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-e2e-artifacts
+          path: web/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Stop owned E2E stack
+        if: always() && steps.stack.outputs.state_path != ''
+        run: pnpm --filter @loto/web e2e:stack stop "${{ steps.stack.outputs.state_path }}"
