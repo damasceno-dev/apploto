@@ -9,7 +9,22 @@ const e2eFixtures = process.env.LOTO_WEB_E2E_FIXTURES === '1';
 const styleguideBuild = process.env.LOTO_WEB_STYLEGUIDE === '1';
 
 export default function config(phase: string): NextConfig {
-  const styleguide = styleguideBuild || phase === PHASE_DEVELOPMENT_SERVER;
+  const isDev = phase === PHASE_DEVELOPMENT_SERVER;
+  const styleguide = styleguideBuild || isDev;
+  const csp = [
+    "default-src 'self'",
+    `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    `connect-src 'self'${isDev ? ' ws: wss:' : ''}`,
+    "frame-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+
   return {
     transpilePackages: ['@loto/api', '@loto/core'],
     turbopack: {
@@ -30,5 +45,29 @@ export default function config(phase: string): NextConfig {
     distDir: e2eFixtures ? '.next-e2e' : styleguideBuild ? '.next-styleguide' : '.next',
     // Preserve the repository-owned AGENTS.md rather than appending generated instructions.
     agentRules: false,
+    async headers() {
+      return [
+        {
+          source: '/:path*',
+          headers: [
+            { key: 'Content-Security-Policy', value: csp },
+            { key: 'X-Frame-Options', value: 'DENY' },
+            { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+            { key: 'X-Content-Type-Options', value: 'nosniff' },
+            { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+          ],
+        },
+        {
+          source: '/:path*',
+          has: [{ type: 'header', key: 'x-forwarded-proto', value: 'https' }],
+          headers: [
+            {
+              key: 'Strict-Transport-Security',
+              value: 'max-age=31536000; includeSubDomains',
+            },
+          ],
+        },
+      ];
+    },
   };
 }
