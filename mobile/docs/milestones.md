@@ -1044,3 +1044,105 @@ Put native evidence in a persistent directory with permissions `0700` outside Gi
 **Goal:** Ship the app to the stores: build profiles per environment aligned with server M9, final bundle identifiers, signing, store listings in pt-BR, the over-the-air update policy (what may ship as an update versus a store release), crash reporting, and a device test matrix for the spine flows.
 
 **Precondition:** Server M9 (staging/production environments) and the MVP feature milestones that release scope requires — including every flow-alignment batch (B, C, D).
+
+**Status:** Local store-release plan complete; external store/signing/EAS steps remain open until accounts and domain are provisioned.
+
+### Phases & Criteria
+
+| Phase | Scope | Local status | Acceptance criterion |
+| --- | --- | --- | --- |
+| 12.1 | Environment build profiles & bundle identifiers | Planned (local) | Distinct `development`, `staging` (preview), and `production` profiles aligned with server M9 environments; non-overlapping iOS/Android IDs; production bundles reject all DEV probes via `tooling/check-bundles.mjs --production`. |
+| 12.2 | Signing & credentials boundary | Blocked (owner accounts) | iOS distribution cert/profiles and Android upload keystore managed outside Git; Play App Signing enabled; zero `.jks`/`.p8`/`.p12` files in repo. |
+| 12.3 | pt-BR store listings & privacy disclosures | Planned (local) | App Store Connect and Google Play metadata drafted in pt-BR, privacy policy URL hosted on Registro.br domain, Data Safety / App Privacy accurate, reviewer demo account prepared. |
+| 12.4 | OTA update policy | Planned (local) | Explicit rule separating JS-only OTA updates from mandatory store releases; runtimeVersion policy pinned to native fingerprint/SDK. |
+| 12.5 | Crash reporting | Planned (local) | Sentry hook disabled without DSN; PII scrubbing (`CPF`, tokens, passwords, capability links) verified before enabling in Staging/Production. |
+| 12.6 | Spine device test matrix | Pending physical devices | All spine journeys verified on target iOS and Android devices in light/dark themes and enlarged text before store submission. |
+
+### Store-Release Plan
+
+#### 1. Build profiles per environment (aligned with Server M9)
+
+| Profile | Target | `EXPO_PUBLIC_API_BASE_URL` | `EXPO_PUBLIC_ACCOUNT_LINK_HOST` | Distribution | DEV probes / fault injection |
+| --- | --- | --- | --- | --- | --- |
+| `development` | Local developer devices/simulators | Local loopback / LAN dev API | unset | Development client (`expo-dev-client`) | Allowed (`__DEV__` only) |
+| `staging` | Internal QA (TestFlight / Play Internal) | `https://api-staging.<domain>` | `staging.<domain>` | Internal store tracks | Stripped (`--production` bundle gate) |
+| `production` | Pilot shop & live users | `https://api.<domain>` | `app.<domain>` | App Store / Google Play Production | Stripped (`--production` bundle gate) |
+
+- Every `staging` and `production` build must pass `pnpm --filter @loto/mobile exec expo export --platform all --source-maps --output-dir dist/ci-proof` and `node tooling/check-bundles.mjs dist/ci-proof --production`.
+- `EXPO_PUBLIC_API_BASE_URL` enforces HTTPS in release builds (`src/config/api.ts`).
+
+#### 2. Bundle identifiers & deep-link domains
+
+Replace the placeholder `com.example.lotero.development` in `mobile/app.config.ts` once the Registro.br domain (`<domain>.com.br`) is registered:
+
+| Environment | iOS `bundleIdentifier` | Android `package` | Universal / App Link host |
+| --- | --- | --- | --- |
+| `development` | `br.com.<domain>.lotero.dev` | `br.com.<domain>.lotero.dev` | none |
+| `staging` | `br.com.<domain>.lotero.staging` | `br.com.<domain>.lotero.staging` | `staging.<domain>.com.br` |
+| `production` | `br.com.<domain>.lotero` | `br.com.<domain>.lotero` | `app.<domain>.com.br` |
+
+- Deep links (`/invitation`, `/reset-password`) require hosting `/.well-known/apple-app-site-association` (iOS) and `/.well-known/assetlinks.json` (Android) on the HTTPS domain served by Caddy.
+
+#### 3. Signing
+
+- **iOS:** Apple Distribution certificate + App Store provisioning profile managed in EAS Credentials (or encrypted team vault) plus an App Store Connect API Key (`.p8`, scoped to App Manager) for automated submission.
+- **Android:** Enable **Google Play App Signing**; generate a dedicated upload keystore (`.jks`) stored in the owner's password manager and EAS Credentials.
+- **Repository boundary:** `.gitignore` already excludes `*.jks`, `*.p8`, `*.p12`, and `*.mobileprovision`. No signing material or EAS token is ever committed.
+
+#### 4. pt-BR store listings & privacy disclosures
+
+- **App name:** `Lotero`
+- **Subtitle / Short description (pt-BR):** `Gestão diária de caixa, fechamento e equipe para casas lotéricas.`
+- **Full description (pt-BR):** Covers daily cashbox opening and blind count, ledger transactions (dinheiro, fiado, cheques, cartões), manager work queue and approvals, bank settlements and OFX reconciliation, time entries and employee statements. Emphasizes that access requires an account invited by the branch administrator (no open self-signup).
+- **Support & Privacy URLs:** `https://app.<domain>.com.br/privacidade` and support e-mail on the Registro.br domain.
+- **Privacy / Data Safety:**
+  - Collected data: name, e-mail, branch membership, operational financial and attendance records; optional crash diagnostics (when Sentry DSN is enabled).
+  - Not collected: advertising identifiers, precise GPS location, contacts, photos/camera.
+  - Data is encrypted in transit (HTTPS/TLS) and not sold or shared for advertising.
+- **Reviewer access:** Provide Apple and Google reviewers a dedicated synthetic demo branch and credentials on `staging` (or isolated review tenant) with pre-seeded cashboxes and transactions.
+
+#### 5. Over-the-air (OTA) update policy
+
+- **Allowed via OTA (`expo-updates`, channel-locked to `runtimeVersion`):**
+  - pt-BR copy corrections, layout/token tweaks, pure TypeScript/React bug fixes, and non-breaking generated `@loto/api` client updates that do not add native modules.
+- **Must ship as a full store release (new native binary):**
+  - Any Expo SDK or React Native upgrade, any added/removed/updated native package or config plugin, changes to iOS entitlements / Android permissions, signing or bundle identifier changes, deep-link host changes, or changes to `expo-secure-store` backup rules.
+- **Safety rules:** Roll out to `staging` channel first, verify cold start and auth/financial smoke tests, then promote to `production`. Never use OTA to bypass store review rules.
+
+#### 6. Crash reporting
+
+- Target provider: **Sentry** (`@sentry/react-native`), matching server M9 and web M12.
+- **Off by default:** When `EXPO_PUBLIC_SENTRY_DSN` is empty, the SDK does not initialize and sends zero network traffic.
+- **Redaction (`beforeSend`):** Strip CPF patterns, `Authorization` headers, bearer/refresh tokens, passwords, and invitation/reset capability tokens from breadcrumbs, request contexts, and exception messages.
+- **Source maps:** Upload Hermes source maps during EAS `staging`/`production` builds using `SENTRY_AUTH_TOKEN` stored only in EAS Secrets.
+
+#### 7. Device test matrix (spine flows)
+
+Verify every spine flow on physical devices before production store submission:
+
+| Platform | Target tier | OS baseline | Themes & text scale |
+| --- | --- | --- | --- |
+| iOS | Compact phone (375 pt width, e.g., iPhone SE / mini) + current standard iPhone | iOS 17+ / current iOS | Light & dark, default & largest Accessibility Dynamic Type |
+| Android | Mid-range 64-bit device + current Pixel/Samsung (edge-to-edge Android 15+) | Android 13–15+ | Light & dark, default & 200% font scale |
+
+**Spine flows to pass on every matrix entry:**
+1. Login, branch picker, session renewal across background/foreground, logout and secure-store wipe.
+2. Operator day (`/turno/hoje`): open cashbox, register transaction (dinheiro + fiado + cheque), blind count, submit close, custody handover.
+3. Manager queue (`/gestao/fila`): inspect variance, approve/reject/reopen close, verify reports and month-lock readiness.
+4. Time & self-service: clock-in/out tap, edit segments with `If-Match` conflict handling, offline/reconnect recovery.
+5. Admin & onboarding: invite/link employee, edit client, switch branch, verify 403/role boundaries.
+
+#### 8. External steps required from the owner
+
+1. Enroll in the **Apple Developer Program** (paid annual membership) and create the App Store Connect app record.
+2. Create a **Google Play Console** developer account (one-time registration fee) and create the Play Store app record.
+3. Create an **Expo / EAS** organization account, link the repository, and initialize `eas.json` profiles (`development`, `staging`, `production`).
+4. Purchase the **Registro.br** domain, configure Cloudflare DNS, and publish the privacy policy, AASA, and `assetlinks.json` files.
+5. Create a **Sentry** project for Mobile, obtain `EXPO_PUBLIC_SENTRY_DSN` and `SENTRY_AUTH_TOKEN`, and store them in EAS Secrets.
+6. Generate/register iOS signing credentials and Android upload keystore in EAS Credentials and back them up in the owner's password manager.
+7. Run the physical device test matrix on `staging` (TestFlight + Play Internal Testing) and sign off before submitting to App Store and Play Production.
+
+### Local Checks (2026-12-16)
+
+- `pnpm --filter @loto/mobile typecheck`, `lint`, `format:check`, `test`, and production bundle export/verification (`expo export --platform all --source-maps` + `check-bundles.mjs --production`) are verified in the CI/final verification runs recorded below.
+- External EAS builds, Apple/Google signing, and physical-device store submissions are **not run** locally (no external accounts).
