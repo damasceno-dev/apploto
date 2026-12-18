@@ -1,0 +1,41 @@
+{
+	http_port 8080
+	https_port 8443
+	admin off
+}
+
+# Web application site:
+# Local default: CADDY_SITE_ADDRESS=localhost and CADDY_TLS=internal (self-signed local CA).
+# Hosted Staging/Production: CADDY_SITE_ADDRESS=app.<domain> and CADDY_TLS=ops@<domain>.
+{$CADDY_SITE_ADDRESS:localhost} {
+	tls {$CADDY_TLS:internal}
+
+	encode zstd gzip
+
+	# Health endpoints forwarded directly to the API for uptime probes.
+	handle /health/* {
+		reverse_proxy api:8080 {
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# All web application traffic goes to the Next.js server (including /bff/*).
+	handle {
+		reverse_proxy web:3000 {
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+}
+
+# Direct API site for mobile clients (Expo/React Native has no BFF):
+# Local default: CADDY_API_ADDRESS=api.localhost and CADDY_TLS=internal.
+# Hosted Staging/Production: CADDY_API_ADDRESS=api.<domain> (or api-staging.<domain>).
+{$CADDY_API_ADDRESS:api.localhost} {
+	tls {$CADDY_TLS:internal}
+
+	encode zstd gzip
+
+	reverse_proxy api:8080 {
+		header_up X-Forwarded-Proto {scheme}
+	}
+}

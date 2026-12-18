@@ -5,6 +5,10 @@
 
 # dotenv files
 .env
+.env.*
+*.env
+!.env.example
+!.env.*.example
 
 # Claude Code local config (machine-specific: settings, preview launch config)
 .claude/

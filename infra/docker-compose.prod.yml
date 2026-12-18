@@ -1,0 +1,126 @@
+name: loto-prod
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${SERVER_DB_NAME:?SERVER_DB_NAME is required}
+      POSTGRES_USER: ${SERVER_DB_USERNAME:?SERVER_DB_USERNAME is required}
+      POSTGRES_PASSWORD: ${SERVER_DB_PASSWORD:?SERVER_DB_PASSWORD is required}
+    volumes:
+      - loto-pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - internal
+
+  api:
+    image: ${LOTO_API_IMAGE:-loto-api:local}
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${SERVER_DB_NAME};Username=${SERVER_DB_USERNAME};Password=${SERVER_DB_PASSWORD}"
+      Token__SigningKey: ${SERVER_TOKEN_SIGNING_KEY:?SERVER_TOKEN_SIGNING_KEY is required}
+      Token__ExpirationTimeInMinutes: ${SERVER_TOKEN_EXPIRATION_MINUTES:-60}
+      ForwardedHeaders__KnownNetworks__0: ${SERVER_FORWARDED_KNOWN_NETWORK:-172.16.0.0/12}
+      ForwardedHeaders__KnownNetworks__1: ${SERVER_FORWARDED_KNOWN_NETWORK_2:-10.0.0.0/8}
+      AccountSecurity__ApplicationUrl: ${SERVER_ACCOUNT_APPLICATION_URL:-${LOTO_WEB_ORIGIN}/}
+      AccountSecurity__ResetMinutes: ${SERVER_ACCOUNT_RESET_MINUTES:-60}
+      AccountSecurity__InvitationHours: ${SERVER_ACCOUNT_INVITATION_HOURS:-72}
+      AccountSecurity__RecoveryCooldownSeconds: ${SERVER_ACCOUNT_RECOVERY_COOLDOWN_SECONDS:-60}
+      AccountSecurity__LoginRequestsPerMinute: ${SERVER_LOGIN_REQUESTS_PER_MINUTE:-30}
+      AccountSecurity__LoginClientFailureLimit: ${SERVER_LOGIN_CLIENT_FAILURE_LIMIT:-5}
+      AccountSecurity__LoginAccountFailureLimit: ${SERVER_LOGIN_ACCOUNT_FAILURE_LIMIT:-20}
+      AccountSecurity__LoginFailureWindowMinutes: ${SERVER_LOGIN_FAILURE_WINDOW_MINUTES:-15}
+      AccountSecurity__LoginCooldownMinutes: ${SERVER_LOGIN_COOLDOWN_MINUTES:-15}
+      SecurityMail__Enabled: ${SERVER_SECURITY_MAIL_ENABLED:-false}
+      SecurityMail__Host: ${SERVER_SECURITY_MAIL_HOST:-127.0.0.1}
+      SecurityMail__Port: ${SERVER_SECURITY_MAIL_PORT:-587}
+      SecurityMail__From: ${SERVER_SECURITY_MAIL_FROM:-no-reply@loto.invalid}
+      SecurityMail__Username: ${SERVER_SECURITY_MAIL_USERNAME:-}
+      SecurityMail__Password: ${SERVER_SECURITY_MAIL_PASSWORD:-}
+      GoogleIdentity__ClientIds__0: ${SERVER_GOOGLE_CLIENT_ID_WEB:-}
+      ErrorTracking__Dsn: ${SERVER_SENTRY_DSN:-}
+      ErrorTracking__Environment: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ErrorTracking__Release: ${LOTO_RELEASE_TAG:-local}
+      IdempotencyRequestCoordination__LockTimeoutSeconds: ${SERVER_IDEMPOTENCY_COORDINATION_LOCK_TIMEOUT_SECONDS:-5}
+      IdempotencyRequestCleanup__SweepIntervalHours: ${SERVER_IDEMPOTENCY_CLEANUP_INTERVAL_HOURS:-24}
+      IdempotencyRequestCleanup__BatchSize: ${SERVER_IDEMPOTENCY_CLEANUP_BATCH_SIZE:-500}
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+    networks:
+      - internal
+
+  web:
+    image: ${LOTO_WEB_IMAGE:-loto-web:local}
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      LOTO_API_BASE_URL: http://api:8080
+      LOTO_WEB_ORIGIN: ${LOTO_WEB_ORIGIN:?LOTO_WEB_ORIGIN is required}
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:3000/entrar"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - internal
+
+  caddy:
+    image: ${LOTO_CADDY_IMAGE:-loto-caddy:local}
+    build:
+      context: .
+      dockerfile: Dockerfile.caddy
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      CADDY_SITE_ADDRESS: ${CADDY_SITE_ADDRESS:-localhost}
+      CADDY_API_ADDRESS: ${CADDY_API_ADDRESS:-api.localhost}
+      CADDY_TLS: ${CADDY_TLS:-internal}
+      XDG_DATA_HOME: /data
+      XDG_CONFIG_HOME: /config
+    ports:
+      - "${CADDY_BIND_HOST:-127.0.0.1}:${CADDY_HTTP_PORT:-8080}:8080"
+      - "${CADDY_BIND_HOST:-127.0.0.1}:${CADDY_HTTPS_PORT:-8443}:8443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - loto-caddy-data:/data
+      - loto-caddy-config:/config
+    networks:
+      - internal
+
+volumes:
+  loto-pg-data:
+  loto-caddy-data:
+  loto-caddy-config:
+
+networks:
+  internal:
+    driver: bridge

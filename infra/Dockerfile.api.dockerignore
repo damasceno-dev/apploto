@@ -1,0 +1,12 @@
+**
+!server/server.sln
+!server/server.Domain/**
+!server/server.Exceptions/**
+!server/server.Communication/**
+!server/server.Application/**
+!server/server.Infrastructure/**
+!server/server.API/**
+**/bin
+**/obj
+**/appsettings.Staging.json
+**/appsettings.Production.json

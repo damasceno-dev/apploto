@@ -1,0 +1,8 @@
+FROM caddy:2-alpine
+
+RUN addgroup -S caddy \
+    && adduser -S -G caddy -h /data caddy \
+    && mkdir -p /data /config \
+    && chown -R caddy:caddy /data /config
+
+USER caddy

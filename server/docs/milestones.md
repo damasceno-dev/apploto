@@ -2382,20 +2382,48 @@ Add `--execute` only to create the first passwordless platform account and attem
 
 ## Milestone 9 — Deployment, CI & Observability
 
-**Goal:** Establish the production deployment pipeline, continuous integration, health checks, structured logging, and monitoring for the hosted `Staging` and `Production` environments.
+**Goal:** Establish the production deployment pipeline, continuous integration, health checks, structured logging, error tracking, encrypted backups, and VPS hardening for the hosted `Staging` and `Production` environments.
 
-**Scope boundary:** Infrastructure automation and operational readiness. No new business features.
+**Scope boundary:** Infrastructure automation and operational readiness. No new business features, no API contract changes, and no database schema changes.
 
 **Precondition:** Core business milestones are stable enough for a production deploy.
 
-**Key behaviors:**
+### Hosting & Operations Decision (owner, 2026-12-12)
 
-- CI pipeline: build, test (all three suites), and architecture-test gate on every push
-- CD pipeline: deploy to `Staging` on merge to main, promote to `Production` on tag/release
-- Health check endpoints for database connectivity and service readiness
-- Structured logging and error tracking integration
-- Automated EF migration application during deploy
-- Environment-specific secret management aligned with the `infra/` contract from Milestone 0
+- **Compute & containers:** Low-cost start on one **Hostinger VPS (KVM 2)** running the `.NET 10` API, Next.js web app, PostgreSQL 16, and Caddy in Docker Compose (`infra/docker-compose.prod.yml`).
+- **Domain, DNS & backups:** Domain registered at **Registro.br**; DNS and encrypted off-host PostgreSQL backups on **Cloudflare (DNS + R2)**.
+- **Transactional e-mail:** App security e-mail (invitations and password reset) through **Resend over SMTP**.
+- **CI, errors & uptime:** CI on **GitHub Actions**; error tracking in **Sentry**; external uptime probes in **UptimeRobot**.
+- **Current procurement state:** Nothing is bought yet; all provider credentials remain empty placeholders until the owner provisions accounts.
+- **Database transition rule:** PostgreSQL moves from the single-VPS container to a **managed PostgreSQL service** before the pilot shop stops using Access.
+- **Why this decision:** Minimizes fixed monthly cost during the single-shop pilot while preserving clean container boundaries, automated encrypted backups, and TLS termination so moving PostgreSQL or scaling out later requires only configuration changes.
+- **Revisit when:**
+  1. The pilot shop is about to stop using Access.
+  2. A second shop joins.
+  3. A restore test fails or an outage disrupts the shop.
+  4. The server regularly runs short of memory or disk.
+
+### Phases & Criteria
+
+| Phase | Scope | Status | Acceptance criterion |
+| --- | --- | --- | --- |
+| 9.1 | Containers & production Compose | Done (local) | Non-root `Dockerfile.api` (`user=app`, with `/app/efbundle`), non-root `Dockerfile.web` (`user=node`), non-root `Dockerfile.caddy` (`user=caddy`), and `infra/docker-compose.prod.yml` with PostgreSQL 16 and Caddy (`tls internal` locally, Let's Encrypt on real domain; serves web + `/health/*` on `CADDY_SITE_ADDRESS` and direct mobile API on `CADDY_API_ADDRESS`). |
+| 9.2 | Health endpoints | Done | `GET /health/live` returns 200 without DB I/O; `GET /health/ready` verifies PostgreSQL connectivity (200 healthy / 503 unhealthy); OpenAPI contract unchanged. |
+| 9.3 | Structured JSON logging & redaction | Done | Structured JSON logs preferring innermost `X-Request-Id` (`RedactingJsonConsoleFormatter` + `RequestCorrelationMiddleware`); unexpected 500s logged at `Error` even with Sentry off; CPF (formatted, JSON, `CPF:`, `cpf=`, `Key (Cpf)=(...)`), passwords (including escaped quotes and colon form), bearer/JWT/refresh/capability tokens, signing keys, `client_secret`, and cookies redacted (`ObservabilityTest` 6/6). |
+| 9.4 | Error tracking hook | Done | `ErrorTracking:Dsn` (`SentryErrorTracker`) wired into `ApiExceptionHandler` for unexpected 500s; stays completely off when key is empty; redacts sensitive data before dispatch; no external account required. |
+| 9.5 | Deploy & rollback scripts | Done (`shellcheck` + rollback drills verified) | `deploy.sh` pins immutable previous image IDs (`rollback-<ts>` tags), stops API/Web before pre-migration backup and `/app/efbundle` migration (no DB password on CLI), and preserves good rollback state across failed-deploy retries; `rollback.sh` requires confirmation, restores/verifies backup into a staging DB first (leaving live DB untouched on bad key/corrupt dump), takes an encrypted pre-rollback safety backup of post-deploy writes, and swaps atomically. |
+| 9.6 | Encrypted backups & restore | Done (local restore verified) | `backup-db.sh` creates AES-256-CBC (PBKDF2) encrypted dumps with `.sha256`, retention, optional S3/R2 upload (skipped when unconfigured), and optional `BACKUP_HEALTHCHECK_URL` alert heartbeat; `restore-db.sh` requires `.sha256` and `--confirm-overwrite` for the live DB and restores in `--single-transaction`. |
+| 9.7 | Fresh Ubuntu VPS setup | Done (`shellcheck` passed; not run locally) | `vps-setup.sh` + `vps-setup.md` create `deploy` with validated `NOPASSWD` sudo, harden SSH via `00-loto-hardening.conf` (asserted via `sshd -T`), enable UFW and `unattended-upgrades`, install Docker + Compose + AWS CLI v2, and create `loto-backup.{service,timer}`. |
+| 9.8 | Secrets & environment examples | Done | `infra/docs/secrets.md` lists every variable and storage location; `.env.{development,staging,production}.example` hold zero real secrets; `.gitignore` ignores real `.env.*` / `*.env` files while tracking examples. |
+| 9.9 | Local production Compose proof | Done (post-fix verified) | Rebuilt non-root images (`loto-api:local`, `loto-web:local`, `loto-caddy:local`) on final source; `deploy.sh` migrated 54 migrations with `SERVER_ACCOUNT_APPLICATION_URL` omitted; verified HTTPS `/health/live` & `/health/ready`, `api.localhost` direct mobile API routing (`200` + `POST /user/login`), live JSON log correlation (`"requestId":"probe-500"`), HTTPS security headers + HSTS (absent on direct HTTP), full operator day (sign in, open cashbox, R\$ 150,00 transaction, blind count, submit close `Status=1`), cold restart persistence, and encrypted backup + clean single-transaction restore in **1,222 ms**. |
+| 9.10 | GitHub Actions CI & on-demand Web E2E | Done (local; hosted run not verified) | `.github/workflows/ci.yml` (including `docs/check-loto-doc-sync.sh`) and `.github/workflows/web-e2e.yml` pass `actionlint`, cache dependencies, require zero secrets, and every job's commands passed locally (nothing pushed, so hosted GitHub run is not verified). |
+
+### Local Checks, Gaps & Open Items
+
+- **No new NuGet packages added:** Health checks, structured JSON console logging with redaction, and the Sentry-compatible `IErrorTracker` hook use built-in .NET 10 / ASP.NET Core libraries.
+- **Known gap (out of scope — `web/src`):** `web/src/server/bff/forward.ts` does not forward the client IP (`X-Forwarded-For`) from Caddy to the API, so all web browser users currently share one `ClientNetwork` login-throttle bucket (5 failures per client network / 30 logins per minute). Must be fixed in `web/src` before multi-operator production launch.
+- **Known gap (out of scope — `web/src`):** `pnpm --filter @loto/web test:styleguide` fails on base `8375ea9` with a pre-existing SSR `TypeError` (`PayItemKind`) in `web/src/app/styleguide`, so it is not included in `ci.yml`.
+- **Open external items (owner):** Purchase Hostinger KVM 2 VPS, Registro.br domain, Cloudflare DNS + R2 bucket, Resend SMTP domain verification, Sentry project, UptimeRobot monitor + backup heartbeat URL, run `vps-setup.sh` on a fresh Ubuntu 24.04 VPS, and run hosted GitHub Actions workflows after push.
 
 ---
 

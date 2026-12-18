@@ -1,0 +1,61 @@
+# syntax=docker/dockerfile:1.7
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+
+# Copy solution and project files first for dependency layer caching.
+COPY server/server.sln server/
+COPY server/server.Domain/server.Domain.csproj server/server.Domain/
+COPY server/server.Exceptions/server.Exceptions.csproj server/server.Exceptions/
+COPY server/server.Communication/server.Communication.csproj server/server.Communication/
+COPY server/server.Application/server.Application.csproj server/server.Application/
+COPY server/server.Infrastructure/server.Infrastructure.csproj server/server.Infrastructure/
+COPY server/server.API/server.API.csproj server/server.API/
+
+RUN dotnet restore server/server.API/server.API.csproj
+
+# Copy the remaining server source.
+COPY server/server.Domain/ server/server.Domain/
+COPY server/server.Exceptions/ server/server.Exceptions/
+COPY server/server.Communication/ server/server.Communication/
+COPY server/server.Application/ server/server.Application/
+COPY server/server.Infrastructure/ server/server.Infrastructure/
+COPY server/server.API/ server/server.API/
+
+# Publish the API (framework-dependent for the matching aspnet:10.0 runtime).
+RUN dotnet publish server/server.API/server.API.csproj \
+    --configuration Release \
+    --no-restore \
+    -o /app/publish
+
+# Build the EF Core migration bundle (framework-dependent so it runs on any arch matching aspnet:10.0).
+RUN dotnet tool install --global dotnet-ef --version 10.0.4
+ENV PATH="${PATH}:/root/.dotnet/tools"
+RUN dotnet ef migrations bundle \
+    --project server/server.Infrastructure/server.Infrastructure.csproj \
+    --startup-project server/server.API/server.API.csproj \
+    --configuration Release \
+    --output /app/publish/efbundle
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+
+# Install curl for container health checks; clean apt cache immediately.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=build --chown=app:app /app/publish ./
+
+ENV ASPNETCORE_HTTP_PORTS=8080 \
+    DOTNET_EnableDiagnostics=0
+
+EXPOSE 8080
+
+# Built-in non-root user provided by mcr.microsoft.com/dotnet/aspnet:10.0 (UID 1654).
+USER app
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=3 \
+    CMD curl --fail --silent http://127.0.0.1:8080/health/live || exit 1
+
+ENTRYPOINT ["dotnet", "server.API.dll"]
