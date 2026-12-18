@@ -3,6 +3,7 @@ using server.Communication.Responses;
 using server.Exceptions;
 using server.Exceptions.Exceptions;
 using server.Headers;
+using server.Observability;
 
 namespace server.ExceptionHandling;
 
@@ -12,7 +13,14 @@ public class ApiExceptionHandler : IApiExceptionHandler
     {
         exception = PostgresExceptionHandler.Normalize(exception);
 
-        var environment = httpContext.RequestServices.GetService<IWebHostEnvironment>();
+        if (exception is not ServerException)
+        {
+            httpContext.RequestServices?.GetService<ILogger<ApiExceptionHandler>>()?
+                .LogError(exception, "Unhandled exception on {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path.Value ?? "/");
+            httpContext.RequestServices?.GetService<IErrorTracker>()?.CaptureException(exception, httpContext);
+        }
+
+        var environment = httpContext.RequestServices?.GetService<IWebHostEnvironment>();
         var errorMessage = environment?.EnvironmentName == "Development"
             ? GetErrorDetail(exception, httpContext)
             : ResourcesErrorMessages.UNKNOWN_ERROR;

@@ -2975,6 +2975,7 @@ schema ResponseTimeEntryJson
   totalHours required number
   updatedAt optional string?
   updatedByUserId optional string?
+  version required integer
 
 schema ResponseTimeEntrySegmentJson
   active required boolean
@@ -4839,8 +4840,9 @@ operation GET /timeentry
 
 operation PUT /timeentry
   security BranchBearer[]
+  header If-Match optional string
   body required RequestUpsertTimeEntryJson
-  response 200 ResponseTimeEntryJson
+  response 200 ResponseTimeEntryJson headers=ETag
   response 400 ResponseErrorJson
   response 401 ResponseErrorJson
   response 403 ResponseErrorJson
@@ -4850,8 +4852,9 @@ operation PUT /timeentry
 operation PUT /timeentry/segment/{segmentId}
   security BranchBearer[Admin,Manager]
   path segmentId required string
+  header If-Match optional string
   body required RequestUpdateTimeEntrySegmentJson
-  response 200 ResponseTimeEntryJson
+  response 200 ResponseTimeEntryJson headers=ETag
   response 400 ResponseErrorJson
   response 401 ResponseErrorJson
   response 403 ResponseErrorJson
@@ -4871,7 +4874,7 @@ operation DELETE /timeentry/segment/{segmentId}
 operation GET /timeentry/{timeEntryId}
   security BranchBearer[]
   path timeEntryId required string
-  response 200 ResponseTimeEntryJson
+  response 200 ResponseTimeEntryJson headers=ETag
   response 401 ResponseErrorJson
   response 403 ResponseErrorJson
   response 404 ResponseErrorJson
@@ -4890,7 +4893,7 @@ operation POST /timeentry/{timeEntryId}/segment
   security BranchBearer[Admin,Manager]
   path timeEntryId required string
   body required RequestAddTimeEntrySegmentJson
-  response 201 ResponseTimeEntryJson
+  response 201 ResponseTimeEntryJson headers=ETag
   response 400 ResponseErrorJson
   response 401 ResponseErrorJson
   response 403 ResponseErrorJson
