@@ -658,6 +658,8 @@ Every case reads the API back after a write.
 
 **Checks.** `test:reports-proof` runs the whole suite, A01–A16 included, on a stack built from this source; commands in [local administration](local-admin.md).
 
+**Merged main (2026-12-16).** `test:reports-proof` passed once on a fresh stack: 161 tests across regressions, W01–W18, B01–B20, T01–T14 and A01–A16, none skipped. Two open tabs kept each other busy without end (the storage probe woke the other tab's shell, which probed again); the shell now reacts only to draft and operation keys. The branch-switch shell test waits for the other tab's own return to Login before reloading it.
+
 **Goal:** Operators, Account assignment, Accounts, Clients (also counter work), Categories & Transaction Types, Products, Holidays, Settings, and Branch members.
 
 **Scope boundary / key behaviors:** Clients keeps the entry mode and stays available to any branch role except deactivate. **Gated:** Account assignment's Tab pairing (gap L) and Accounts' deactivation rule (gap S), both server M7.7 Phase 5; Branch members' own-row guard (gap U) and member addition by invitation (gap C), both server M8. Products' deactivation warning/recovery only (gap AA, server DailyClose/Product; scheduling pending M7.7 close-out triage) is also gated; ordinary Product CRUD and reads proceed.

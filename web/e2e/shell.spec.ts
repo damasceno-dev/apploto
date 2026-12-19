@@ -90,6 +90,9 @@ test('one browser identity keeps X/X and X/Y independent during real shell branc
   await second.getByRole('button', { name: /Conta de/ }).click();
   await second.getByRole('menuitem', { name: 'Sair', exact: true }).click();
   await expect(second).toHaveURL(/\/entrar$/);
+  // Sair is announced to the other tab, which leaves for Login on its own; reload only after that
+  // navigation, so the reload proves the cookies are gone instead of racing the app.
+  await expect(page).toHaveURL(/\/entrar$/);
   await page.reload();
   await expect(page).toHaveURL(/\/entrar$/);
 });

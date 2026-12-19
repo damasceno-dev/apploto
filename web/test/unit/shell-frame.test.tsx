@@ -50,6 +50,7 @@ const fixtures = vi.hoisted(() => ({
 }));
 vi.mock('next/navigation', () => ({ usePathname: () => fixtures.path }));
 vi.mock('@/client/storage/retained-input', () => ({
+  affectsRetainedInput: (key: string | null) => key !== 'loto:probe',
   hasScopedRetainedInput: async () => fixtures.retained,
 }));
 vi.mock('@/client/session/session-provider', () => ({

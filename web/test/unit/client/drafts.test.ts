@@ -6,6 +6,7 @@ import {
   saveDraft,
 } from '@/client/drafts/draft-store';
 import { partitionFor, sha256Hex } from '@/client/storage/partition';
+import { affectsRetainedInput } from '@/client/storage/retained-input';
 import { anonymousSnapshot } from '@/lib/bff-protocol';
 import { MemoryStorage } from '../support/memory-storage';
 
@@ -108,5 +109,15 @@ describe('device drafts', () => {
     });
     expect(partition).toEqual({ userKey: await sha256Hex('ana@example.invalid'), branchId: 'b1' });
     expect(partition?.userKey).not.toContain('ana');
+  });
+});
+
+describe('retained-input storage events', () => {
+  it('wakes the shell only for drafts, operations or a cleared storage, never for the probe', () => {
+    expect(affectsRetainedInput('loto:probe')).toBe(false);
+    expect(affectsRetainedInput('loto-theme')).toBe(false);
+    expect(affectsRetainedInput(null)).toBe(true);
+    expect(affectsRetainedInput('loto:draft:v1:ana:b1:close-day')).toBe(true);
+    expect(affectsRetainedInput('loto:op:v1:ana:b1:transfer')).toBe(true);
   });
 });
