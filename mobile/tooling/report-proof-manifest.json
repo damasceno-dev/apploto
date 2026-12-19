@@ -1400,7 +1400,11 @@
         "R19.api-changed-after-the-date": ["now", "then"],
         "R19.api-zero-fee": ["now", "then"],
         "R19.api-not-official": ["now", "then"],
-        "R19.api-refusal-recorded-nothing": ["allocated", "count"],
+        "R19.api-refusal-recorded-nothing": [
+          "allocated",
+          "allocations[].id",
+          "allocations[].version"
+        ],
         "R19.api-distributed-once-each": ["unchanged", "changed", "revisions"],
         "R19.api-present-revision-sent": ["unchanged", "changed", "revisions"]
       },

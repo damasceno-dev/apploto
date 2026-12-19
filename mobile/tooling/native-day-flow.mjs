@@ -5,6 +5,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { apiCall } from './native-stack.mjs';
+import { clearTopBar } from './native-top-bar.mjs';
 const journeys = [
   'manager-f1',
   'member-open-prev',
@@ -137,7 +138,7 @@ const reach = (id, budget) => ({
               },
             },
           ]
-        : [find({ id }, budget), centerUp(id), center(id, true)],
+        : [find({ id }, budget), centerUp(id), center(id, true), clearTopBar(id)],
   },
 });
 /** Brings text into view and asserts it (Android searches by real on-screen visibility). */

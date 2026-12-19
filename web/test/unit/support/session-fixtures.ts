@@ -1,6 +1,12 @@
 import {
   ApiError,
+  type RequestChangePasswordJson,
+  type RequestGoogleSignInJson,
+  type RequestRegisterInvitationJson,
+  type RequestUpdateProfileJson,
   type RequestUserLoginJson,
+  type ResponseGoogleChallengeJson,
+  type ResponseUserProfileJson,
   type ResponseBranchSummaryJson,
   type ResponseCreateBranchSessionJson,
   type ResponseTokenJson,
@@ -79,6 +85,25 @@ export class FakeBackend implements AuthBackend {
   logoutHandler: Handler<[string, string], void> = () => ok(undefined);
   branchHandler: Handler<[string, string], ResponseCreateBranchSessionJson>;
   branchesHandler: Handler<[string], readonly ResponseBranchSummaryJson[]>;
+  googleChallengeHandler: Handler<[], ResponseGoogleChallengeJson> = () =>
+    ok({
+      challengeId: 'challenge-1',
+      nonce: 'n'.repeat(43),
+      state: 'state-1',
+      expiresAt: '2026-10-21T12:10:00Z',
+    });
+  googleSignInHandler: Handler<[RequestGoogleSignInJson], ResponseUserLoginJson>;
+  registerHandler: Handler<[RequestRegisterInvitationJson], ResponseUserLoginJson>;
+  changePasswordHandler: Handler<[string, RequestChangePasswordJson], void> = () => ok(undefined);
+  profileName = 'Pessoa perfil';
+  profileHandler: Handler<[string], ResponseUserProfileJson> = () => ok(this.profileOf());
+  updateProfileHandler: Handler<[string, RequestUpdateProfileJson], ResponseUserProfileJson> = (
+    _token,
+    body,
+  ) => {
+    this.profileName = body.name;
+    return ok(this.profileOf());
+  };
 
   constructor(now: () => number) {
     this.now = now;
@@ -96,6 +121,25 @@ export class FakeBackend implements AuthBackend {
         branch: branch(branchId),
       });
     this.branchesHandler = () => ok([branch(B1)]);
+    this.googleSignInHandler = () =>
+      this.loginHandler({ email: 'google@example.invalid', password: '' });
+    this.registerHandler = (body) =>
+      ok({
+        userId: 'user-registered',
+        name: body.name,
+        email: 'registered@example.invalid',
+        responseToken: this.tokenPair('registered'),
+      });
+  }
+
+  profileOf(): ResponseUserProfileJson {
+    return {
+      userId: 'user-profile',
+      name: this.profileName,
+      email: 'perfil@example.invalid',
+      isPlatformOperator: false,
+      hasPassword: true,
+    };
   }
 
   token(label: string): string {
@@ -138,6 +182,30 @@ export class FakeBackend implements AuthBackend {
   async myBranches(identityToken: string) {
     this.record('myBranches', [identityToken]);
     return this.branchesHandler(identityToken);
+  }
+  async googleChallenge() {
+    this.record('googleChallenge', []);
+    return this.googleChallengeHandler();
+  }
+  async googleSignIn(body: RequestGoogleSignInJson) {
+    this.record('googleSignIn', [body]);
+    return this.googleSignInHandler(body);
+  }
+  async registerInvitation(body: RequestRegisterInvitationJson) {
+    this.record('registerInvitation', [body]);
+    return this.registerHandler(body);
+  }
+  async changePassword(identityToken: string, body: RequestChangePasswordJson) {
+    this.record('changePassword', [identityToken, body]);
+    return this.changePasswordHandler(identityToken, body);
+  }
+  async profile(identityToken: string) {
+    this.record('profile', [identityToken]);
+    return this.profileHandler(identityToken);
+  }
+  async updateProfile(identityToken: string, body: RequestUpdateProfileJson) {
+    this.record('updateProfile', [identityToken, body]);
+    return this.updateProfileHandler(identityToken, body);
   }
 }
 

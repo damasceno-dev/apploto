@@ -153,3 +153,23 @@ it('dismisses the message of a finished attempt, but never an unconfirmed result
   await click('Dispensar');
   expect(screen.getByText('Resultado não confirmado')).toBeTruthy();
 });
+
+it('sends nothing when the reading taken just before the send fails', async () => {
+  const before = vi.fn().mockRejectedValueOnce(lost()).mockResolvedValueOnce(undefined);
+  function Probe() {
+    const command = useAdminCommand();
+    return (
+      <>
+        <button onClick={() => void command.run(send, { before, verify, done })}>Enviar</button>
+        {command.feedback}
+      </>
+    );
+  }
+  send.mockResolvedValueOnce({ data: 4 });
+  render(<Probe />);
+  await click('Enviar');
+  expect(send).not.toHaveBeenCalled();
+  expect(screen.getByText('Nada foi enviado. Verifique a conexão e tente novamente.')).toBeTruthy();
+  await click('Enviar');
+  expect(done).toHaveBeenCalledExactlyOnceWith({ data: 4 });
+});

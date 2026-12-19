@@ -35,6 +35,7 @@ export function Tabs({
   selected,
   onSelect,
   panel,
+  panelOnly = false,
   className,
 }: {
   readonly label: string;
@@ -43,6 +44,8 @@ export function Tabs({
   readonly onSelect: (id: string) => void;
   /** The selected tab's panel (each panel keeps its own loading/empty/error states). */
   readonly panel: ReactNode;
+  /** A step that replaces the choice: the tabs are hidden and the panel keeps its state. */
+  readonly panelOnly?: boolean;
   readonly className?: string;
 }) {
   const base = useId();
@@ -65,9 +68,13 @@ export function Tabs({
       <div
         ref={list}
         role="tablist"
+        hidden={panelOnly}
         aria-label={label}
         onKeyDown={onKeyDown}
-        className="flex min-w-0 overflow-x-auto border-b border-border-default"
+        className={cn(
+          'flex min-w-0 overflow-x-auto border-b border-border-default',
+          panelOnly && 'hidden',
+        )}
       >
         {items.map((item) => {
           const active = item.id === selected;
@@ -103,10 +110,10 @@ export function Tabs({
         })}
       </div>
       <div
-        role="tabpanel"
+        role={panelOnly ? undefined : 'tabpanel'}
         id={`${base}-panel`}
-        aria-labelledby={`${base}-tab-${selected}`}
-        tabIndex={0}
+        aria-labelledby={panelOnly ? undefined : `${base}-tab-${selected}`}
+        tabIndex={panelOnly ? undefined : 0}
         className="min-w-0 outline-none focus-visible:outline-2"
       >
         {panel}

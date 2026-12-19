@@ -65,9 +65,10 @@ test('[A01] every administration route by menu and direct link; a Member is refu
       await expect(page.getByText(boundary)).toHaveCount(0);
       await expect(page.getByRole('main').getByText(/^Não foi possível/)).toHaveCount(0);
     }
-    // The guided flows of the next milestone keep their truthful notice.
+    // The guided flow (Web M11) replaces the boundary notice.
     await opened(page, f, '/gestao/funcionarios/novo');
-    await expect(page.getByText(boundary)).toBeVisible();
+    await expect(page.getByText(boundary)).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Passo 1 de 4 · Funcionário' })).toBeVisible();
   }
   await productLogin(page, f, f.operator, '/turno/hoje');
   const reads: string[] = [];

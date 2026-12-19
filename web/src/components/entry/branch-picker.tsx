@@ -14,7 +14,11 @@ import { Notice } from '@/components/ui/notice';
 import { AccountMenu } from '@/components/shell/account-menu';
 import { IdentitySheet } from './identity-sheet';
 
-export function BranchPicker() {
+/**
+ * `explicit` (`/filiais?escolher=1`): the person must choose, so nothing opens by itself — neither a
+ * single branch nor a kept address. Convite uses it when it cannot say which branch is the invited one.
+ */
+export function BranchPicker({ explicit = false }: { readonly explicit?: boolean }) {
   const { readBranchChoice, selectBranch, snapshot } = useSession();
   const client = useScopedApiClient();
   const profile = useGetUserProfile({
@@ -51,7 +55,7 @@ export function BranchPicker() {
       }
       setChoice(result.snapshot);
       if (result.snapshot.messages.length) setMessages(result.snapshot.messages);
-      if (result.snapshot.state === 'branch' || result.snapshot.resume !== null)
+      if (!explicit && (result.snapshot.state === 'branch' || result.snapshot.resume !== null))
         window.location.replace(landingFor(result.snapshot));
     } catch {
       if (alive.current) setMessages([sessionCopy.noUsableErrorBody]);
@@ -93,6 +97,13 @@ export function BranchPicker() {
       setPending(null);
     }
   }
+  const opening = !explicit && choice?.state === 'branch';
+  const options =
+    choice?.state !== 'branch'
+      ? (choice?.branches ?? [])
+      : explicit && choice.branch
+        ? [choice.branch]
+        : [];
   return (
     <IdentitySheet title="Escolha a filial">
       {messages.length ? (
@@ -131,9 +142,9 @@ export function BranchPicker() {
           explanation="Abra o link do convite recebido por e-mail. Se ainda não recebeu um convite, peça à administração da lotérica acesso para sua conta."
         />
       ) : null}
-      {choice?.state === 'branch' ? <p role="status">Abrindo {choice.branch?.name}…</p> : null}
+      {opening ? <p role="status">Abrindo {choice.branch?.name}…</p> : null}
       <div className="flex flex-col gap-stack-sm">
-        {(choice?.state === 'branch' ? [] : choice?.branches)?.map((branch) => (
+        {options.map((branch) => (
           <Button
             key={branch.id}
             variant="secondary"

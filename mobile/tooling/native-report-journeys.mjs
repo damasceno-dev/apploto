@@ -1033,7 +1033,10 @@ export const journeys = {
         .see(`Saldo final: ${closing}`, 'R02.page1-closing-from-server')
         .see(`Movimentos no período: ${p1.totalCount}`, 'R02.page1-count-from-server')
         .shot('r02-page1')
-        .tapText('Próxima página', { budget: 90 })
+        // The pager sits under the page's 50 rows, past what a downward search reaches in its
+        // budget on iOS: the page is carried to its end and the pager searched upward from there.
+        .toEnd()
+        .tapText('Próxima página', { up: true, budget: 60 })
         .see('Página 2 de 2', 'R02.page2', 30000, { budget: 90 })
         .see(`Saldo final: ${closing}`, 'R02.page2-same-whole-window-total')
         .shot('r02-page2')
@@ -4243,6 +4246,13 @@ Object.assign(journeys, {
     let since = '';
     return [
       hook('M7 seeds: one submitted turno and a two-session batch', async (ctx) => {
+        // The responsibility paging below adjusts June's opening discrepancy, which the server
+        // accepts only once June is locked: R06 locks it on this OS.
+        const june = await ctx.get(
+          `/session/opening-discrepancy/${r.history.jun12.discrepancy}/responsibility?AfterSequence=0&PageSize=1`,
+        );
+        if (june.sourceLocked !== true)
+          throw new Error('G03 adjusts the locked June discrepancy: run R06 on this OS first.');
         if (!dayOf(c).third) await seed(ctx, 'prepare');
         // A rerun finds the previous run's turnos still open on these cashboxes (approved or
         // refused, never finished): each custodian finishes theirs — the ordinary end of a turno —
@@ -5946,9 +5956,15 @@ Object.assign(journeys, {
         'nothing recorded by the refused distribution',
         async (ctx) => {
           const { unchanged } = await read(ctx);
-          const count = (await ctx.get('/people/special-draw-allocation')).length;
+          const allocations = await ctx.get('/people/special-draw-allocation');
+          const count = allocations.length;
           return {
-            readbacks: { allocated: unchanged.currentAllocatedAmount, count },
+            // The allocations as the server lists them (a count alone is no value it returned).
+            readbacks: {
+              allocated: unchanged.currentAllocatedAmount,
+              allocations: allocations.map((x) => ({ id: x.id, version: x.version })),
+              derived: { count },
+            },
             asserts: {
               'R19.api-refusal-recorded-nothing':
                 (count === facts.allocations &&

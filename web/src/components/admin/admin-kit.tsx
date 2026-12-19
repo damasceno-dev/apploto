@@ -33,6 +33,11 @@ export interface AdminCommand {
   readonly run: <R>(
     send: (options: ApiRequestOptions) => Promise<R>,
     attempt: {
+      /**
+       * Reads what existed just before the send, so `verify` can tell this change from an older
+       * record that looks the same. If it fails, nothing is sent.
+       */
+      readonly before?: (options: ApiRequestOptions) => Promise<void>;
       readonly verify: Attempt['verify'];
       readonly done: (result: R | null) => void | Promise<void>;
     },
@@ -104,13 +109,21 @@ export function useAdminCommand(): AdminCommand {
       setDismissed(true);
       setReading('none');
     },
-    async run(send, { verify, done }) {
+    async run(send, { before, verify, done }) {
       if (single.blocked || settling) return;
       setReading('none');
       setDismissed(false);
       const held: { current: Awaited<ReturnType<typeof send>> | null } = { current: null };
       attempt.current = { verify, done: () => done(held.current) };
-      const result = await single.run(send);
+      const result = await single.run(async (options) => {
+        try {
+          await before?.(options);
+        } catch {
+          // Not the command's own failure: the kit reports it as "nada foi enviado".
+          throw new Error('The read before the command failed; nothing was sent.');
+        }
+        return send(options);
+      });
       setAttempts((value) => value + 1);
       if (result === null) {
         // A definite refusal may mean the list on screen is old (conflict, retired record).

@@ -14,6 +14,8 @@ import { Members } from './members';
 import { Operators } from './operators';
 import { Products } from './products';
 import { Settings } from './settings';
+import { AddEmployee } from '@/components/team/add-employee';
+import { Offboard } from '@/components/team/offboard';
 
 const screens: Readonly<Record<string, (today: string) => ReactNode>> = {
   operators: (today) => <Operators today={today} />,
@@ -24,6 +26,9 @@ const screens: Readonly<Record<string, (today: string) => ReactNode>> = {
   holidays: (today) => <Holidays today={today} />,
   settings: (today) => <Settings today={today} />,
   members: () => <Members />,
+  'employee-new': () => <AddEmployee />,
+  offboard: () => <Offboard />,
+  'offboard-member': () => <Offboard />,
 };
 /** The administration destinations (Web M10). Clientes is the one open to every role. */
 export const adminKeys: ReadonlySet<string> = new Set(['clients', ...Object.keys(screens)]);

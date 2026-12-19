@@ -347,10 +347,10 @@ test('[A13] member roles by Manager and by Admin; the own row and the last Admin
   await press(form, 'Salvar');
   await confirmed(page, `${target} agora é Gerente.`);
   expect(await roleOf(f.unlinked.userId)).toBe('Manager');
-  // Removing access is the guided flow of the next milestone, never a direct action here.
+  // Removing access is the guided offboarding flow (Web M11), never a direct action here.
   await page.getByRole('link', { name: `Remover acesso: ${target}`, exact: true }).click();
   await expect(page).toHaveURL(/\/gestao\/membros\/[0-9a-f-]{36}\/desligar$/);
-  await expect(page.getByText('Esta função estará disponível em uma próxima etapa.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Passo 1 de 5 · Acesso' })).toBeVisible();
 
   await changeRole(f, f.manager, 'Admin');
   await productLogin(page, f, f.manager, '/gestao/membros');

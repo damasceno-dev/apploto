@@ -658,6 +658,8 @@ Every case reads the API back after a write.
 
 **Checks.** `test:reports-proof` runs the whole suite, A01–A16 included, on a stack built from this source; commands in [local administration](local-admin.md).
 
+**Merged main (2026-12-16).** `test:reports-proof` passed once on a fresh stack: 161 tests across regressions, W01–W18, B01–B20, T01–T14 and A01–A16, none skipped. Two open tabs kept each other busy without end (the storage probe woke the other tab's shell, which probed again); the shell now reacts only to draft and operation keys. The branch-switch shell test waits for the other tab's own return to Login before reloading it.
+
 **Goal:** Operators, Account assignment, Accounts, Clients (also counter work), Categories & Transaction Types, Products, Holidays, Settings, and Branch members.
 
 **Scope boundary / key behaviors:** Clients keeps the entry mode and stays available to any branch role except deactivate. **Gated:** Account assignment's Tab pairing (gap L) and Accounts' deactivation rule (gap S), both server M7.7 Phase 5; Branch members' own-row guard (gap U) and member addition by invitation (gap C), both server M8. Products' deactivation warning/recovery only (gap AA, server DailyClose/Product; scheduling pending M7.7 close-out triage) is also gated; ordinary Product CRUD and reads proceed.
@@ -669,6 +671,71 @@ Every case reads the API back after a write.
 ---
 
 ## Milestone 11 — Account & Onboarding
+
+**Execution status: Done (2026-12-18).** Account screens live in `web/src/components/account`, Plataforma in `web/src/components/platform`, the guided team flows, link requests and the setup checklist in `web/src/components/team`. Credential-bearing commands (Google sign-in, invitation registration, password change) are BFF routes under `/bff/session`; everything else goes through the forwarder.
+
+**Checks (2026-12-19, final source, after review fixes):** typecheck, lint, format:check, unit tests (46 files, 466 tests), `LOTO_API_BASE_URL=<stack API> pnpm --filter @loto/web build`, and `test:reports-proof` on a fresh stack: 192 passed (regressions, operations, reports, time, admin, account U01–U31), B01–B20 and W01–W18 evidence verified. U24 screenshots at 375/900/1440, 200% text, light and dark are kept outside Git.
+
+**Open:** live Google not verified (test-only provider); Google absent without `LOTO_GOOGLE_CLIENT_ID` is proven by a unit test only, since e2e builds always use the test provider; onboarding list is device-local (gap AB); pending invitations cannot be cancelled (gap AC); server refusals carry no machine-readable code, so the request-conflict and Google link-proof steps match the server's text. After a lost accept or Criar conta nothing the server returns says which branch the invitation is for (gap, server M8: the preview and `GET /branch/my-branches` share only the name, which is not unique, and a used link answers as an invalid one), so the result stays unconfirmed even when it worked; a branch id on the preview, or on the answer for a link this account already used, would settle it. Each identity command carries a random id (`x-loto-command`) and the tab names those that got no answer (`x-loto-unanswered`, kept in the tab's session storage): when the browser's last committed command is one of them, the BFF ends the unreceived scope and lets the browser's cookies decide at once. A tab that reports no loss (another tab, or a browser without that record) is still refused for 30 s (409 `session-scope-changed`, shown as a generic connection message). The last-Admin protection on Desligar is unit-tested only: in the UI the person's own-row protection always applies first. After a lost **Novo operador**, a new operator of the same name is taken as the one just created; a colleague creating that same name in the same seconds cannot be told apart, since the server does not say who created an operator. `DELETE /timeentry/segment/{segmentId}` sends `ETag` but the OpenAPI document omits it (server owner). On the Fila, **Resolver** opens the resolution in place: an in-app link to `Operadores?vinculo=` did not complete (reproduced, cause not isolated).
+
+### Phases
+
+1. **Session and capability plumbing** — BFF routes for the Google challenge and sign-in, invitation registration and password change, sharing login's identity start; password change and reset end every tab's authority; capability tokens read once from the fragment, stripped from the address and history, held in memory only.
+2. **Account** — Minha conta, Alterar senha, Recuperar acesso (Login and Profile), Definir nova senha.
+3. **Invitation and Google** — preview, register, sign in and accept, accept while signed in, switch account, decline; Continuar com Google on Login and Invitation with the link-proof step.
+4. **Plataforma** — Nova lotérica wizard with a frozen request id, lookup by code, device list (gap AB), owner reissue.
+5. **Team** — Adicionar funcionário, Desligar funcionário, operator-link requests (Hoje, Fila, Operadores), Convidar and Reenviar on Membros da filial, the setup checklist on the Fila de trabalho.
+6. **Proof** — unit tests, U01–U31, screenshots, final gates.
+
+### Completion criteria
+
+- [x] **11.1 Minha conta.** Name change shown in the shell with or without a branch; e-mail, sign-in method and platform marker read-only; **Alterar senha** only with a password, otherwise **Receber link para criar senha**.
+- [x] **11.2 Recuperar acesso.** From Login (editable e-mail) and Profile (read-only); one generic confirmation whatever the account; 429 and `Retry-After` verbatim; only an explicit **Enviar novamente**; an unconfirmed send never claims delivery.
+- [x] **11.3 Definir nova senha.** Token from the link; the consequence of ending every session; missing, unusable and rate-limited links; an unknown result offers to sign in and never resets twice on its own.
+- [x] **11.4 Capability links.** Read once from the fragment, removed from the address and history before any request, kept in memory only; a wrong route, a repeated, malformed or oversized token is refused; never in logs, storage, query keys or BFF responses; every redirect allow-listed; no referrer.
+- [x] **11.5 Convite.** Preview; create a password account; sign in and accept; accept while signed in; another account → **Sair e usar outra conta**; decline with confirmation; invalid, expired, used and already-member. Success and **Abrir** come only from the command's own answer. After a lost answer memberships are read, never the command repeated: without a branch of that name the access is missing; with one the result is unconfirmed and the picker (`/filiais?escolher=1`) lists the branches without opening a single one by itself.
+- [x] **11.6 Continuar com Google.** Login and Invitation, through the Google Identity Services adapter configured by `LOTO_GOOGLE_CLIENT_ID` and absent without it; challenge, sign-in and 409 `GOOGLE_LINK_PROOF_REQUIRED` with the same challenge, shown alone while it lasts. On the invitation, a lost answer is settled by signing in with Google without the invitation; the invitation is offered again only after the server refuses that sign-in. The browser test uses a test-only provider; live Google is not verified.
+- [x] **11.7 Plataforma.** Nova lotérica wizard and lookup by code for platform operators; everyone else keeps the refusal. The device list is all there is (gap AB).
+- [x] **11.8 Adicionar funcionário.** Operator, accounts, login invitation, summary; each completed step comes from the server, a failed step is retried alone, **Concluir depois** and re-entry rebuild from reads; a Manager never invites an Admin. After a lost answer only a record that did not exist just before the send counts as this one. An active member is linked (**Vincular a {membro}**) instead of invited; the summary names a missing terminal even with other accounts assigned.
+- [x] **11.9 Desligar funcionário.** From an operator or a member; own access and the last Admin protected; optional account removal and deactivation; pending invitations listed without a cancel action (gap AC); the summary never claims more than was done.
+- [x] **11.10 Solicitações de vínculo.** The Member asks from Hoje; Manager and Admin resolve from the Fila and Operadores; resolving rebuilds the Member's context without resending anything.
+- [x] **11.11 Configuração inicial.** Required items, **Conforme o uso**, then the team, each **Concluído**, **Pendente** or **Não foi possível verificar**, with links into the existing screens and back; a failed read never reads as ready.
+- [x] **11.12 Membros da filial.** **Convidar** and **Reenviar** by the role matrix; every M10 notice for M11 replaced by the real flow.
+- [x] **11.13 Across areas.** Role, branch and session changes close open dialogs and ignore late answers; Sair and a password change end every open tab's authority; typed input survives renewal, passwords never stored; Mailpit is the only mail service.
+
+### Acceptance — `web/e2e/account*.spec.ts`, project `account`, real browser, real API and Mailpit
+
+- [x] **U01** Minha conta: name change with and without a branch, shown in the shell; Alterar senha absent for an account without a password.
+- [x] **U02** Alterar senha: wrong current password verbatim, then success; this tab and a second tab lose authority; the new password signs in.
+- [x] **U03** Recuperar acesso from Login for an existing and a missing e-mail: the same confirmation; one message reaches Mailpit; explicit resend.
+- [x] **U04** Recuperar acesso from Minha conta (e-mail read-only) for an account without a password, then Definir nova senha creates it.
+- [x] **U05** Definir nova senha: the token leaves the address and history; success ends other sessions; the used link is refused verbatim; a reload has no token.
+- [x] **U06** Capability links: missing, malformed, repeated and oversized tokens; a query-string token; 429 with `Retry-After` on a spent capability budget.
+- [x] **U07** Lost response on reset: unknown result, sign in with the new password, no second reset.
+- [x] **U08** Convite: preview, create account and register, then the branch opens only when asked.
+- [x] **U09** Convite with an existing account: sign in and accept; already a member refused verbatim.
+- [x] **U10** Convite opened in a tab signed in as another account: mismatch, **Sair e usar outra conta**, accept with the invited account.
+- [x] **U11** Convite: decline with confirmation; expired and replaced links unusable.
+- [x] **U12** Lost response on accept and on register: memberships read back, the result shown as unconfirmed, nothing sent twice.
+- [x] **U13** Continuar com Google on Login: unknown account refused, link-proof step with a wrong then right password on the same challenge.
+- [x] **U14** Continuar com Google on Convite: new account, e-mail mismatch; Google absent when not configured.
+- [x] **U15** Plataforma: platform operator creates a lotérica through the wizard; lost response resent with the same request id; lookup by code; non-operator refused.
+- [x] **U16** Plataforma: owner reissue and acceptance shown; request conflict kept.
+- [x] **U17** Adicionar funcionário: new operator, accounts, Member invitation with operator, summary; the invitation arrives in Mailpit and links the operator on acceptance.
+- [x] **U18** Adicionar funcionário: failed and lost steps retried alone; Concluir depois and re-entry from Operadores; Manager cannot choose Administrador.
+- [x] **U19** Desligar funcionário from an operator and from a member; own row and last Admin protected; pending invitation listed; summary from reads.
+- [x] **U20** Solicitação de vínculo: Member asks from Hoje; Manager resolves from the Fila (create) and Operadores (link); the Member's Hoje rebuilds.
+- [x] **U21** Configuração inicial on a new lotérica: pending items, links and return, completion collapses; a failed read shows **Não foi possível verificar**.
+- [x] **U22** Membros: Convidar and Reenviar by role; Manager never sees Administrador; delivery status shown.
+- [x] **U23** Across areas: two tabs and Sair in one; role change closes an open dialog; renewal keeps typed input; Google button absent without configuration.
+- [x] **U24** Keyboard, focus, 375 px, 200% text without cut words, both themes and axe on every M11 screen.
+- [x] **U25** Two branches with the same name, accept: a request that never reached the server and an accept whose answer was lost both stay unconfirmed and open nothing; an answered accept opens the invited branch.
+- [x] **U26** The same two losses on Criar conta.
+- [x] **U28** After a lost Criar conta the same tab signs in at once, also after a reload and a mistyped password; another tab stays fenced, and the lost answer's cookies arriving late open nothing.
+- [x] **U27** Configuração inicial with 50 and 51 operators: 50 checked complete it, a failed check is unverified, 51 stay pending as **50 de 51 operadores verificados**.
+- [x] **U29** Novo operador with an existing name: a create that never reached the server stays on step 1; with only its answer lost, the journey continues with the new operator.
+- [x] **U30** Invitation with an older pending one for the same e-mail: a lost send is not reported as sent, from Adicionar funcionário or Membros; a lost answer finds the new invitation with its operator; a member is linked instead.
+- [x] **U31** Continuar com Google on Convite: answer lost, request lost, and the link proof with **Cancelar**; the invitation is never resent on its own.
 
 **Goal:** The auth & account screen set that design 0.4.6 catalogs: Invite accept (Criar senha or Continuar com Google), registration via invite, Forgot / Reset password, Profile, Change password, the session menu with server-side Logout, Continuar com Google on Login, the internal **Plataforma** area with the Nova lotérica wizard, the owner setup checklist on Manager Work Queue, the guided Add / Offboard employee flows, and the operator-link requests (gap V) across Cockpit, Work Queue, and Operators.
 

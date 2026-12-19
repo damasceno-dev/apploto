@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using server;
 using server.Application;
@@ -6,10 +7,12 @@ using server.Application.Services.Transactions;
 using server.Configuration;
 using server.Controllers;
 using server.Filters;
+using server.Domain.Interfaces;
 using server.Infrastructure;
 
 // Standalone fixture executable; never referenced by the application or exported contract.
-// Only the branch clock is replaced. Auth, persistence, financial rules and HTTP controllers are real.
+// The branch clock is replaced and, when the stack hands over a per-run key, the Google verifier accepts the
+// browser suite's signed fixture assertions. Auth, persistence, financial rules and HTTP controllers are real.
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = Environment.GetEnvironmentVariable("LOTO_WEB_E2E_API_CONTENT_ROOT") ?? throw new InvalidOperationException("Missing fixture API content root.") });
 var connection = new NpgsqlConnectionStringBuilder(builder.Configuration.GetConnectionString("DefaultConnection"));
 var urls = builder.Configuration["urls"]?.Split(';') ?? [];
@@ -31,6 +34,14 @@ builder.Services.AddApplication();
 builder.Services.AddAccountSecurityConfiguration(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<IBranchClock>(_ => new FixtureBranchClock(clockPath));
+var googleKey = Environment.GetEnvironmentVariable("LOTO_WEB_E2E_GOOGLE_KEY");
+if (!string.IsNullOrEmpty(googleKey))
+{
+    var key = Convert.FromHexString(googleKey);
+    if (key.Length != 32) throw new InvalidOperationException("Web fixture Google key must be 32 bytes.");
+    builder.Services.RemoveAll<IGoogleIdentityVerifier>();
+    builder.Services.AddSingleton<IGoogleIdentityVerifier>(new WebFixtureGoogleVerifier(key));
+}
 builder.Services.AddControllers().AddApplicationPart(typeof(SessionController).Assembly);
 var app = builder.Build();
 app.UseForwardedHeaders();

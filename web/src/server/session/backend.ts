@@ -4,15 +4,27 @@ import {
   createApiClient,
   getBranchMyBranches,
   isApiError,
+  getUserProfile,
   postBranchSession,
+  postInvitationRegister,
+  postUserChangePassword,
+  postUserGoogleChallenge,
+  postUserGoogleSignIn,
   postUserLogin,
   postUserLogout,
   postUserRenewToken,
+  putUserProfile,
   type ApiClient,
+  type RequestChangePasswordJson,
+  type RequestGoogleSignInJson,
+  type RequestRegisterInvitationJson,
+  type RequestUpdateProfileJson,
   type RequestUserLoginJson,
   type ResponseBranchSummaryJson,
   type ResponseCreateBranchSessionJson,
+  type ResponseGoogleChallengeJson,
   type ResponseTokenJson,
+  type ResponseUserProfileJson,
   type ResponseUserLoginJson,
 } from '@loto/api';
 
@@ -30,6 +42,21 @@ export interface AuthBackend {
     branchId: string,
   ): Promise<BackendResult<ResponseCreateBranchSessionJson>>;
   myBranches(identityToken: string): Promise<BackendResult<readonly ResponseBranchSummaryJson[]>>;
+  /** Account and onboarding commands that start a session or end every session of the account. */
+  googleChallenge(): Promise<BackendResult<ResponseGoogleChallengeJson>>;
+  googleSignIn(body: RequestGoogleSignInJson): Promise<BackendResult<ResponseUserLoginJson>>;
+  registerInvitation(
+    body: RequestRegisterInvitationJson,
+  ): Promise<BackendResult<ResponseUserLoginJson>>;
+  changePassword(
+    identityToken: string,
+    body: RequestChangePasswordJson,
+  ): Promise<BackendResult<void>>;
+  profile(identityToken: string): Promise<BackendResult<ResponseUserProfileJson>>;
+  updateProfile(
+    identityToken: string,
+    body: RequestUpdateProfileJson,
+  ): Promise<BackendResult<ResponseUserProfileJson>>;
 }
 
 export interface AuthBackendConfig {
@@ -62,6 +89,14 @@ export function createAuthBackend(config: AuthBackendConfig): AuthBackend {
       const result = await settle(getBranchMyBranches({ client: client(identityToken) }));
       return result.ok ? { ...result, data: result.data.branches } : result;
     },
+    googleChallenge: () => settle(postUserGoogleChallenge({ client: client(null) })),
+    googleSignIn: (body) => settle(postUserGoogleSignIn(body, { client: client(null) })),
+    registerInvitation: (body) => settle(postInvitationRegister(body, { client: client(null) })),
+    changePassword: (identityToken, body) =>
+      settle(postUserChangePassword(body, { client: client(identityToken) })),
+    profile: (identityToken) => settle(getUserProfile({ client: client(identityToken) })),
+    updateProfile: (identityToken, body) =>
+      settle(putUserProfile(body, { client: client(identityToken) })),
   };
 }
 

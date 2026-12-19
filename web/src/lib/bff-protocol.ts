@@ -15,6 +15,10 @@ export const scopeHeader = 'x-loto-scope';
  * context: it only selects which of the signed-in user's own branch credentials is used.
  */
 export const branchHeader = 'x-loto-branch';
+/** A random id for one identity command, so a later command can name it if its answer is lost. */
+export const commandHeader = 'x-loto-command';
+/** The ids of this tab's identity commands that got no answer, comma separated. */
+export const unansweredHeader = 'x-loto-unanswered';
 /** Set only on a response the BFF produced **without forwarding** the request: nothing executed. */
 export const bffErrorHeader = 'x-loto-bff-error';
 /** Set on a forwarded response when its 401 started a recovery cycle. */

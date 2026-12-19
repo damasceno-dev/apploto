@@ -6,6 +6,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { apiCall } from './native-stack.mjs';
+import { receiptAbove } from './native-top-bar.mjs';
 const journeys = [
   'ledger-open',
   'ledger-draft',
@@ -106,6 +107,13 @@ const centerUpOn = (element) => ({
     optional: true,
   },
 });
+// The transaction card can fill the screen: the cheque card is below it (iOS centres it, so its
+// state line is on screen too). Every journey reaches the cheque card through this step.
+const chequeCard = () => [
+  find({ id: 'cheque-card' }),
+  ...(os === 'ios' ? [center('cheque-card', true)] : []),
+  wait('cheque-card', 60000),
+];
 /** Found, then centred both ways, so a target clipped under the top bar is never tapped blind. */
 const reach = (id, budget) => ({
   // Android's sticky header does not overlap the scroll area, and centring scrolls can lose the
@@ -487,7 +495,7 @@ if (journey === 'ledger-convert') {
   commands.push(
     ...login(s.users[o.people.manager.key], 'queue'),
     link(`transacoes/${target}`),
-    wait('cheque-card', 60000),
+    ...chequeCard(),
     see('Reapresentado'),
     ...openSheet('convert'),
     ...choose('cheque-sheet-account', o.tab),
@@ -570,6 +578,8 @@ if (journey === 'ledger-blocker') {
     scrollTo('Abrir transação: Copa e Banheiro'),
     { tapOn: { text: 'Abrir transação: Copa e Banheiro.*' } },
     ...atBottom('detail-finalize', 'Finalizar rascunho'),
+    // The receipt renders at the top of the detail, above the button pressed at its bottom.
+    ...(os === 'ios' ? [receiptAbove('detail-receipt')] : []),
     wait('detail-receipt', 60000),
     shot('detail-finalized'),
     ...(os === 'android'
@@ -745,11 +755,7 @@ if (journey === 'ledger-cheque') {
     shot('plan-finalized'),
     scrollTo('Abrir parcela'),
     text('Abrir parcela'),
-    // The installment's transaction card can fill the screen: the cheque card is below it (iOS
-    // centres it, so its state line is on screen too).
-    find({ id: 'cheque-card' }),
-    ...(os === 'ios' ? [center('cheque-card', true)] : []),
-    wait('cheque-card', 60000),
+    ...chequeCard(),
     see('No caixa'),
     ...openSheet('custody'),
     ...choose('cheque-sheet-account', d.safe),
@@ -778,9 +784,7 @@ if (journey === 'ledger-cheque') {
     see('Plano de cheques · Ativo', 60000),
     scrollTo('2. '),
     { tapOn: { text: 'Abrir parcela', index: 1 } },
-    find({ id: 'cheque-card' }),
-    ...(os === 'ios' ? [center('cheque-card', true)] : []),
-    wait('cheque-card', 60000),
+    ...chequeCard(),
     ...openSheet('convert'),
     ...search('cheque-sheet-client', 'E2E', d.client),
     ...choose('cheque-sheet-account', o.tab),

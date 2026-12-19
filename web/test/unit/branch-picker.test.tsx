@@ -67,6 +67,21 @@ describe('membership choice UI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Atualizar filiais' }));
     expect(read).toHaveBeenCalledTimes(2);
   });
+  it('lists a single branch instead of opening it when the person must choose', async () => {
+    const branch = branches[0]!;
+    read.mockResolvedValue({
+      ok: true,
+      snapshot: { ...anonymousSnapshot, state: 'branch', branch, branches: null },
+    });
+    select.mockResolvedValue({ ok: false, errorMessages: ['Filial não encontrada.'] });
+    render(<BranchPicker explicit />);
+    const option = await screen.findByRole('button', { name: /Filial Alfa.*Administrador/ });
+    expect(screen.queryByText(/^Abrindo Filial/)).toBeNull();
+    expect(select).not.toHaveBeenCalled();
+    fireEvent.click(option);
+    expect(select).toHaveBeenCalledWith(branch.id);
+    expect(await screen.findByText('Filial não encontrada.')).toBeTruthy();
+  });
   it('does not treat a failed membership read as an empty membership list', async () => {
     read.mockRejectedValue(new Error('offline'));
     render(<BranchPicker />);

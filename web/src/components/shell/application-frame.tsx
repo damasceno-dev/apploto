@@ -8,7 +8,7 @@ import { usePathname } from 'next/navigation';
 import { isApiError, type ResponseSelfContextJson, type Role } from '@loto/api';
 import { useGetOperatorSelfContext, useGetBranchMyBranches } from '@loto/api/queries';
 import { formatWallDateTime, roleLabels } from '@loto/core';
-import { hasScopedRetainedInput } from '@/client/storage/retained-input';
+import { affectsRetainedInput, hasScopedRetainedInput } from '@/client/storage/retained-input';
 import { branchAccessSignalEvent } from '@/client/bff-fetch';
 import { useBranchClock } from '@/client/clock/use-branch-clock';
 import { beforeGateEvent, scopeExitEvent, useSession } from '@/client/session/session-provider';
@@ -266,12 +266,15 @@ export function ApplicationFrame({
         if (active) setRetained(value);
       });
     };
+    const changed = (event: StorageEvent) => {
+      if (affectsRetainedInput(event.key)) check();
+    };
     check();
-    window.addEventListener('storage', check);
+    window.addEventListener('storage', changed);
     window.addEventListener(beforeGateEvent, check);
     return () => {
       active = false;
-      window.removeEventListener('storage', check);
+      window.removeEventListener('storage', changed);
       window.removeEventListener(beforeGateEvent, check);
     };
   }, [session.snapshot]);

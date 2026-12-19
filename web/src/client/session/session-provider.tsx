@@ -15,7 +15,13 @@ import { parseScope, type SessionSnapshot } from '@/lib/bff-protocol';
 import { routeTier } from '@/lib/route-policy';
 import { sessionSignalEvent } from '../bff-fetch';
 import * as sessionClient from './session-client';
-import type { LogoutResult, SessionCommandFailure, SessionCommandResult } from './session-client';
+import type {
+  GoogleSignInInput,
+  LogoutResult,
+  ProfileResult,
+  SessionCommandFailure,
+  SessionCommandResult,
+} from './session-client';
 
 /** Fired before the gate navigates away, so device-input helpers flush pending saves. */
 export const beforeGateEvent = 'loto:before-gate';
@@ -45,6 +51,18 @@ export interface SessionApi {
   /** Branch picker: the identity's branches and the membership rule (one branch → opened). */
   readonly readBranchChoice: () => Promise<SessionCommandResult>;
   readonly logout: () => Promise<LogoutResult | SessionCommandFailure>;
+  /** Continuar com Google (Login, Convite): a new identity, as `login`. */
+  readonly googleSignIn: (input: GoogleSignInInput) => Promise<SessionCommandResult>;
+  /** Criar conta from an invitation: a new identity, as `login`. */
+  readonly registerInvitation: (input: {
+    readonly token: string;
+    readonly name: string;
+    readonly password: string;
+  }) => Promise<SessionCommandResult>;
+  /** Alterar senha: success ends every session of the account, in every tab. */
+  readonly changePassword: (current: string, next: string) => Promise<SessionCommandResult>;
+  /** Minha conta: read the profile, or change the name; every tab's shell follows. */
+  readonly profile: (name?: string, signal?: AbortSignal) => Promise<ProfileResult>;
 }
 
 const SessionContext = createContext<SessionApi | null>(null);
@@ -94,6 +112,8 @@ export function SessionProvider({ initial, fixtures, children }: SessionProvider
   const channel = useRef<BroadcastChannel | null>(null);
   const pendingRefresh = useRef<Promise<void> | null>(null);
   const currentScope = useRef(identityView(initial).scope);
+  // The display name is part of what other tabs must learn (Minha conta changes it in place).
+  const currentName = useRef(`${initial.user?.name ?? ''}\n${initial.user?.email ?? ''}`);
   // `authority` changes when a session command starts **and** when it settles: a read is applied
   // only if neither happened while it was in flight (a read started before or during a login or
   // Sair can never overwrite that command's result). `latestCommand` lets only the newest command
@@ -106,8 +126,11 @@ export function SessionProvider({ initial, fixtures, children }: SessionProvider
   // An identity change is announced to the other tabs, except when another tab caused it.
   const apply = useCallback((next: SessionSnapshot, announce: boolean) => {
     const view = identityView(next);
-    const changed = currentScope.current !== view.scope;
+    const changed =
+      currentScope.current !== view.scope ||
+      currentName.current !== `${view.user?.name ?? ''}\n${view.user?.email ?? ''}`;
     currentScope.current = view.scope;
+    currentName.current = `${view.user?.name ?? ''}\n${view.user?.email ?? ''}`;
     setSnapshot(view);
     if (announce && changed) channel.current?.postMessage({ type: 'session-changed' });
   }, []);
@@ -262,8 +285,44 @@ export function SessionProvider({ initial, fixtures, children }: SessionProvider
           throw error;
         }
       },
+      googleSignIn: (input) => command((declared) => sessionClient.googleSignIn(input, declared)),
+      registerInvitation: (input) =>
+        command((declared) => sessionClient.registerInvitation(input, declared)),
+      changePassword: async (current, next) => {
+        const { mine, declared } = begin();
+        try {
+          const result = await sessionClient.changePassword(current, next, declared);
+          if (result.ok && latestCommand.current === mine) {
+            window.dispatchEvent(new Event(beforeGateEvent));
+            window.dispatchEvent(new CustomEvent(scopeExitEvent, { detail: { branchId: null } }));
+          }
+          settle(mine, result.ok ? result.snapshot : null);
+          return result;
+        } catch (error) {
+          settle(mine, null);
+          throw error;
+        }
+      },
+      profile: async (name, signal) => {
+        const started = authority.current;
+        const result = await sessionClient.profile(currentScope.current, name, signal);
+        if (result.ok && authority.current === started) apply(result.snapshot, true);
+        else if (!result.ok && result.bffError !== null) void reread(true);
+        return result;
+      },
     }),
-    [snapshot, recovering, refresh, command, selectBranch, readBranchChoice, begin, settle],
+    [
+      snapshot,
+      recovering,
+      refresh,
+      command,
+      selectBranch,
+      readBranchChoice,
+      begin,
+      settle,
+      apply,
+      reread,
+    ],
   );
   const internals = useMemo(() => ({ api, authority: authorityVersion }), [api, authorityVersion]);
 
@@ -361,6 +420,13 @@ export function BranchSessionProvider({ branchId, initial, children }: BranchSes
   useEffect(() => {
     if (identityMoved) void reread(false);
   }, [identityMoved, identityScope, reread]);
+  // Minha conta changed the display name: this branch view carries it too.
+  const identityName = root.snapshot.user?.name ?? null;
+  const renamed =
+    identityName !== null && snapshot.user !== null && snapshot.user.name !== identityName;
+  useEffect(() => {
+    if (renamed) void reread(false);
+  }, [renamed, reread]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
@@ -414,6 +480,10 @@ export function BranchSessionProvider({ branchId, initial, children }: BranchSes
       selectBranch,
       readBranchChoice: root.readBranchChoice,
       logout: root.logout,
+      googleSignIn: root.googleSignIn,
+      registerInvitation: root.registerInvitation,
+      changePassword: root.changePassword,
+      profile: root.profile,
     };
   }, [snapshot, recovering, root, identityMoved, refresh, selectBranch]);
 

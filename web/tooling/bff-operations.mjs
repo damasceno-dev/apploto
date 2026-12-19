@@ -10,8 +10,9 @@ const target = new URL('../src/server/bff/operations.generated.ts', import.meta.
 
 /**
  * Operations the browser never reaches through the forwarder: their responses carry credentials,
- * or they start/end a session. Login, renewal, logout and branch session are BFF routes now; Google
- * sign-in, invitation registration and password change get BFF routes with Web M11.
+ * or they start/end a session. Login, renewal, logout, branch session, the Google challenge and
+ * sign-in, invitation registration and password change are BFF routes; so is the profile name
+ * change, which also updates the session's display name.
  */
 export const bffOwned = [
   'POST /user/login',
@@ -22,6 +23,7 @@ export const bffOwned = [
   'POST /user/google/sign-in',
   'POST /invitation/register',
   'POST /user/change-password',
+  'PUT /user/profile',
 ];
 
 export async function render() {

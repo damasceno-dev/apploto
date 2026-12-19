@@ -15,3 +15,14 @@ export async function hasScopedRetainedInput(snapshot: SessionSnapshot): Promise
     (key) => key !== null && prefixes.some((prefix) => key.startsWith(prefix)),
   );
 }
+
+/**
+ * Whether a `storage` event from another tab can change {@link hasScopedRetainedInput}: a cleared
+ * storage (null key) or a draft/operation key. Anything else — the availability probe above all,
+ * which every check writes — is ignored, so two tabs never wake each other in a loop.
+ */
+export function affectsRetainedInput(key: string | null): boolean {
+  return (
+    key === null || key.startsWith(`${draftNamespace}:`) || key.startsWith(`${operationNamespace}:`)
+  );
+}
