@@ -1,7 +1,9 @@
 'use client';
 
+import { SetupChecklist } from '@/components/team/setup-checklist';
 import { useRef, useState, type ReactNode } from 'react';
 import { keepPreviousData } from '@tanstack/react-query';
+import type { ResponseOperatorLinkRequestJson } from '@loto/api';
 import {
   useGetReportManagerQueue,
   useGetSetting,
@@ -46,6 +48,7 @@ import { monthLabel, signedMoneyOf } from '@/components/reports/report-kit';
 import { SessionBatch } from './session-batch';
 import { OpeningResponsibility } from './opening-responsibility';
 import { AuditInstant } from '@/client/format/audit-instant';
+import { ResolveDialog } from '@/components/team/link-requests';
 
 export function ManagerQueue({
   today,
@@ -86,6 +89,7 @@ function QueueContent({
   const queue = useGetReportManagerQueue({ Date: date }, { request: { client } });
   const settings = useGetSetting({ request: { client } });
   const [linkPage, setLinkPage] = useState(1);
+  const [resolving, setResolving] = useState<ResponseOperatorLinkRequestJson | null>(null);
   const [differencePage, setDifferencePage] = useState(1);
   const [personFilter, setPersonFilter] = useState(
     /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(selectedPerson) ? selectedPerson : '',
@@ -149,6 +153,8 @@ function QueueContent({
           {detail}
         </Notice>
       ))}
+      <SetupChecklist year={Number(today.slice(0, 4))} />
+      {resolving ? <ResolveDialog request={resolving} onClose={() => setResolving(null)} /> : null}
       <ScreenHeader
         context={
           <>
@@ -532,9 +538,6 @@ function QueueContent({
               />
             ) : (
               <>
-                <p>
-                  A resolução individual das solicitações será disponibilizada na etapa de cadastro.
-                </p>
                 {links.data?.data.items.length ? (
                   <QueueRows
                     label="Solicitações de vínculo"
@@ -544,6 +547,16 @@ function QueueContent({
                       key: row.id,
                       cells: [row.userName, <AuditInstant key="at" value={row.createdAt} />],
                       name: row.userName,
+                      // Resolved here, in the same dialog as Operadores.
+                      control: (
+                        <Button
+                          variant="text"
+                          aria-label={`Resolver: ${row.userName}`}
+                          onClick={() => setResolving(row)}
+                        >
+                          Resolver
+                        </Button>
+                      ),
                       detail: (
                         <>
                           Solicitado em <AuditInstant value={row.createdAt} />

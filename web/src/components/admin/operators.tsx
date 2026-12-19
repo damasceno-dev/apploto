@@ -1,5 +1,6 @@
 'use client';
 
+import { LinkRequestsPanel } from '@/components/team/link-requests';
 import { useState } from 'react';
 import {
   deleteOperatorOperatorId,
@@ -9,12 +10,7 @@ import {
   type ResponseBranchUserJson,
   type ResponseOperatorJson,
 } from '@loto/api';
-import {
-  useGetBranchUsers,
-  useGetOperator,
-  useGetOperatorLinkRequest,
-  useGetOperatorSelfContext,
-} from '@loto/api/queries';
+import { useGetBranchUsers, useGetOperator, useGetOperatorSelfContext } from '@loto/api/queries';
 import { useScopedApiClient } from '@/client/query/scoped-query-provider';
 import { OperationLink } from '@/components/operations/operational-navigation';
 import { ScrollTable, Section, Td, Th, useBase } from '@/components/reports/report-kit';
@@ -51,15 +47,10 @@ export function Operators({ today }: { readonly today: string }) {
   const operators = useGetOperator({ request });
   const members = useGetBranchUsers({ request });
   const self = useGetOperatorSelfContext({ request });
-  const requests = useGetOperatorLinkRequest(
-    { Status: 'Pending', Page: 1, PageSize: 1 },
-    { request },
-  );
   const [open, setOpen] = useState<Open | null>(null);
   const rows = operators.data?.data.operators ?? [];
   const people = members.data?.data.branchUsers ?? [];
   const ready = operators.data !== undefined && members.data !== undefined;
-  const pending = requests.data?.data.totalCount ?? 0;
   const create = (
     <Button
       id="novo-operador"
@@ -91,24 +82,7 @@ export function Operators({ today }: { readonly today: string }) {
           </>
         }
       />
-      {pending > 0 ? (
-        <Notice
-          kind="info"
-          title={countLabel(
-            pending,
-            'solicitação de vínculo pendente',
-            'solicitações de vínculo pendentes',
-          )}
-          actions={
-            <OperationLink href={`${base}/gestao/fila` as never} variant="secondary">
-              Ver na fila de trabalho
-            </OperationLink>
-          }
-        >
-          A resolução guiada estará disponível em uma próxima etapa. Vincular o login aqui não
-          encerra a solicitação.
-        </Notice>
-      ) : null}
+      <LinkRequestsPanel />
       <ListRegion
         reads={[operators, members]}
         loading="Carregando operadores"
@@ -173,6 +147,17 @@ export function Operators({ today }: { readonly today: string }) {
                             }
                           >
                             Transações
+                          </OperationLink>
+                          <OperationLink
+                            id={`cadastro-${operator.id}`}
+                            size="small"
+                            variant="secondary"
+                            aria-label={`Completar cadastro: ${operator.name}`}
+                            href={
+                              `${base}/gestao/funcionarios/novo?operador=${operator.id}` as never
+                            }
+                          >
+                            Completar cadastro
                           </OperationLink>
                           <OperationLink
                             id={`desligar-${operator.id}`}

@@ -1,5 +1,6 @@
 'use client';
 
+import { OwnLinkRequest } from '@/components/team/link-requests';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -102,13 +103,7 @@ export function OperatorDay({
   }, [key, accounts.map((x) => x.accountId).join('|')]);
   const sessions = useAllSessions(false);
   if (!self) return <Notice kind="warning" title="Não foi possível verificar seu vínculo." />;
-  if (!self.operatorId)
-    return (
-      <Notice kind="info" title="Seu login ainda não está vinculado a um operador desta filial.">
-        Peça à administração para conferir seu vínculo. A solicitação pelo aplicativo estará
-        disponível na etapa de cadastro.
-      </Notice>
-    );
+  if (!self.operatorId) return <OwnLinkRequest />;
   if (!accounts.length)
     return <Notice kind="info" title="Você ainda não tem um terminal atribuído." />;
   if (!loaded)

@@ -40,7 +40,8 @@ export function Card({
         'flex min-w-0 flex-col gap-stack-md rounded-panel border border-border-default bg-surface-default p-inset-panel',
         variant === 'next-action' &&
           'border-t-(length:--spacing-size-marker-width) border-t-action-primary-bg',
-        variant === 'sheet' && 'mx-auto w-full max-w-dialog-max p-inset-dialog',
+        variant === 'sheet' &&
+          'mx-auto w-full max-w-dialog-max p-[min(var(--spacing-inset-dialog),6.5vw)]',
         accent === 'danger' &&
           'border-s-(length:--spacing-size-marker-width) border-s-feedback-danger-border',
         accent === 'warning' &&

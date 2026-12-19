@@ -2,7 +2,13 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { serverEnv } from '@/config/server-env';
-import { branchHeader, parseScope, scopeHeader } from '@/lib/bff-protocol';
+import {
+  branchHeader,
+  commandHeader,
+  parseScope,
+  scopeHeader,
+  unansweredHeader,
+} from '@/lib/bff-protocol';
 import { isBranchId } from '@/lib/branch-route';
 import { createAuthBackend, type AuthBackend } from '../session/backend';
 import {
@@ -11,7 +17,12 @@ import {
   type CookieWrite,
   type SessionCookies,
 } from '../session/cookies';
-import { serializeDevice, sessionRegistry } from '../session/registry';
+import {
+  compareCommandScope,
+  endScope,
+  serializeDevice,
+  sessionRegistry,
+} from '../session/registry';
 import {
   fenceWrites,
   scopeAfter,
@@ -59,7 +70,17 @@ export interface BffRequest {
   readonly declaredScope: string | null;
   /** The branch the tab works in (`x-loto-branch`; null outside a branch route). */
   readonly declaredBranch: string | null;
+  /** This command's id, and the tab's earlier commands that got no answer (ids; well formed only). */
+  readonly command: string | null;
+  readonly unanswered: readonly string[];
 }
+
+const commandId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const commandIds = (value: string | null) =>
+  (value ?? '')
+    .slice(0, 400)
+    .split(',')
+    .filter((id) => commandId.test(id));
 
 /** Applies the shared request policy; returns the refusal response, or the request's inputs. */
 export function admit(request: NextRequest, stateChanging: boolean): BffRequest | Response {
@@ -80,6 +101,8 @@ export function admit(request: NextRequest, stateChanging: boolean): BffRequest 
     allowedOrigin,
     declaredScope: request.headers.get(scopeHeader),
     declaredBranch,
+    command: commandIds(request.headers.get(commandHeader))[0] ?? null,
+    unanswered: commandIds(request.headers.get(unansweredHeader)),
   };
 }
 
@@ -89,8 +112,10 @@ export function admit(request: NextRequest, stateChanging: boolean): BffRequest 
  * (the part of a tab's scope before its branch generation) must be the scope its last committed
  * command left (or, if this process has not seen it, the scope its cookies hold). Otherwise the
  * command is `superseded` and changes nothing — a late login cannot restore a session a later
- * logout ended, and a late logout cannot end a newer login. Branch choices never change this scope:
- * each tab's branch lives in its own route.
+ * logout ended, and a late logout cannot end a newer login. An answer the browser never received
+ * (see `compareCommandScope`) is ended rather than left to fence the browser, and the cookies' scope
+ * takes its place even when the command is then refused (a mistyped password). Branch choices never
+ * change this scope: each tab's branch lives in its own route.
  */
 export function runCommand(
   admitted: BffRequest,
@@ -104,18 +129,32 @@ export function runCommand(
   return serializeDevice<SessionCommandResult | 'superseded'>(
     context.registry,
     context.device ?? randomUUID(),
-    async (current) => {
-      const authoritative = current === undefined ? cookieScope : current;
-      if (
-        options.compareScope &&
-        (declaredScope !== authoritative || cookieScope !== authoritative)
-      ) {
-        return { value: 'superseded' as const, scope: undefined };
+    async (current, touched, committedBy) => {
+      let adopted: string | null | undefined;
+      if (options.compareScope) {
+        const verdict = compareCommandScope({
+          current,
+          touched,
+          declared: declaredScope,
+          cookie: cookieScope,
+          now: context.registry.now(),
+          committedBy,
+          unanswered: admitted.unanswered,
+        });
+        if (verdict.kind === 'superseded')
+          return { value: 'superseded' as const, scope: undefined };
+        if (verdict.kind === 'unreceived') {
+          if (verdict.unreceived !== null)
+            endScope(context.registry, verdict.unreceived, context.owner);
+          adopted = cookieScope;
+        }
       }
       // A read is serialized but not compared: cookies of an ended generation never authorize.
       const result = await command();
-      return { value: result, scope: scopeAfter(result.writes) };
+      const left = scopeAfter(result.writes);
+      return { value: result, scope: left === undefined ? adopted : left };
     },
+    admitted.command,
   );
 }
 

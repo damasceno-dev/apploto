@@ -8,6 +8,8 @@ import {
 } from '@/server/session/cookies';
 import {
   branchTokenFromCookies,
+  changePassword,
+  syncProfile,
   ensureCredentials,
   fenceWrites,
   login,
@@ -688,5 +690,96 @@ describe('unconfirmed renewal pauses writes (review P2-5)', () => {
     expect(
       await ensureCredentials(env.context(), cookies, 'branch', { branchId: B1, write: true }),
     ).toMatchObject({ ok: false, failure: 'renewal-unconfirmed' });
+  });
+});
+
+describe('account commands (Web M11)', () => {
+  it('a password change ends the whole session: every cookie, every branch', async () => {
+    const { clock, backend, context } = setup();
+    const cookies = sessionCookies({
+      identity: jwt('id', clock.ms + 3_600_000),
+      refresh: 'refresh-ana',
+      meta: meta(),
+      slots: [slot(B1, jwt('b1', clock.ms + 3_600_000))],
+    });
+    const result = await changePassword(context(), cookies, {
+      currentPassword: 'antiga-senha',
+      newPassword: 'nova-senha-123',
+    });
+    expect(result.error).toBeUndefined();
+    expect(backend.count('changePassword')).toBe(1);
+    expect(applyWrites(cookies, result.writes).slots.size).toBe(0);
+    expect(written(result.writes, cookieNames.refresh)).toBeNull();
+    expect(JSON.stringify(result)).not.toContain('nova-senha-123');
+  });
+
+  it('a wrong current password is sent once, renewed once and passed through verbatim, keeping the session', async () => {
+    const { clock, backend, context } = setup();
+    backend.changePasswordHandler = () =>
+      fail(httpError('POST', '/user/change-password', 401, ['Senha incorreta.']));
+    const cookies = sessionCookies({
+      identity: jwt('id', clock.ms + 3_600_000),
+      refresh: 'refresh-ana',
+      meta: meta(),
+    });
+    const result = await changePassword(context(), cookies, {
+      currentPassword: 'errada',
+      newPassword: 'nova-senha-123',
+    });
+    expect(backend.count('changePassword')).toBe(1);
+    expect(backend.count('renew')).toBe(1);
+    expect(result.error).toMatchObject({
+      kind: 'refused',
+      status: 401,
+      messages: ['Senha incorreta.'],
+    });
+    expect(
+      result.writes.some((write) => write.name === cookieNames.refresh && write.value === null),
+    ).toBe(false);
+  });
+
+  it('a name change refused with 401 is never sent again; a profile read is, after one renewal', async () => {
+    const { clock, backend, context } = setup();
+    backend.updateProfileHandler = () =>
+      fail(httpError('PUT', '/user/profile', 401, ['Sessão expirada.']));
+    const cookies = sessionCookies({
+      identity: jwt('id', clock.ms + 3_600_000),
+      refresh: 'refresh-ana',
+      meta: meta(),
+    });
+    const saved = await syncProfile(context(), cookies, { name: 'Ana Renomeada' });
+    expect(backend.count('updateProfile')).toBe(1);
+    expect(backend.count('renew')).toBe(1);
+    expect(saved.error).toMatchObject({
+      kind: 'refused',
+      status: 401,
+      messages: ['Sessão expirada.'],
+    });
+    let reads = 0;
+    backend.profileHandler = () =>
+      ++reads === 1
+        ? fail(httpError('GET', '/user/profile', 401, ['Sessão expirada.']))
+        : ok({ name: 'Ana', email: 'ana@example.invalid' } as never);
+    const read = await syncProfile(context(), applyWrites(cookies, saved.writes), null);
+    expect(reads).toBe(2);
+    expect(read.error).toBeUndefined();
+  });
+
+  it('a saved name rewrites the session meta so every shell shows it; an unchanged one writes nothing new', async () => {
+    const { clock, backend, context } = setup();
+    const cookies = sessionCookies({
+      identity: jwt('id', clock.ms + 3_600_000),
+      refresh: 'refresh-ana',
+      meta: meta({
+        user: { userId: 'user-profile', name: 'Ana', email: 'perfil@example.invalid' },
+      }),
+    });
+    const saved = await syncProfile(context(), cookies, { name: 'Ana Renomeada' });
+    expect(saved.profile?.name).toBe('Ana Renomeada');
+    expect(saved.snapshot?.user?.name).toBe('Ana Renomeada');
+    expect(saved.writes.some((write) => write.name === cookieNames.meta)).toBe(true);
+    backend.profileName = 'Ana';
+    const read = await syncProfile(context(), cookies, null);
+    expect(read.writes.some((write) => write.name === cookieNames.meta)).toBe(false);
   });
 });

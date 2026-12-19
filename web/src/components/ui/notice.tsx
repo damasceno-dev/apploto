@@ -82,7 +82,9 @@ export function Notice({
       role={live === 'assertive' ? 'alert' : live === 'polite' ? 'status' : undefined}
       data-kind={kind}
       className={cn(
-        'flex gap-inline-md rounded-panel border border-border-default border-s-(length:--spacing-size-marker-width) bg-surface-default p-inset-notice outline-none',
+        // Large text on a narrow screen: the icon goes above the text (its basis no longer fits
+        // beside it) and the padding stops growing, so ordinary words are not cut.
+        'flex flex-wrap gap-inline-md rounded-panel border border-border-default border-s-(length:--spacing-size-marker-width) bg-surface-default p-[min(var(--spacing-inset-notice),4.5vw)] outline-none',
         rule,
         className,
       )}
@@ -92,7 +94,7 @@ export function Notice({
           <Icon large />
         </LineIcon>
       </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-stack-sm">
+      <div className="flex min-w-0 shrink grow basis-[10rem] flex-col gap-stack-sm break-words">
         <p className="type-body-strong text-text-primary">{title}</p>
         {children ? <div className="type-body text-text-secondary">{children}</div> : null}
         <ErrorMessages messages={messages} />

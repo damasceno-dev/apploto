@@ -499,7 +499,6 @@ export const forwardedOperations = [
   },
   { method: 'POST', path: '/user/forgot-password', authTier: 'anonymous', headers: [] },
   { method: 'GET', path: '/user/profile', authTier: 'identity', headers: [] },
-  { method: 'PUT', path: '/user/profile', authTier: 'identity', headers: [] },
   { method: 'POST', path: '/user/reset-password', authTier: 'anonymous', headers: [] },
 ] as const;
 
@@ -512,4 +511,5 @@ export const bffOwnedOperations = [
   'POST /user/google/sign-in',
   'POST /invitation/register',
   'POST /user/change-password',
+  'PUT /user/profile',
 ] as const;

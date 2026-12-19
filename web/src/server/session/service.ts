@@ -3,8 +3,13 @@ import { randomUUID } from 'node:crypto';
 import type {
   ApiError,
   AuthTier,
+  RequestChangePasswordJson,
+  RequestGoogleSignInJson,
+  RequestRegisterInvitationJson,
   RequestUserLoginJson,
   ResponseBranchSummaryJson,
+  ResponseUserLoginJson,
+  ResponseUserProfileJson,
 } from '@loto/api';
 import {
   anonymousSnapshot,
@@ -14,7 +19,7 @@ import {
 } from '@/lib/bff-protocol';
 import { isBranchId } from '@/lib/branch-route';
 import { routeBranch, routeTier, validateIntentPath } from '@/lib/route-policy';
-import type { AuthBackend } from './backend';
+import type { AuthBackend, BackendResult } from './backend';
 import {
   clearAllWrites,
   clearSlotWrites,
@@ -425,7 +430,154 @@ export async function login(
   cookies: SessionCookies,
   body: RequestUserLoginJson,
 ): Promise<SessionCommandResult> {
-  const result = await context.backend.login(body);
+  return startIdentity(context, cookies, await context.backend.login(body));
+}
+
+/**
+ * Continuar com Google (`POST /user/google/sign-in`): the same identity start as a password login.
+ * A refusal — `GOOGLE_LINK_PROOF_REQUIRED` included — passes through with its verbatim message and
+ * leaves the challenge unconsumed, so the browser can answer with the current password.
+ */
+export async function googleSignIn(
+  context: SessionContext,
+  cookies: SessionCookies,
+  body: RequestGoogleSignInJson,
+): Promise<SessionCommandResult> {
+  return startIdentity(context, cookies, await context.backend.googleSignIn(body));
+}
+
+/** Criar conta from an invitation (`POST /invitation/register`): joins, then signs in. */
+export async function registerInvitation(
+  context: SessionContext,
+  cookies: SessionCookies,
+  body: RequestRegisterInvitationJson,
+): Promise<SessionCommandResult> {
+  return startIdentity(context, cookies, await context.backend.registerInvitation(body));
+}
+
+/**
+ * Alterar senha. Success revokes every session of the account, so this browser's cookies are all
+ * cleared and its generation ended, exactly as Sair. A write is never sent twice: a 401 renews the
+ * session once and passes the server's answer through verbatim, for the person to send again.
+ */
+export async function changePassword(
+  context: SessionContext,
+  cookies: SessionCookies,
+  body: RequestChangePasswordJson,
+): Promise<SessionCommandResult> {
+  const sent = await withIdentity(context, cookies, 'write', (token) =>
+    context.backend.changePassword(token, body),
+  );
+  if (!sent.ok) return { snapshot: null, writes: sent.writes, error: sent.error };
+  return endSession(context, cookies);
+}
+
+export interface ProfileResult {
+  readonly profile: ResponseUserProfileJson | null;
+  /** The identity view after the name the server holds is written to the session. */
+  readonly snapshot: SessionSnapshot | null;
+  readonly writes: readonly CookieWrite[];
+  readonly error?: CommandError;
+}
+
+/**
+ * Minha conta: reads (`update` null) or changes the name, then keeps the session's display name in
+ * step with what the server answered, so the shell of every tab shows it.
+ */
+export async function syncProfile(
+  context: SessionContext,
+  cookies: SessionCookies,
+  update: { readonly name: string } | null,
+): Promise<ProfileResult> {
+  const meta = cookies.meta;
+  const sent = await withIdentity(context, cookies, update === null ? 'read' : 'write', (token) =>
+    update === null ? context.backend.profile(token) : context.backend.updateProfile(token, update),
+  );
+  if (!sent.ok) return { profile: null, snapshot: null, writes: sent.writes, error: sent.error };
+  if (meta === null) return { profile: sent.data, snapshot: null, writes: sent.writes };
+  const user = { userId: meta.user.userId, name: sent.data.name, email: sent.data.email };
+  const unchanged = user.name === meta.user.name && user.email === meta.user.email;
+  const next: SessionMeta = unchanged ? meta : { ...meta, user };
+  return {
+    profile: sent.data,
+    snapshot: snapshotOf(next, 'choose-branch'),
+    writes: unchanged
+      ? sent.writes
+      : [...sent.writes, { name: cookieNames.meta, value: encodeMeta(next) }],
+  };
+}
+
+type IdentityCall<T> =
+  | { readonly ok: true; readonly data: T; readonly writes: readonly CookieWrite[] }
+  | { readonly ok: false; readonly error: CommandError; readonly writes: readonly CookieWrite[] };
+
+/**
+ * One identity-tier call, with at most one forced renewal after a 401. Only a read is sent again
+ * after that renewal; a write keeps its first answer, so it is never replayed.
+ */
+async function withIdentity<T>(
+  context: SessionContext,
+  cookies: SessionCookies,
+  kind: 'read' | 'write',
+  call: (token: string) => Promise<BackendResult<T>>,
+): Promise<IdentityCall<T>> {
+  const writes: CookieWrite[] = [];
+  let current = cookies;
+  for (const force of [false, true]) {
+    const identity = await ensureCredentials(context, current, 'identity', { force, write: true });
+    writes.push(...identity.writes);
+    if (!identity.ok || identity.token === null) {
+      return {
+        ok: false,
+        error: { kind: 'credentials', failure: identity.ok ? 'session-lost' : identity.failure },
+        writes,
+      };
+    }
+    current = identity.cookies;
+    const result = await call(identity.token);
+    if (result.ok) return { ok: true, data: result.data, writes };
+    if (force || result.error.kind !== 'http' || result.error.status !== 401) {
+      return { ok: false, error: refusal(result.error), writes };
+    }
+    if (kind === 'write') {
+      const renewed = await ensureCredentials(context, current, 'identity', {
+        force: true,
+        write: true,
+      });
+      writes.push(...renewed.writes);
+      if (!renewed.ok || renewed.token === null) {
+        return {
+          ok: false,
+          error: { kind: 'credentials', failure: renewed.ok ? 'session-lost' : renewed.failure },
+          writes,
+        };
+      }
+      return { ok: false, error: refusal(result.error), writes };
+    }
+  }
+  return { ok: false, error: { kind: 'unconfirmed' }, writes };
+}
+
+/** Ends this browser's identity and every branch generation it held; clears every cookie. */
+function endSession(context: SessionContext, cookies: SessionCookies): SessionCommandResult {
+  const meta = cookies.meta;
+  if (meta !== null) {
+    endIdentity(context.registry, meta.sid, context.owner);
+    endScope(context.registry, meta.scope, context.owner);
+  }
+  for (const slot of cookies.slots.values()) endScope(context.registry, slot.gen, context.owner);
+  return { snapshot: anonymousSnapshot, writes: clearAllWrites(cookies) };
+}
+
+/**
+ * A command answered with tokens: start a new identity generation and end the previous one — with
+ * every branch session the previous identity held — then apply the membership rule.
+ */
+async function startIdentity(
+  context: SessionContext,
+  cookies: SessionCookies,
+  result: BackendResult<ResponseUserLoginJson>,
+): Promise<SessionCommandResult> {
   if (!result.ok) return { snapshot: null, writes: [], error: refusal(result.error) };
   const newId = context.newId ?? randomUUID;
   const previous = cookies.meta;
@@ -559,12 +711,7 @@ export async function logout(
       serverConfirmed = (await context.backend.logout(identity.token, refresh)).ok;
     }
   }
-  if (meta !== null) {
-    endIdentity(context.registry, meta.sid, context.owner);
-    endScope(context.registry, meta.scope, context.owner);
-  }
-  for (const slot of cookies.slots.values()) endScope(context.registry, slot.gen, context.owner);
-  return { snapshot: anonymousSnapshot, writes: clearAllWrites(cookies), serverConfirmed };
+  return { ...endSession(context, cookies), serverConfirmed };
 }
 
 /** A tab's view: the identity, plus one branch when `slot` is given (state `branch`). */

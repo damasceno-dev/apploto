@@ -1,5 +1,6 @@
 import { Card } from '@/components/ui/card';
 import { PasswordLogin } from '@/components/entry/password-login';
+import { googleProvider } from '@/server/account/google-provider';
 import { ThemeControl } from '@/theme/theme-control';
 
 export default function LoginPage() {
@@ -12,7 +13,7 @@ export default function LoginPage() {
       <main className="mx-auto flex max-w-dialog-max flex-col gap-stack-lg px-page-inline-compact py-page-block-start">
         <Card variant="sheet" eyebrow="Lotero">
           <h1 className="type-page-title">Entrar</h1>
-          <PasswordLogin />
+          <PasswordLogin google={googleProvider()} />
         </Card>
       </main>
     </>

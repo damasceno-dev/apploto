@@ -6,6 +6,7 @@ import {
   InvitationStatus,
   putBranchUsersBranchUserIdRole,
   type ResponseBranchUserJson,
+  type ResponseInvitationJson,
   type Role,
 } from '@loto/api';
 import { useGetBranchUsers, useGetInvitation, useGetOperator } from '@loto/api/queries';
@@ -44,6 +45,8 @@ import {
   useAdminCommand,
 } from './admin-kit';
 import { assignableRoles, countLabel, memberProtection } from './contracts';
+import { Button } from '@/components/ui/button';
+import { canReissue, InviteDialog, ReissueConfirm } from '@/components/team/invite-dialog';
 
 const heading = 'membros-heading';
 const pageSize = 25;
@@ -178,6 +181,7 @@ export function Members() {
             </ListRegion>
           ) : (
             <Invitations
+              actor={role}
               status={address.status}
               page={positiveInt(address.pagina, 1)}
               onChange={setAddress}
@@ -258,10 +262,12 @@ function RoleEditor({
 const statuses = Object.values(InvitationStatus);
 
 function Invitations({
+  actor,
   status,
   page,
   onChange,
 }: {
+  readonly actor: Role;
   readonly status: string;
   readonly page: number;
   readonly onChange: (next: { status?: string; pagina?: string }) => void;
@@ -273,6 +279,9 @@ function Invitations({
     { request: { client } },
   );
   const operators = useGetOperator({ request: { client } });
+  const toast = useToast();
+  const [inviting, setInviting] = useState(false);
+  const [reissuing, setReissuing] = useState<ResponseInvitationJson | null>(null);
   const data = invitations.data?.data;
   const operatorName = (id: string | null | undefined) =>
     id
@@ -287,8 +296,31 @@ function Invitations({
     <Section id="convites" title="Convites">
       <p className="type-body text-text-secondary">
         Um convite pendente não pode ser cancelado pela filial: ele vale até a data indicada.
-        Convidar e reenviar estarão disponíveis em uma próxima etapa.
+        Reenviar manda um novo link e invalida o anterior.
       </p>
+      <div>
+        <Button variant="primary" onClick={() => setInviting(true)}>
+          Convidar
+        </Button>
+      </div>
+      {inviting ? (
+        <InviteDialog
+          actor={actor}
+          onClose={() => setInviting(false)}
+          onInvited={(invitation) =>
+            toast.showSuccess(
+              invitation ? `Convite enviado para ${invitation.email}.` : 'Convite enviado.',
+            )
+          }
+        />
+      ) : null}
+      {reissuing ? (
+        <ReissueConfirm
+          invitation={reissuing}
+          onClose={() => setReissuing(null)}
+          onDone={() => toast.showSuccess(`Convite reenviado para ${reissuing.email}.`)}
+        />
+      ) : null}
       <div className={formMeasure}>
         <FormField label="Situação">
           <NativeSelect
@@ -329,6 +361,7 @@ function Invitations({
                     <Th>Situação</Th>
                     <Th>Válido até</Th>
                     <Th>Envio</Th>
+                    <Th>Ações</Th>
                   </tr>
                 </thead>
                 <tbody>
@@ -347,6 +380,19 @@ function Invitations({
                       </Td>
                       <Td>
                         <StatusBadge domain="mail-delivery-status" value={row.deliveryStatus} />
+                      </Td>
+                      <Td>
+                        {canReissue(actor, row) ? (
+                          <RowActions>
+                            <RowAction
+                              label="Reenviar"
+                              subject={row.email}
+                              onClick={() => setReissuing(row)}
+                            />
+                          </RowActions>
+                        ) : (
+                          '—'
+                        )}
                       </Td>
                     </tr>
                   ))}

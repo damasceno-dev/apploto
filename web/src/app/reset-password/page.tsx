@@ -1,5 +1,13 @@
+import { IdentitySheet } from '@/components/entry/identity-sheet';
+import { ResetPassword } from '@/components/account/reset-password';
+
+// The capability lives in the fragment, which never reaches a server; no referrer leaves the page.
 export const metadata = { referrer: 'no-referrer' as const };
-import { CapabilityAvailability } from '@/components/entry/capability-availability';
+
 export default function ResetPage() {
-  return <CapabilityAvailability title="Redefinir senha" />;
+  return (
+    <IdentitySheet title="Definir nova senha">
+      <ResetPassword />
+    </IdentitySheet>
+  );
 }

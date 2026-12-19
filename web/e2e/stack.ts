@@ -36,6 +36,8 @@ export interface StackState {
   readonly apiUrl: string;
   readonly mailUrl: string;
   readonly clockFile?: string;
+  /** Hex key of the fixture API host's test-only Google verifier (temporal stacks only). */
+  readonly googleKey?: string;
   readonly tokenMinutes: number;
   readonly users: {
     readonly operator: StackUser;
@@ -240,6 +242,7 @@ export async function startStack(): Promise<string> {
   const mailUrl = `http://127.0.0.1:${mailPort}`;
   const tokenMinutes = 1;
   const clockFile = path.join(directory, 'branch-clock.txt');
+  const googleKey = randomBytes(32).toString('hex');
   await writeFile(clockFile, 'real', { mode: 0o600 });
   const temporal = process.env.LOTO_WEB_E2E_TEMPORAL !== '0';
   const baseEnv = { ...process.env, DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1' };
@@ -319,6 +322,7 @@ export async function startStack(): Promise<string> {
         ? {
             LOTO_WEB_E2E_CLOCK_FILE: clockFile,
             LOTO_WEB_E2E_API_CONTENT_ROOT: path.join(repoRoot, 'server/server.API'),
+            LOTO_WEB_E2E_GOOGLE_KEY: googleKey,
           }
         : {}),
       ConnectionStrings__DefaultConnection: connection,
@@ -593,7 +597,7 @@ export async function startStack(): Promise<string> {
     apiUrl,
     mailUrl,
     tokenMinutes,
-    ...(temporal ? { clockFile } : {}),
+    ...(temporal ? { clockFile, googleKey } : {}),
     users,
     branches: { alfa: alfa.branchId, beta: beta.branchId, gama: gama.branchId },
     transaction: { accountId: account.id, transactionTypeId, operatorId },

@@ -1,6 +1,14 @@
+import type { ResponseGoogleChallengeJson, ResponseUserProfileJson } from '@loto/api';
 import { validateIntentPath } from '@/lib/route-policy';
-import { bffSessionPath, parseScope, type SessionSnapshot } from '@/lib/bff-protocol';
+import {
+  bffSessionPath,
+  commandHeader,
+  parseScope,
+  unansweredHeader,
+  type SessionSnapshot,
+} from '@/lib/bff-protocol';
 import { bffFetch } from '../bff-fetch';
+import { forgetUnanswered, rememberUnanswered, unansweredCommands } from './unanswered';
 
 /** A refused session command: the backend's status, verbatim messages and advisory `Retry-After`. */
 export interface SessionCommandFailure {
@@ -43,18 +51,46 @@ export async function readSession(
 // Every command declares the scope it was issued against (`declared`, null when signed out). The
 // BFF applies it only if that is still this browser's current scope; otherwise it is superseded.
 
+/**
+ * Sends one identity command once. It names itself and this tab's earlier commands that got no
+ * answer; with no answer of its own (nothing readable, or a 5xx) it joins them.
+ */
+async function send<T extends { readonly ok: true } | LogoutResult>(
+  path: string,
+  init: { readonly method: string; readonly body: string; readonly signal?: AbortSignal },
+  declared: string | null,
+  read: (response: Response) => Promise<T>,
+): Promise<T | SessionCommandFailure> {
+  const id = crypto.randomUUID();
+  const unanswered = unansweredCommands();
+  const headers: Record<string, string> = { ...jsonHeaders, [commandHeader]: id };
+  if (unanswered.length > 0) headers[unansweredHeader] = unanswered.join(',');
+  try {
+    const response = await bffFetch(`${bffSessionPath}${path}`, { ...init, headers }, declared);
+    if (!response.ok) {
+      if (response.status >= 500) rememberUnanswered(id);
+      return await failure(response);
+    }
+    const result = await read(response);
+    forgetUnanswered();
+    return result;
+  } catch (error) {
+    rememberUnanswered(id);
+    throw error;
+  }
+}
+
 /** The password is sent once in this request body and is not retained by this module. */
 export async function loginWithPassword(
   email: string,
   password: string,
   declared: string | null,
 ): Promise<SessionCommandResult> {
-  return settle(
-    await bffFetch(
-      `${bffSessionPath}/login`,
-      { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ email, password }) },
-      declared,
-    ),
+  return send(
+    '/login',
+    { method: 'POST', body: JSON.stringify({ email, password }) },
+    declared,
+    readSnapshot,
   );
 }
 
@@ -62,33 +98,136 @@ export async function selectBranch(
   branchId: string,
   declared: string | null,
 ): Promise<SessionCommandResult> {
-  return settle(
-    await bffFetch(
-      `${bffSessionPath}/branch`,
-      { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ branchId }) },
-      declared,
-    ),
+  return send(
+    '/branch',
+    { method: 'POST', body: JSON.stringify({ branchId }) },
+    declared,
+    readSnapshot,
   );
 }
 
 export async function logout(
   declared: string | null,
 ): Promise<LogoutResult | SessionCommandFailure> {
+  return send('/logout', { method: 'POST', body: '{}' }, declared, async (response) => {
+    const body = (await response.json()) as SessionSnapshot & { serverConfirmed: boolean };
+    const { serverConfirmed, ...snapshot } = body;
+    if (typeof serverConfirmed !== 'boolean' || !isSessionSnapshot(snapshot))
+      throw new Error('Invalid session response.');
+    return { snapshot, serverConfirmed };
+  });
+}
+
+/** Continuar com Google, step one: a challenge kept in memory for the one sign-in it starts. */
+export async function googleChallenge(): Promise<
+  { readonly ok: true; readonly challenge: ResponseGoogleChallengeJson } | SessionCommandFailure
+> {
   const response = await bffFetch(
-    `${bffSessionPath}/logout`,
+    `${bffSessionPath}/google/challenge`,
     { method: 'POST', headers: jsonHeaders, body: '{}' },
-    declared,
+    null,
   );
   if (!response.ok) return failure(response);
-  const body = (await response.json()) as SessionSnapshot & { serverConfirmed: boolean };
-  const { serverConfirmed, ...snapshot } = body;
-  if (typeof serverConfirmed !== 'boolean' || !isSessionSnapshot(snapshot))
-    throw new Error('Invalid session response.');
-  return { snapshot, serverConfirmed };
+  const body = (await response.json()) as Partial<ResponseGoogleChallengeJson>;
+  if (
+    typeof body.challengeId !== 'string' ||
+    typeof body.nonce !== 'string' ||
+    typeof body.state !== 'string' ||
+    typeof body.expiresAt !== 'string'
+  )
+    throw new Error('Invalid challenge response.');
+  return { ok: true, challenge: body as ResponseGoogleChallengeJson };
+}
+
+export interface GoogleSignInInput {
+  readonly challengeId: string;
+  readonly state: string;
+  readonly idToken: string;
+  readonly invitationToken?: string | null;
+  readonly name?: string | null;
+  readonly currentPassword?: string | null;
+}
+
+/** The Google credential (and any current password) is sent once and not retained here. */
+export async function googleSignIn(
+  input: GoogleSignInInput,
+  declared: string | null,
+): Promise<SessionCommandResult> {
+  return send('/google', { method: 'POST', body: JSON.stringify(input) }, declared, readSnapshot);
+}
+
+/** Criar conta from an invitation; the code and the password are sent once and not retained. */
+export async function registerInvitation(
+  input: { readonly token: string; readonly name: string; readonly password: string },
+  declared: string | null,
+): Promise<SessionCommandResult> {
+  return send(
+    '/invitation',
+    { method: 'POST', body: JSON.stringify(input) },
+    declared,
+    readSnapshot,
+  );
+}
+
+/** Alterar senha; success answers the signed-out state (every session of the account ended). */
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+  declared: string | null,
+): Promise<SessionCommandResult> {
+  return send(
+    '/password',
+    { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) },
+    declared,
+    readSnapshot,
+  );
+}
+
+export type ProfileResult =
+  | {
+      readonly ok: true;
+      readonly profile: ResponseUserProfileJson;
+      readonly snapshot: SessionSnapshot;
+    }
+  | SessionCommandFailure;
+
+/** Minha conta: the profile, read (`name` undefined) or with a new name. */
+export async function profile(
+  declared: string | null,
+  name?: string,
+  signal?: AbortSignal,
+): Promise<ProfileResult> {
+  if (name !== undefined) {
+    const body = JSON.stringify({ name });
+    return send('/profile', { method: 'PUT', body, signal }, declared, readProfile);
+  }
+  const response = await bffFetch(`${bffSessionPath}/profile`, { method: 'GET', signal }, declared);
+  return response.ok ? readProfile(response) : failure(response);
+}
+
+async function readProfile(response: Response): Promise<Extract<ProfileResult, { ok: true }>> {
+  const body = (await response.json()) as { profile?: unknown; snapshot?: unknown };
+  const answered = body.profile as Partial<ResponseUserProfileJson> | undefined;
+  if (
+    !answered ||
+    typeof answered.userId !== 'string' ||
+    typeof answered.name !== 'string' ||
+    typeof answered.email !== 'string' ||
+    typeof answered.isPlatformOperator !== 'boolean' ||
+    typeof answered.hasPassword !== 'boolean' ||
+    !isSessionSnapshot(body.snapshot)
+  )
+    throw new Error('Invalid profile response.');
+  return { ok: true, profile: answered as ResponseUserProfileJson, snapshot: body.snapshot };
 }
 
 async function settle(response: Response): Promise<SessionCommandResult> {
-  if (!response.ok) return failure(response);
+  return response.ok ? readSnapshot(response) : failure(response);
+}
+
+async function readSnapshot(
+  response: Response,
+): Promise<Extract<SessionCommandResult, { ok: true }>> {
   const snapshot: unknown = await response.json();
   if (!isSessionSnapshot(snapshot)) throw new Error('Invalid session response.');
   return { ok: true, snapshot };

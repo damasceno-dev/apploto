@@ -30,6 +30,8 @@ export interface DeviceState {
   scope: string | null;
   /** When `scope` was last set; 0 while this process has not committed a command for the browser. */
   touched: number;
+  /** The id of the command that left `scope` (`x-loto-command`), when it sent one. */
+  command: string | null;
 }
 
 /** One request's identity: its own generation changes never fence its own writes. */
@@ -152,20 +154,25 @@ function prune(registry: SessionRegistry): void {
 /**
  * Runs session commands of one browser one at a time, in arrival order. `run` receives the scope
  * the browser's last committed command left (undefined when this process has not seen the browser)
- * and returns the scope it leaves, so the next command can compare-and-swap against it.
+ * and returns the scope it leaves, so the next command can compare-and-swap against it. `command`
+ * is this command's own id, kept with the scope it leaves.
  */
 export async function serializeDevice<T>(
   registry: SessionRegistry,
   deviceId: string,
   run: (
     current: string | null | undefined,
+    touched: number,
+    committedBy: string | null,
   ) => Promise<{ value: T; scope: string | null | undefined }>,
+  command: string | null = null,
 ): Promise<T> {
   const state: DeviceState = registry.devices.get(deviceId) ?? {
     tail: Promise.resolve(),
     pending: 0,
     scope: null,
     touched: 0,
+    command: null,
   };
   let release!: () => void;
   const previous = state.tail;
@@ -174,10 +181,15 @@ export async function serializeDevice<T>(
   registry.devices.set(deviceId, state);
   await previous;
   try {
-    const { value, scope } = await run(state.touched > 0 ? state.scope : undefined);
+    const { value, scope } = await run(
+      state.touched > 0 ? state.scope : undefined,
+      state.touched,
+      state.command,
+    );
     if (scope !== undefined) {
       state.scope = scope;
       state.touched = registry.now();
+      state.command = command;
     }
     return value;
   } finally {
@@ -188,6 +200,53 @@ export async function serializeDevice<T>(
 }
 
 const deviceMemoryMs = endedGenerationMs;
+
+/**
+ * How long a committed scope outranks cookies that disagree with it when nobody reported its answer
+ * lost. An answer still on its way lands within moments; past this, the browser never received it.
+ */
+export const unreceivedAnswerMs = 30_000;
+
+export type CommandScopeVerdict =
+  | { readonly kind: 'run' }
+  | { readonly kind: 'superseded' }
+  /** The browser never received the answer that left `unreceived`: end it, then run on the cookies. */
+  | { readonly kind: 'unreceived'; readonly unreceived: string | null };
+
+/**
+ * Whether a session command may run for this browser. It runs when the scope the tab declared and
+ * the scope its cookies hold are both the scope the browser's last committed command left (or the
+ * cookies' scope, if this process has not seen the browser). When the tab and its cookies agree
+ * with each other but not with that committed scope, its answer never reached the browser if the tab
+ * names the very command that left it among those it got no answer to, or if the commit is older than
+ * {@link unreceivedAnswerMs}: the cookies are the browser's real state, and the unreceived scope is
+ * ended so its cookies can never authorize if they arrive.
+ * Any other mismatch is a stale tab: superseded.
+ */
+export function compareCommandScope(input: {
+  readonly current: string | null | undefined;
+  readonly touched: number;
+  readonly declared: string | null;
+  readonly cookie: string | null;
+  readonly now: number;
+  /** The command that left `current`, and the ones this tab says it got no answer to. */
+  readonly committedBy?: string | null;
+  readonly unanswered?: readonly string[];
+}): CommandScopeVerdict {
+  const { current, touched, declared, cookie, now, committedBy = null, unanswered = [] } = input;
+  const reportedLost = committedBy !== null && unanswered.includes(committedBy);
+  const authoritative = current === undefined ? cookie : current;
+  if (declared === authoritative && cookie === authoritative) return { kind: 'run' };
+  if (
+    current !== undefined &&
+    declared === cookie &&
+    current !== cookie &&
+    (reportedLost || now - touched >= unreceivedAnswerMs)
+  ) {
+    return { kind: 'unreceived', unreceived: current };
+  }
+  return { kind: 'superseded' };
+}
 
 function pruneDevices(registry: SessionRegistry): void {
   const now = registry.now();
