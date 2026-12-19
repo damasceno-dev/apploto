@@ -178,8 +178,10 @@ docker compose "${compose_args[@]}" exec -T postgres \
 SELECT pg_terminate_backend(pid)
 FROM pg_stat_activity
 WHERE datname IN ('${SERVER_DB_NAME}', '${staging_db}') AND pid <> pg_backend_pid();
+BEGIN;
 ALTER DATABASE "${SERVER_DB_NAME}" RENAME TO "${old_db}";
 ALTER DATABASE "${staging_db}" RENAME TO "${SERVER_DB_NAME}";
+COMMIT;
 SQL
 staging_created="false"
 

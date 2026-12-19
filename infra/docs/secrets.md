@@ -47,7 +47,7 @@ No real secret is ever committed to Git or baked into container images. Each env
 | `SERVER_SECURITY_MAIL_FROM` | API (`SecurityMail:From`) | When mail enabled | No | Host `.env` | Verified sender address on Registro.br domain. |
 | `SERVER_SECURITY_MAIL_USERNAME` | API (`SecurityMail:Username`) | When mail enabled | No | Host `.env` | `resend` for Resend SMTP. |
 | `SERVER_SECURITY_MAIL_PASSWORD` | API (`SecurityMail:Password`) | When mail enabled | **Yes** | Host `.env` + password manager | Resend API key. Empty placeholder until provider exists. |
-| `SERVER_GOOGLE_CLIENT_ID_WEB` | API (`GoogleIdentity:ClientIds:0`) | No | No | Host `.env` | Google OAuth Web Client ID. Empty keeps Google sign-in disabled. |
+| `SERVER_GOOGLE_CLIENT_ID_WEB` | API (`GoogleIdentity:ClientIds:0`) and Web (`LOTO_GOOGLE_CLIENT_ID`) | No | No | Host `.env` | Google OAuth Web Client ID. Empty keeps Google sign-in disabled. |
 | `SERVER_SENTRY_DSN` | API (`ErrorTracking:Dsn`) | No | **Yes** | Host `.env` + password manager | Sentry DSN. Empty keeps error tracking hook disabled. |
 | `WEB_SENTRY_DSN` | Web (planned) | No | No (public DSN) | Host `.env` | Planned browser Sentry DSN; not yet wired in `web/src/` (out of scope for this batch). |
 | `SERVER_IDEMPOTENCY_COORDINATION_LOCK_TIMEOUT_SECONDS` | API | No (5) | No | Host `.env` | Transaction-local PostgreSQL lock timeout for idempotency keys. |

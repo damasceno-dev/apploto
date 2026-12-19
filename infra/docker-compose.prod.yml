@@ -80,6 +80,7 @@ services:
       NODE_ENV: production
       LOTO_API_BASE_URL: http://api:8080
       LOTO_WEB_ORIGIN: ${LOTO_WEB_ORIGIN:?LOTO_WEB_ORIGIN is required}
+      LOTO_GOOGLE_CLIENT_ID: ${SERVER_GOOGLE_CLIENT_ID_WEB:-}
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:3000/entrar"]
       interval: 15s

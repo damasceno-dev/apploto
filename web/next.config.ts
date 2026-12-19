@@ -11,14 +11,16 @@ const styleguideBuild = process.env.LOTO_WEB_STYLEGUIDE === '1';
 export default function config(phase: string): NextConfig {
   const isDev = phase === PHASE_DEVELOPMENT_SERVER;
   const styleguide = styleguideBuild || isDev;
+  // Google Identity Services loads its script, style, requests and button frame from this path only.
+  const google = 'https://accounts.google.com/gsi/';
   const csp = [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
-    "style-src 'self' 'unsafe-inline'",
+    `script-src 'self' 'unsafe-inline' ${google}client${isDev ? " 'unsafe-eval'" : ''}`,
+    `style-src 'self' 'unsafe-inline' ${google}style`,
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    `connect-src 'self'${isDev ? ' ws: wss:' : ''}`,
-    "frame-src 'self' blob:",
+    `connect-src 'self' ${google}${isDev ? ' ws: wss:' : ''}`,
+    `frame-src 'self' blob: ${google}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
