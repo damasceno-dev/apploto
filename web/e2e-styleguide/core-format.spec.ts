@@ -2,6 +2,7 @@
 // `@loto/core` adapter. Values deliberately sit outside the old fixture tables. Server render vs
 // browser: the same core functions must produce byte-identical text (no hydration mismatch), the
 // exact code points, no date shift, and audit instants only in an explicit or the device zone.
+import { enumLabels } from '@loto/core';
 import { expect, test, type Page } from '@playwright/test';
 
 const NBSP = ' ';
@@ -229,7 +230,13 @@ test.describe('DatePicker and identifiers with core', () => {
     await expect(page.locator('#tokens-dominio [data-value="Days0To30"]').first()).toHaveText(
       '0–30 dias',
     );
-    await expect(page.getByTestId('enum-labels').locator('dt')).toHaveCount(25);
+    await expect(page.getByTestId('enum-labels').locator('dt')).toHaveText(Object.keys(enumLabels));
+    await expect(
+      page.locator('#tokens-dominio [data-value="PartiallySettled"]').first(),
+    ).toHaveText('Parcialmente liquidado');
+    await expect(page.locator('#tokens-dominio [data-value="InSafe"]').first()).toHaveText(
+      'No cofre',
+    );
   });
 });
 

@@ -1,4 +1,5 @@
 import 'server-only';
+import { forwardVisitor } from '../session/backend';
 import {
   bffApiPrefix,
   branchHeader,
@@ -193,6 +194,7 @@ async function dispatch(
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
+  forwardVisitor(request.headers, headers);
   if (token !== null) headers.set('authorization', `Bearer ${token}`);
   try {
     return await (config.fetch ?? globalThis.fetch)(targetUrl(config.apiBaseUrl, pathAndQuery), {

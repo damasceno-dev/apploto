@@ -169,7 +169,7 @@ public sealed class AccountSecurityHttpTest(ServerWebApplicationFactory factory)
         await factory.UpdateDb(async db =>
         {
             if (scenario == "expired")
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"PasswordResetTokens\" SET \"ExpiresAt\" = now() - interval '1 second' WHERE \"UserId\" = {user.Id}");
+                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"PasswordResetTokens\" SET \"ExpiresAt\" = {DateTime.UtcNow.AddSeconds(-1)} WHERE \"UserId\" = {user.Id}");
             if (scenario == "inactive") (await db.Users.FindAsync(user.Id))!.Active = false;
             if (scenario == "missing") db.PasswordResetTokens.RemoveRange(await db.PasswordResetTokens.Where(t => t.UserId == user.Id).ToListAsync());
         });

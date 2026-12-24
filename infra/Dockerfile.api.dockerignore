@@ -6,7 +6,9 @@
 !server/server.Application/**
 !server/server.Infrastructure/**
 !server/server.API/**
+!server/server.Cli/**
 **/bin
 **/obj
 **/appsettings.Staging.json
 **/appsettings.Production.json
+!infra/scripts/bootstrap-platform.sh

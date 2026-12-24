@@ -2,6 +2,9 @@
 	http_port 8080
 	https_port 8443
 	admin off
+	servers {
+		protocols h1 h2
+	}
 }
 
 # Web application site:
@@ -15,6 +18,7 @@
 	# Health endpoints forwarded directly to the API for uptime probes.
 	handle /health/* {
 		reverse_proxy api:8080 {
+			header_up X-Forwarded-For {remote_host}
 			header_up X-Forwarded-Proto {scheme}
 		}
 	}
@@ -22,6 +26,11 @@
 	# All web application traffic goes to the Next.js server (including /bff/*).
 	handle {
 		reverse_proxy web:3000 {
+			# Next reads the request policy to nonce its framework and hydration scripts.
+			header_up Content-Security-Policy "script-src 'nonce-{http.request.uuid}'"
+			header_down Content-Security-Policy "script-src 'self' 'unsafe-inline'" "script-src 'self' 'nonce-{http.request.uuid}'"
+			header_up X-Loto-Visitor {remote_host}
+			header_up X-Forwarded-For {remote_host}
 			header_up X-Forwarded-Proto {scheme}
 		}
 	}
@@ -36,6 +45,7 @@
 	encode zstd gzip
 
 	reverse_proxy api:8080 {
+		header_up X-Forwarded-For {remote_host}
 		header_up X-Forwarded-Proto {scheme}
 	}
 }

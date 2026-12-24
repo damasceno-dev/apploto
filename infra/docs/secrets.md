@@ -6,6 +6,10 @@ No real secret is ever committed to Git or baked into container images. Each env
 - [`infra/.env.staging.example`](../.env.staging.example)
 - [`infra/.env.production.example`](../.env.production.example)
 
+Compose mounts the database password, signing key and SMTP password as service secrets. Keep the SMTP variable defined even when empty. Recreate affected containers after rotation. Docker host administrators can still access secrets. The API launcher reads the files at startup, including for migrations and platform bootstrap.
+
+Deploy and rollback atomically update the image pair in the installation env file. Keep it writable by the deploy user and use the same file for restarts. After rollback, build under new tags and pass both explicitly to deploy. Never rebuild a pinned rollback tag. Set a unique public `LOTO_RELEASE_TAG` before building web images. The browser environment and release are build-time values.
+
 ## Variable catalog
 
 | Variable | Consumer | Required | Secret | Where it lives | Notes |
@@ -22,8 +26,7 @@ No real secret is ever committed to Git or baked into container images. Each env
 | `SERVER_DB_PASSWORD` | Postgres / API / scripts | Yes | **Yes** | Host `.env` + password manager | Unique random password per environment (`openssl rand -hex 24`). |
 | `SERVER_TOKEN_SIGNING_KEY` | API (`Token:SigningKey`) | Yes | **Yes** | Host `.env` + password manager | HMAC-SHA256 key, minimum 256 bits (`openssl rand -base64 48`). |
 | `SERVER_TOKEN_EXPIRATION_MINUTES` | API (`Token:ExpirationTimeInMinutes`) | Yes | No | Host `.env` | Default `60`. |
-| `SERVER_FORWARDED_KNOWN_NETWORK` | API (`ForwardedHeaders:KnownNetworks:0`) | No | No | Host `.env` | Docker bridge CIDR (`172.16.0.0/12`) so Caddy `X-Forwarded-For` is trusted. |
-| `SERVER_FORWARDED_KNOWN_NETWORK_2` | API (`ForwardedHeaders:KnownNetworks:1`) | No | No | Host `.env` | Secondary private CIDR (`10.0.0.0/8`). |
+| `LOTO_NETWORK_PREFIX` | Compose bridge and API trusted peers | No | No | Host `.env` | Three octets of a free private /24 per stack. Only web (.10) and Caddy (.11) are trusted. For an existing bridge, back up first, then use Compose down without volume removal and up with the same project name to recreate the network. |
 | `CADDY_SITE_ADDRESS` | Caddy | Yes | No | Host `.env` | `localhost` locally; real web domain (`app.<domain>`) on VPS. |
 | `CADDY_API_ADDRESS` | Caddy | Yes | No | Host `.env` | `api.localhost` locally; real mobile API domain (`api.<domain>` / `api-staging.<domain>`) on VPS. |
 | `CADDY_TLS` | Caddy | Yes | No | Host `.env` | `internal` locally; ACME contact email on VPS. |
@@ -49,7 +52,7 @@ No real secret is ever committed to Git or baked into container images. Each env
 | `SERVER_SECURITY_MAIL_PASSWORD` | API (`SecurityMail:Password`) | When mail enabled | **Yes** | Host `.env` + password manager | Resend API key. Empty placeholder until provider exists. |
 | `SERVER_GOOGLE_CLIENT_ID_WEB` | API (`GoogleIdentity:ClientIds:0`) and Web (`LOTO_GOOGLE_CLIENT_ID`) | No | No | Host `.env` | Google OAuth Web Client ID. Empty keeps Google sign-in disabled. |
 | `SERVER_SENTRY_DSN` | API (`ErrorTracking:Dsn`) | No | **Yes** | Host `.env` + password manager | Sentry DSN. Empty keeps error tracking hook disabled. |
-| `WEB_SENTRY_DSN` | Web (planned) | No | No (public DSN) | Host `.env` | Planned browser Sentry DSN; not yet wired in `web/src/` (out of scope for this batch). |
+| `WEB_SENTRY_DSN` | Web | No | No (public DSN) | Build and host `.env` | Public HTTPS DSN only. Rebuild the web image when changing or clearing it. Browser CSP and client destination are fixed at build time. Leave empty to disable. |
 | `SERVER_IDEMPOTENCY_COORDINATION_LOCK_TIMEOUT_SECONDS` | API | No (5) | No | Host `.env` | Transaction-local PostgreSQL lock timeout for idempotency keys. |
 | `SERVER_IDEMPOTENCY_CLEANUP_INTERVAL_HOURS` | API | No (24) | No | Host `.env` | Cadence of expired idempotency-row cleanup sweep. |
 | `SERVER_IDEMPOTENCY_CLEANUP_BATCH_SIZE` | API | No (500) | No | Host `.env` | Max rows deleted per cleanup batch. |

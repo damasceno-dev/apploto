@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 # Safe release rollback script:
 # 1. Requires explicit --confirm-rollback (or interactive TTY confirmation).
@@ -96,11 +97,22 @@ set +a
 STATE_DIR="${STATE_DIR:-${BACKUP_DIR:-/tmp/loto-deploy-state}/release-state}"
 state_file="${STATE_DIR}/last-release.env"
 
+mkdir -p "$STATE_DIR"
 if [[ -f "$state_file" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "$state_file"
-  set +a
+  # Treat release metadata as data, including backup paths containing spaces.
+  while IFS='=' read -r key value; do
+    case "$key" in
+      DEPLOY_STATUS|PREVIOUS_API_IMAGE|PREVIOUS_WEB_IMAGE|PRE_MIGRATION_BACKUP) printf -v "$key" '%s' "$value" ;;
+    esac
+  done < "$state_file"
+fi
+if [[ "${DEPLOY_STATUS:-}" == rolled_back && -z "$BACKUP_OVERRIDE" ]]; then
+  echo "Already rolled back. Refusing to overwrite subsequent writes."
+  exit 0
+fi
+if [[ ! "$SERVER_DB_NAME" =~ ^[a-zA-Z_][a-zA-Z0-9_]{0,30}$ || ! "$SERVER_DB_USERNAME" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]]; then
+  echo "Unsafe identifier or database name too long for staging and safety suffixes." >&2
+  exit 1
 fi
 
 ROLLBACK_API_IMAGE="${API_IMAGE_OVERRIDE:-${PREVIOUS_API_IMAGE:-}}"
@@ -136,7 +148,34 @@ staging_db="${SERVER_DB_NAME}_rollback_${ts}"
 old_db="${SERVER_DB_NAME}_pre_rollback_${ts}"
 staging_created="false"
 
+phase=verify
 cleanup_staging() {
+  local rc=$?
+  if (( rc != 0 )) && [[ "$phase" != verify ]]; then
+    # A lost connection at COMMIT is ambiguous. Only restart the original
+    # containers if the original database is positively identified.
+    local live_oid
+    live_oid="$(docker compose "${compose_args[@]}" exec -T postgres psql -U "$SERVER_DB_USERNAME" -d postgres -Atc "SELECT oid FROM pg_database WHERE datname='$SERVER_DB_NAME'" || true)"
+    if [[ -n "$original_oid" && "$live_oid" == "$original_oid" && "${DEPLOY_STATUS:-}" != in_progress ]]; then
+      rm -f "$pending"
+      echo "Original database still live. Restarting existing containers." >&2
+      docker compose "${compose_args[@]}" start api web >&2 || {
+        printf 'Retry: docker compose ' >&2
+        printf '%q ' "${compose_args[@]}" start api web >&2
+        printf '\n' >&2
+      }
+    elif [[ "$live_oid" == "$restored_oid" && -n "$restored_oid" ]]; then
+      echo "Swap committed. Preserve $old_db and $safety_backup. Fix readiness and start the restored release:" >&2
+      printf 'LOTO_API_IMAGE=%q LOTO_WEB_IMAGE=%q docker compose ' "$ROLLBACK_API_IMAGE" "$ROLLBACK_WEB_IMAGE" >&2
+      printf '%q ' "${compose_args[@]}" up -d --no-build --wait api web caddy >&2
+      printf '\n' >&2
+    else
+      echo "Check pg_database for $SERVER_DB_NAME. Original OID $original_oid, restored OID $restored_oid. Fix PostgreSQL and retry rollback only if the original OID is live." >&2
+    fi
+  fi
+  if [[ "${verify_created:-false}" == true ]]; then
+    docker compose "${compose_args[@]}" exec -T postgres dropdb -U "$SERVER_DB_USERNAME" "$verify_db" || echo "Remove verification database $verify_db manually." >&2
+  fi
   if [[ "$staging_created" == "true" ]]; then
     docker compose "${compose_args[@]}" exec -T postgres \
       psql -U "$SERVER_DB_USERNAME" -d postgres \
@@ -144,7 +183,45 @@ cleanup_staging() {
   fi
 }
 trap cleanup_staging EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
 
+db_oid() {
+  docker compose "${compose_args[@]}" exec -T postgres psql -U "$SERVER_DB_USERNAME" -d postgres -Atc "SELECT oid FROM pg_database WHERE datname='$1'"
+}
+
+pending="$STATE_DIR/rollback.pending"
+resume=false
+if [[ -f "$pending" ]]; then
+  {
+    read -r original_oid
+    read -r restored_oid
+    read -r saved_db
+    IFS= read -r safety_backup
+    read -r saved_api
+    read -r saved_web
+    IFS= read -r saved_backup
+  } < "$pending"
+  live_oid="$(db_oid "$SERVER_DB_NAME")"
+  if [[ -n "$live_oid" && "$live_oid" == "$restored_oid" ]]; then
+    if [[ "$saved_api" != "$ROLLBACK_API_IMAGE" || "$saved_web" != "$ROLLBACK_WEB_IMAGE" || "$saved_backup" != "$ROLLBACK_BACKUP" ]]; then
+      echo "Committed swap. Retry with --api-image $saved_api --web-image $saved_web --backup $saved_backup" >&2
+      exit 1
+    fi
+    [[ "$saved_db" =~ ^[a-zA-Z0-9_]+$ && "$(db_oid "$saved_db")" == "$original_oid" ]] || exit 1
+    old_db="$saved_db"
+    resume=true
+    phase=start
+    echo "Resuming after committed swap. Safety backup: $safety_backup"
+  elif [[ -z "$live_oid" || "$live_oid" != "$original_oid" ]]; then
+    echo "Unexpected live database OID. Preserve both databases and compare pg_database against $pending before recovery." >&2
+    exit 1
+  else
+    rm "$pending"
+  fi
+fi
+
+restore_and_swap() {
 echo "[rollback] Creating clean staging database '${staging_db}' (live database '${SERVER_DB_NAME}' is untouched)..."
 docker compose "${compose_args[@]}" exec -T postgres \
   psql -v ON_ERROR_STOP=1 -U "$SERVER_DB_USERNAME" -d postgres \
@@ -161,6 +238,11 @@ if ! "$SCRIPT_DIR/restore-db.sh" "${restore_args[@]}"; then
   exit 1
 fi
 
+original_oid="$(db_oid "$SERVER_DB_NAME")"
+restored_oid="$(db_oid "$staging_db")"
+[[ -n "$original_oid" && -n "$restored_oid" ]] || exit 1
+safety_backup=""
+phase=stop
 echo "[rollback] Staging database verified. Stopping api and web..."
 docker compose "${compose_args[@]}" stop api web
 
@@ -171,6 +253,21 @@ if [[ -n "$COMPOSE_PROJECT" ]]; then
 fi
 safety_backup="$("$SCRIPT_DIR/backup-db.sh" "${safety_backup_args[@]}")"
 echo "[rollback] Pre-rollback safety backup saved at: ${safety_backup}"
+
+# Prove the safety copy can be restored before touching the live database.
+verify_db="${SERVER_DB_NAME}_verify_${ts}"
+docker compose "${compose_args[@]}" exec -T postgres createdb -U "$SERVER_DB_USERNAME" "$verify_db"
+verify_created=true
+verify_args=("$ENV_FILE" "$safety_backup" --target-db "$verify_db" --compose-file "$COMPOSE_FILE")
+if [[ -n "$COMPOSE_PROJECT" ]]; then verify_args+=(--compose-project "$COMPOSE_PROJECT"); fi
+"$SCRIPT_DIR/restore-db.sh" "${verify_args[@]}"
+docker compose "${compose_args[@]}" exec -T postgres dropdb -U "$SERVER_DB_USERNAME" "$verify_db"
+verify_created=false
+
+# Persist the two OIDs before COMMIT so retrying can never replace later writes.
+pending_tmp="$(mktemp "${pending}.XXXXXX")"
+printf '%s\n' "$original_oid" "$restored_oid" "$old_db" "$safety_backup" "$ROLLBACK_API_IMAGE" "$ROLLBACK_WEB_IMAGE" "$ROLLBACK_BACKUP" > "$pending_tmp"
+mv "$pending_tmp" "$pending"
 
 echo "[rollback] Swapping staging database '${staging_db}' into '${SERVER_DB_NAME}'..."
 docker compose "${compose_args[@]}" exec -T postgres \
@@ -185,10 +282,17 @@ COMMIT;
 SQL
 staging_created="false"
 
+}
+if [[ "$resume" != true ]]; then
+  restore_and_swap
+fi
+
+"$SCRIPT_DIR/pin-images.sh" "$ENV_FILE" "$ROLLBACK_API_IMAGE" "$ROLLBACK_WEB_IMAGE"
+echo "[rollback] Pinned previous images in $ENV_FILE. Use explicit image tags for the next upgrade."
 echo "[rollback] Starting previous release (api=${ROLLBACK_API_IMAGE}, web=${ROLLBACK_WEB_IMAGE})..."
 LOTO_API_IMAGE="$ROLLBACK_API_IMAGE" \
 LOTO_WEB_IMAGE="$ROLLBACK_WEB_IMAGE" \
-  docker compose "${compose_args[@]}" up -d --no-build api web caddy
+  docker compose "${compose_args[@]}" up -d --wait --wait-timeout 150 --no-build api web caddy
 
 echo "[rollback] Verifying API readiness..."
 ready="false"
@@ -205,12 +309,8 @@ if [[ "$ready" != "true" ]]; then
   exit 1
 fi
 
-echo "[rollback] Dropping replaced database '${old_db}' (encrypted safety backup retained at '${safety_backup}')..."
-docker compose "${compose_args[@]}" exec -T postgres \
-  psql -v ON_ERROR_STOP=1 -U "$SERVER_DB_USERNAME" -d postgres \
-  -c "DROP DATABASE IF EXISTS \"${old_db}\";"
-
-cat > "$state_file" <<EOF
+state_tmp="$(mktemp "${state_file}.XXXXXX")"
+cat > "$state_tmp" <<EOF
 DEPLOY_STATUS=rolled_back
 PREVIOUS_API_IMAGE=${ROLLBACK_API_IMAGE}
 PREVIOUS_WEB_IMAGE=${ROLLBACK_WEB_IMAGE}
@@ -220,6 +320,13 @@ PRE_MIGRATION_BACKUP=${ROLLBACK_BACKUP}
 PRE_ROLLBACK_SAFETY_BACKUP=${safety_backup}
 ROLLED_BACK_AT_UTC=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 EOF
-chmod 600 "$state_file"
+mv "$state_tmp" "$state_file"
+
+rm -f "$pending"
+phase=verify
+echo "[rollback] Dropping replaced database after saving recovery state..."
+docker compose "${compose_args[@]}" exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -U "$SERVER_DB_USERNAME" -d postgres \
+  -c "DROP DATABASE IF EXISTS \"${old_db}\";"
 
 echo "[rollback] Rollback completed successfully. Safety backup of post-deploy writes: ${safety_backup}"

@@ -135,7 +135,7 @@ public class TimeEntryControllerDeactivateUnhappyPathTest(ServerWebApplicationFa
         {
             Id = Guid.NewGuid(),
             CreatedAt = DateTime.UtcNow,
-            Date = date ?? TodayUnspecified(),
+            Date = date ?? factory.BranchToday(),
             Status = TimeEntryStatus.Present,
             TotalHours = 8m,
             BalanceHours = 0.67m,
@@ -154,8 +154,8 @@ public class TimeEntryControllerDeactivateUnhappyPathTest(ServerWebApplicationFa
         return timeEntry;
     }
 
-    private static DateTime TodayUnspecified()
+    private DateTime TodayUnspecified()
     {
-        return DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Unspecified);
+        return DateTime.SpecifyKind(factory.BranchToday(), DateTimeKind.Unspecified);
     }
 }

@@ -84,7 +84,7 @@ public class DailyCloseControllerListHappyPathTest(ServerWebApplicationFactory f
         var otherClose = await factory.SeedDailyCloseAsync(
             branch.Id,
             account.Id,
-            date: DateTime.Today.AddDays(-1),
+            date: factory.BranchToday().AddDays(-1),
             submittedByOperatorId: otherOperator.Id);
 
         var payload = await GetListAsync("/session?mine=true", token);

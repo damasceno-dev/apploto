@@ -173,7 +173,7 @@ public class TransactionControllerUnhappyPathTest(ServerWebApplicationFactory fa
         var category = await factory.SeedCategoryAsync(branch.Id, "Entradas", Direction.In);
         var transactionType = await factory.SeedTransactionTypeAsync(category.Id);
 
-        var targetDate = DateTime.Today;
+        var targetDate = factory.BranchToday();
         await factory.SeedSettingAsync(branch.Id, lockDate: targetDate);
 
         var request = new RequestCreateTransactionJsonBuilder()
@@ -321,7 +321,7 @@ public class TransactionControllerUnhappyPathTest(ServerWebApplicationFactory fa
     {
         var (accountId, transactionTypeId, token) =
             await SeedInstallmentContextAsync("TxnInstallmentDates", SettlementRule.OperatorEnteredCheque);
-        var dueDate = DateTime.Today.AddDays(30);
+        var dueDate = factory.BranchToday().AddDays(30);
         var request = new RequestCreateTransactionInstallmentJsonBuilder()
             .WithTransactionTypeId(transactionTypeId)
             .WithAccountId(accountId)
@@ -399,7 +399,7 @@ public class TransactionControllerUnhappyPathTest(ServerWebApplicationFactory fa
             .WithValue(0.10m)
             .WithTransactionTypeId(transactionTypeId)
             .WithAccountId(accountId)
-            .WithAutoGeneration(6, DateTime.Today.AddDays(30))
+            .WithAutoGeneration(6, factory.BranchToday().AddDays(30))
             .Build();
 
         var httpResponse = await _client.PostAuthAsync("/transaction/installment", request, token);

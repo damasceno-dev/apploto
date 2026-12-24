@@ -6,7 +6,7 @@ Target host: one Hostinger KVM 2 VPS running Ubuntu 24.04 LTS, hosting the API, 
 
 1. Provision an Ubuntu 24.04 LTS VPS with your SSH public key installed for `root`.
 2. Register the domain at Registro.br and delegate DNS to Cloudflare.
-3. Point `app.<domain>` (web app + `/health/*`) and `api.<domain>` (mobile API) — and `staging.<domain>` / `api-staging.<domain>` if sharing the host — to the VPS public IPv4 address (DNS-only / gray cloud while Caddy issues Let's Encrypt certificates, or Cloudflare Full Strict once certificates are active).
+3. Point `app.<domain>` (web app + `/health/*`) and `api.<domain>` (mobile API) — and `staging.<domain>` / `api-staging.<domain>` if sharing the host — to the VPS public IPv4 address using DNS-only (gray cloud) permanently. Caddy must see the actual TCP peer for login limits. Do not enable proxying or publish AAAA records until distinct client addresses have been verified end to end.
 
 ## Bootstrap steps
 
@@ -44,10 +44,12 @@ cd /opt/loto/repo
 3. Build (or pull) the release images and deploy:
 
 ```bash
-docker build -f infra/Dockerfile.api -t loto-api:prod .
-docker build -f infra/Dockerfile.web -t loto-web:prod .
-docker build -f infra/Dockerfile.caddy -t loto-caddy:prod infra
-./infra/scripts/deploy.sh /opt/loto/prod/.env --compose-project loto-prod
+release=$(git rev-parse HEAD)
+env_file=/opt/loto/prod/.env
+LOTO_RELEASE_TAG="$release" LOTO_API_IMAGE="loto-api:$release" LOTO_WEB_IMAGE="loto-web:$release" \
+  docker compose --env-file "$env_file" -f infra/docker-compose.prod.yml build api web caddy
+./infra/scripts/deploy.sh "$env_file" --compose-project loto-prod \
+  --api-image "loto-api:$release" --web-image "loto-web:$release"
 ```
 
 4. Enable nightly encrypted backups and configure failure alerting:

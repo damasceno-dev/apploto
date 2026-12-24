@@ -18,7 +18,7 @@ public class TransactionControllerEditPreviewUnhappyPathTest(ServerWebApplicatio
     public async Task EditPreview_ShouldReturn401_WhenTokenIsMissing()
     {
         var request = new RequestUpdateTransactionJsonBuilder()
-            .WithDueDate(DateTime.UtcNow.Date.AddDays(1))
+            .WithDueDate(factory.BranchToday().AddDays(1))
             .Build();
 
         var httpResponse = await _client.PostAsync(
@@ -46,7 +46,7 @@ public class TransactionControllerEditPreviewUnhappyPathTest(ServerWebApplicatio
             direction: category.DefaultDirection,
             recordedByOperatorId: operatorContext.Id,
             createdByUserId: user.Id,
-            date: DateTime.UtcNow.Date);
+            date: factory.BranchToday());
         var request = new RequestUpdateTransactionJsonBuilder()
             .WithDueDate(transaction.Date.AddDays(1))
             .Build();
@@ -64,7 +64,7 @@ public class TransactionControllerEditPreviewUnhappyPathTest(ServerWebApplicatio
         var account = await factory.SeedAccountAsync(branch.Id, AccountType.Terminal);
         var category = await factory.SeedCategoryAsync(branch.Id, "Entradas", Direction.In);
         var transactionType = await factory.SeedTransactionTypeAsync(category.Id);
-        var transactionDate = DateTime.UtcNow.Date;
+        var transactionDate = factory.BranchToday();
         var transaction = await factory.SeedTransactionAsync(
             branchId: branch.Id,
             accountId: account.Id,
@@ -105,7 +105,7 @@ public class TransactionControllerEditPreviewUnhappyPathTest(ServerWebApplicatio
             direction: victimCategory.DefaultDirection,
             recordedByOperatorId: victimOperator.Id,
             createdByUserId: victimUser.Id,
-            date: DateTime.UtcNow.Date);
+            date: factory.BranchToday());
         var request = new RequestUpdateTransactionJsonBuilder()
             .WithDueDate(victimTransaction.Date.AddDays(1))
             .Build();
@@ -126,7 +126,7 @@ public class TransactionControllerEditPreviewUnhappyPathTest(ServerWebApplicatio
         var account = await factory.SeedAccountAsync(branch.Id, AccountType.Terminal);
         var category = await factory.SeedCategoryAsync(branch.Id, "Saídas", Direction.Out);
         var transactionType = await factory.SeedTransactionTypeAsync(category.Id);
-        var transactionDate = DateTime.UtcNow.Date.AddDays(-1);
+        var transactionDate = factory.BranchToday().AddDays(-1);
         var transaction = await factory.SeedTransactionAsync(
             branchId: branch.Id,
             accountId: account.Id,
@@ -164,7 +164,7 @@ public class TransactionControllerEditPreviewUnhappyPathTest(ServerWebApplicatio
             direction: category.DefaultDirection,
             recordedByOperatorId: operatorContext.Id,
             createdByUserId: user.Id,
-            date: DateTime.UtcNow.Date,
+            date: factory.BranchToday(),
             status: TransactionStatus.Cancelled);
         var request = new RequestUpdateTransactionJsonBuilder()
             .WithDueDate(transaction.Date.AddDays(1))

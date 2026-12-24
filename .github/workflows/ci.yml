@@ -133,6 +133,12 @@ jobs:
       - name: Run web unit tests
         run: pnpm --filter @loto/web test
 
+      - name: Install Google Chrome
+        run: pnpm --filter @loto/web exec playwright install --with-deps chrome
+
+      - name: Test component gallery
+        run: pnpm --filter @loto/web test:styleguide
+
       - name: Build web production bundle
         env:
           LOTO_API_BASE_URL: http://127.0.0.1:59999
@@ -175,3 +181,42 @@ jobs:
         run: |
           pnpm --filter @loto/mobile exec expo export --platform all --source-maps --output-dir dist/ci-proof
           pnpm --filter @loto/mobile exec node tooling/check-bundles.mjs dist/ci-proof --production
+
+  production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check infrastructure and document gates
+        run: |
+          shellcheck infra/scripts/*.sh infra/tests/*.sh
+          docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.9@sha256:a0383f60d92601e2694e24b24d37df7b6a40bed7cedbc447611c50009bf02d94
+          bash docs/test-loto-doc-sync.sh
+      - name: Build images and verify production login limits
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$(mktemp -d)"
+          file="$root/ci.env"
+          project="loto-ci-${GITHUB_RUN_ID}"
+          cat >"$file" <<ENV
+          ASPNETCORE_ENVIRONMENT=Production
+          LOTO_RELEASE_TAG=$GITHUB_SHA
+          LOTO_WEB_ORIGIN=https://localhost:18443
+          CADDY_HTTPS_PORT=18443
+          SERVER_DB_NAME=loto_ci
+          SERVER_DB_USERNAME=loto_ci
+          SERVER_DB_PASSWORD=$(openssl rand -hex 24)
+          SERVER_TOKEN_SIGNING_KEY=$(openssl rand -hex 48)
+          SERVER_SECURITY_MAIL_PASSWORD=
+          SERVER_LOGIN_CLIENT_FAILURE_LIMIT=2
+          SERVER_LOGIN_ACCOUNT_FAILURE_LIMIT=4
+          BACKUP_DIR=$root/backups
+          BACKUP_ENCRYPTION_KEY=$(openssl rand -hex 32)
+          ENV
+          stack=(docker compose --env-file "$file" -p "$project" -f infra/docker-compose.prod.yml)
+          trap '"${stack[@]}" down -v' EXIT
+          "${stack[@]}" build api web caddy
+          infra/scripts/deploy.sh "$file" --compose-project "$project"
+          infra/tests/production-headers.sh 18443
+          infra/tests/login-limits.sh "$project" 18443

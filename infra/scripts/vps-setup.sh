@@ -50,6 +50,7 @@ apt-get install -y --no-install-recommends \
   unattended-upgrades \
   apt-listchanges \
   openssl \
+  openssh-server \
   postgresql-client \
   sudo \
   unzip
@@ -89,6 +90,7 @@ ClientAliveInterval 300
 ClientAliveCountMax 2
 EOF
 
+install -d -m 0755 /run/sshd
 sshd -t
 effective_sshd="$(sshd -T)"
 for required_rule in \

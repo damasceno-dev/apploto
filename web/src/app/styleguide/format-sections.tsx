@@ -215,7 +215,7 @@ export function FormatSections() {
         </Example>
       </FormGrid>
       <ExpressionDemo />
-      <Example title="Rótulos dos 25 enums (cópia §5)">
+      <Example title={`Rótulos dos ${Object.keys(enumLabels).length} enums (cópia §5)`}>
         <dl className="grid grid-cols-1 gap-stack-sm medium:grid-cols-2" data-testid="enum-labels">
           {Object.entries(enumLabels).map(([name, labels]) => (
             <div key={name} className="flex flex-col gap-stack-xs">

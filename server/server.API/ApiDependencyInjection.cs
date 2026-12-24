@@ -1,3 +1,4 @@
+using server.Configuration;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.OpenApi;
 using server.Communication.Responses;
@@ -21,6 +22,7 @@ public static class ApiDependencyInjection
         services.AddHttpContextAccessor();
         services.Configure<JsonOptions>(options =>
         {
+            options.JsonSerializerOptions.Converters.Add(new UtcResponseConverter());
             options.AllowInputFormatterExceptionMessages = false;
             options.JsonSerializerOptions.Converters.Add(new DeclaredNameEnumJsonConverterFactory());
         });

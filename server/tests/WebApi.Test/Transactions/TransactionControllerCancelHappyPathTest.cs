@@ -87,9 +87,9 @@ public class TransactionControllerCancelHappyPathTest(ServerWebApplicationFactor
             category.Id,
             settlementRule: SettlementRule.OperatorEnteredCheque);
 
-        var firstDueDate = DateTime.Today.AddDays(30);
+        var firstDueDate = factory.BranchToday().AddDays(30);
         var createRequest = new RequestCreateTransactionInstallmentJsonBuilder()
-            .WithDate(DateTime.Today)
+            .WithDate(factory.BranchToday())
             .WithDescription("Cheque parcelado")
             .WithValue(300m)
             .WithTransactionTypeId(transactionType.Id)

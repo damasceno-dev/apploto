@@ -24,6 +24,9 @@ COPY web/ web/
 # Real runtime LOTO_API_BASE_URL and LOTO_WEB_ORIGIN are supplied at container start.
 ENV LOTO_API_BASE_URL="http://127.0.0.1:59999" \
     NEXT_TELEMETRY_DISABLED=1
+ARG LOTO_RELEASE_TAG=local
+ARG ASPNETCORE_ENVIRONMENT=Production
+ARG WEB_SENTRY_DSN=
 RUN pnpm --filter @loto/web build
 
 FROM base AS runtime

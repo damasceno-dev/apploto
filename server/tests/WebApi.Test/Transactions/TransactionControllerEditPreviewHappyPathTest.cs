@@ -101,7 +101,7 @@ public class TransactionControllerEditPreviewHappyPathTest(ServerWebApplicationF
         var category = await factory.SeedCategoryAsync(branch.Id, "Entradas", Direction.In);
         var transactionType = await factory.SeedTransactionTypeAsync(category.Id);
 
-        var transactionDate = DateTime.UtcNow.Date;
+        var transactionDate = factory.BranchToday();
         var transaction = await factory.SeedTransactionAsync(
             branchId: branch.Id,
             accountId: terminal.Id,

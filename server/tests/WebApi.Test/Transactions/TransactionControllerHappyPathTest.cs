@@ -29,7 +29,7 @@ public class TransactionControllerHappyPathTest(ServerWebApplicationFactory fact
         var transactionType = await factory.SeedTransactionTypeAsync(category.Id, settlementRule: SettlementRule.SameDay);
 
         var request = new RequestCreateTransactionJsonBuilder()
-            .WithDate(DateTime.Today)
+            .WithDate(factory.BranchToday())
             .WithTransactionTypeId(transactionType.Id)
             .WithAccountId(account.Id)
             .Build();
@@ -66,7 +66,7 @@ public class TransactionControllerHappyPathTest(ServerWebApplicationFactory fact
         var transactionType = await factory.SeedTransactionTypeAsync(category.Id, settlementRule: SettlementRule.SameDay);
 
         var request = new RequestCreateTransactionJsonBuilder()
-            .WithDate(DateTime.Today)
+            .WithDate(factory.BranchToday())
             .WithTransactionTypeId(transactionType.Id)
             .WithAccountId(account.Id)
             .WithSaveAsDraft(true)
@@ -90,7 +90,7 @@ public class TransactionControllerHappyPathTest(ServerWebApplicationFactory fact
         var transactionType = await factory.SeedTransactionTypeAsync(category.Id, settlementRule: SettlementRule.SameDay);
 
         var request = new RequestCreateTransactionJsonBuilder()
-            .WithDate(DateTime.Today)
+            .WithDate(factory.BranchToday())
             .WithTransactionTypeId(transactionType.Id)
             .WithAccountId(account.Id)
             .Build();
@@ -117,9 +117,9 @@ public class TransactionControllerHappyPathTest(ServerWebApplicationFactory fact
             category.Id,
             settlementRule: SettlementRule.OperatorEnteredCheque);
 
-        var firstDueDate = DateTime.Today.AddDays(30);
+        var firstDueDate = factory.BranchToday().AddDays(30);
         var request = new RequestCreateTransactionInstallmentJsonBuilder()
-            .WithDate(DateTime.Today)
+            .WithDate(factory.BranchToday())
             .WithDescription("Cheque da promoção")
             .WithValue(100.01m)
             .WithTransactionTypeId(transactionType.Id)
@@ -177,9 +177,9 @@ public class TransactionControllerHappyPathTest(ServerWebApplicationFactory fact
             category.Id,
             settlementRule: SettlementRule.OperatorEnteredCheque);
 
-        var firstDueDate = DateTime.Today.AddDays(30);
+        var firstDueDate = factory.BranchToday().AddDays(30);
         var request = new RequestCreateTransactionInstallmentJsonBuilder()
-            .WithDate(DateTime.Today)
+            .WithDate(factory.BranchToday())
             .WithValue(300m)
             .WithSaveAsDraft(true)
             .WithTransactionTypeId(transactionType.Id)
@@ -217,12 +217,12 @@ public class TransactionControllerHappyPathTest(ServerWebApplicationFactory fact
             settlementRule: SettlementRule.OperatorEnteredCheque);
 
         var request = new RequestCreateTransactionInstallmentJsonBuilder()
-            .WithDate(DateTime.Today)
+            .WithDate(factory.BranchToday())
             .WithValue(400m)
             .WithSaveAsDraft(true)
             .WithTransactionTypeId(transactionType.Id)
             .WithAccountId(account.Id)
-            .WithAutoGeneration(4, DateTime.Today.AddDays(30))
+            .WithAutoGeneration(4, factory.BranchToday().AddDays(30))
             .Build();
 
         var httpResponse = await _client.PostAuthAsync("/transaction/installment", request, token);
@@ -290,7 +290,7 @@ public class TransactionControllerHappyPathTest(ServerWebApplicationFactory fact
         await factory.SeedHolidayAsync(branch.Id, secondInstallmentSeed);
 
         var request = new RequestCreateTransactionInstallmentJsonBuilder()
-            .WithDate(DateTime.Today)
+            .WithDate(factory.BranchToday())
             .WithValue(200m)
             .WithTransactionTypeId(transactionType.Id)
             .WithAccountId(account.Id)
@@ -313,9 +313,9 @@ public class TransactionControllerHappyPathTest(ServerWebApplicationFactory fact
         persisted[1].DueDate.ShouldNotBe(secondInstallmentSeed);
     }
 
-    private static DateTime NextDayOfWeekFuture(DayOfWeek dayOfWeek)
+    private DateTime NextDayOfWeekFuture(DayOfWeek dayOfWeek)
     {
-        var result = DateTime.Today.AddDays(7);
+        var result = factory.BranchToday().AddDays(7);
         while (result.DayOfWeek != dayOfWeek)
         {
             result = result.AddDays(1);

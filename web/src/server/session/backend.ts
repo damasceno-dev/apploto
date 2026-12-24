@@ -1,4 +1,6 @@
 import 'server-only';
+import { isIP } from 'node:net';
+import { headers as requestHeaders } from 'next/headers';
 import {
   ApiError,
   createApiClient,
@@ -64,17 +66,30 @@ export interface AuthBackendConfig {
   readonly fetch?: typeof globalThis.fetch;
 }
 
+// Only enabled on the private Compose network. Caddy replaces this field with the
+// socket peer. Never interpret a browser's forwarded chain or cache a visitor on the singleton.
+export function forwardVisitor(source: Pick<Headers, 'get'>, target: Headers) {
+  target.delete('x-forwarded-for');
+  if (process.env.LOTO_CADDY_VISITOR !== '1') return;
+  const peer = source.get('x-loto-visitor');
+  if (peer && !peer.includes('%') && isIP(peer)) target.set('x-forwarded-for', peer);
+}
+
 export function createAuthBackend(config: AuthBackendConfig): AuthBackend {
   const client = (token: string | null): ApiClient =>
     createApiClient({
       baseUrl: config.baseUrl,
       getAccessToken: () => token,
-      fetch: (input, init) =>
-        (config.fetch ?? globalThis.fetch)(input, {
+      fetch: async (input, init) => {
+        const headers = new Headers(init?.headers);
+        if (process.env.LOTO_CADDY_VISITOR === '1') forwardVisitor(await requestHeaders(), headers);
+        return (config.fetch ?? globalThis.fetch)(input, {
           ...init,
+          headers,
           cache: 'no-store',
           redirect: 'manual',
-        }),
+        });
+      },
     });
 
   return {

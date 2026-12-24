@@ -34,9 +34,9 @@ public class TransactionControllerInstallmentPreviewHappyPathTest(ServerWebAppli
 
         var countBefore = await CountTransactionsAsync(branch.Id);
 
-        var firstDueDate = DateTime.Today.AddDays(30);
+        var firstDueDate = factory.BranchToday().AddDays(30);
         var request = new RequestCreateTransactionInstallmentJsonBuilder()
-            .WithDate(DateTime.Today)
+            .WithDate(factory.BranchToday())
             .WithDescription("Cheque preview")
             .WithValue(300.00m)
             .WithTransactionTypeId(transactionType.Id)
@@ -98,9 +98,9 @@ public class TransactionControllerInstallmentPreviewHappyPathTest(ServerWebAppli
 
         var countBefore = await CountTransactionsAsync(branch.Id);
 
-        var baseDueDate = DateTime.Today.AddDays(30);
+        var baseDueDate = factory.BranchToday().AddDays(30);
         var request = new RequestCreateTransactionInstallmentJsonBuilder()
-            .WithDate(DateTime.Today)
+            .WithDate(factory.BranchToday())
             .WithValue(400.00m)
             .WithTransactionTypeId(transactionType.Id)
             .WithAccountId(account.Id)
@@ -147,9 +147,9 @@ public class TransactionControllerInstallmentPreviewHappyPathTest(ServerWebAppli
             category.Id,
             settlementRule: SettlementRule.OperatorEnteredCheque);
 
-        var firstDueDate = DateTime.Today.AddDays(31);
+        var firstDueDate = factory.BranchToday().AddDays(31);
         var request = new RequestCreateTransactionInstallmentJsonBuilder()
-            .WithDate(DateTime.Today)
+            .WithDate(factory.BranchToday())
             .WithDescription("Parity test")
             .WithValue(100.01m)
             .WithTransactionTypeId(transactionType.Id)
@@ -196,7 +196,7 @@ public class TransactionControllerInstallmentPreviewHappyPathTest(ServerWebAppli
         var transactionType = await factory.SeedTransactionTypeAsync(
             category.Id, settlementRule: SettlementRule.OperatorEnteredCheque);
 
-        var date = DateTime.Today;
+        var date = factory.BranchToday();
         var firstDue = date.AddDays(30);
         var secondDue = date.AddDays(60);
         var thirdDue = date.AddDays(90);
@@ -248,11 +248,11 @@ public class TransactionControllerInstallmentPreviewHappyPathTest(ServerWebAppli
             category.Id, settlementRule: SettlementRule.OperatorEnteredCheque);
 
         var request = new RequestCreateTransactionInstallmentJsonBuilder()
-            .WithDate(DateTime.Today)
+            .WithDate(factory.BranchToday())
             .WithValue(300m)
             .WithTransactionTypeId(transactionType.Id)
             .WithAccountId(account.Id)
-            .WithAutoGeneration(3, DateTime.Today.AddDays(30))
+            .WithAutoGeneration(3, factory.BranchToday().AddDays(30))
             .Build();
 
         var httpResponse = await _client.PostAuthAsync("/transaction/installment/preview", request, token);
@@ -278,7 +278,7 @@ public class TransactionControllerInstallmentPreviewHappyPathTest(ServerWebAppli
             category.Id, settlementRule: SettlementRule.OperatorEnteredCheque);
         var client = await factory.SeedClientAsync(branch.Id, "Oca Client");
 
-        var date = DateTime.Today;
+        var date = factory.BranchToday();
         var asOfDate = date.AddDays(65);
         var request = new RequestCreateTransactionInstallmentJsonBuilder()
             .WithDate(date)
@@ -363,7 +363,7 @@ public class TransactionControllerInstallmentPreviewHappyPathTest(ServerWebAppli
         var transactionType = await factory.SeedTransactionTypeAsync(
             category.Id, settlementRule: SettlementRule.OperatorEnteredCheque, requiresTabAccountAndClient: true);
         var client = await factory.SeedClientAsync(branch.Id, "Fiado Client");
-        var date = DateTime.Today;
+        var date = factory.BranchToday();
         var asOfDate = date.AddDays(1);
         await factory.SeedTransactionAsync(
             branch.Id, tabAccount.Id, transactionType.Id, category.Id, Direction.Out,
@@ -404,7 +404,7 @@ public class TransactionControllerInstallmentPreviewHappyPathTest(ServerWebAppli
         await factory.SeedProductAsync(branch.Id, name: CashVarianceProductResolver.CashVarianceProductName);
         var countedProduct = await factory.SeedProductAsync(branch.Id);
 
-        var date = DateTime.Today;
+        var date = factory.BranchToday();
         // Submitted close: closing 500, no prior close → opening 0, no same-day ledger → variance 500.
         var close = await factory.SeedDailyCloseAsync(branch.Id, terminal.Id, date, DailyCloseStatus.Submitted);
         await factory.SeedDailyCloseItemAsync(close.Id, countedProduct.Id, value: 500m);
@@ -448,11 +448,11 @@ public class TransactionControllerInstallmentPreviewHappyPathTest(ServerWebAppli
             category.Id, settlementRule: SettlementRule.OperatorEnteredCheque);
 
         var request = new RequestCreateTransactionInstallmentJsonBuilder()
-            .WithDate(DateTime.Today)
+            .WithDate(factory.BranchToday())
             .WithValue(300m)
             .WithTransactionTypeId(transactionType.Id)
             .WithAccountId(terminal.Id)
-            .WithAutoGeneration(3, DateTime.Today.AddDays(30))
+            .WithAutoGeneration(3, factory.BranchToday().AddDays(30))
             .Build();
 
         var httpResponse = await _client.PostAuthAsync("/transaction/installment/preview", request, token);
@@ -475,7 +475,7 @@ public class TransactionControllerInstallmentPreviewHappyPathTest(ServerWebAppli
         var transactionType = await factory.SeedTransactionTypeAsync(
             category.Id, settlementRule: SettlementRule.OperatorEnteredCheque);
 
-        var date = DateTime.Today;
+        var date = factory.BranchToday();
         var asOfDate = date.AddDays(65);
         var request = new RequestCreateTransactionInstallmentJsonBuilder()
             .WithDate(date)

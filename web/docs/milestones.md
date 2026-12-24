@@ -755,7 +755,7 @@ Every case reads the API back after a write.
 | --- | --- | --- | --- |
 | 12.1 | Security headers in `web/next.config.ts` | Done (local) | `Content-Security-Policy`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Content-Type-Options: nosniff`, `Permissions-Policy`, and HTTPS-only `Strict-Transport-Security` (via `x-forwarded-proto: https`); verified on production build over both HTTPS (`https://localhost:18443`) and direct HTTP (no HSTS), and across the full `test:reports-proof` browser suite. |
 | 12.2 | Performance & accessibility budgets (Lighthouse) | Done (local, verified non-redirect) | Desktop Lighthouse 13.8.0 measured all 6 production screens with real authenticated sessions (including an opened `/fechamentos/{sessionId}` close-day screen and `/transacoes/nova`), asserting real `h1` headings and non-`/entrar` final URLs; all 6 screens passed every budget (Perf 99–100, A11y 100, LCP <= 907 ms, TBT 0 ms, CLS <= 0.013) with full JSON reports saved outside Git. |
-| 12.3 | Hosting & CI alignment | Done (local) | Non-root `infra/Dockerfile.web` (`user=node`) integrated in `infra/docker-compose.prod.yml` behind Caddy; `.github/workflows/ci.yml` and `.github/workflows/web-e2e.yml` pass `actionlint` and run standing gates + on-demand browser suite; `WEB_SENTRY_DSN` stays empty placeholder until account exists. |
+| 12.3 | Hosting & CI alignment | Done (local) | Non-root `infra/Dockerfile.web` (`user=node`) integrated in `infra/docker-compose.prod.yml` behind Caddy; `.github/workflows/ci.yml` and `.github/workflows/web-e2e.yml` pass `actionlint` and run standing gates + on-demand browser suite; `WEB_SENTRY_DSN` is optional. Rebuild after changing the public DSN to update the browser and CSP. |
 
 ### Performance & Accessibility Budgets (Lighthouse 13.8.0, production build, desktop)
 
@@ -777,9 +777,10 @@ No budget violations were found; no `web/src` edits were needed.
 - **Security headers proof (production build):**
   - Over HTTPS behind Caddy (`https://localhost:18443/entrar`): `Content-Security-Policy`, `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Content-Type-Options: nosniff`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
   - Over direct HTTP (`http://127.0.0.1:3000/entrar`): all security headers present **without** `Strict-Transport-Security`.
-- **Browser suite with headers enabled:** `pnpm --filter @loto/web test:reports-proof` passed **161/161** on the final source (0 failed, 0 skipped, 0 flaky; `B01–B20 and W01–W18: all required evidence verified`).
-- **Known gaps (out of scope — `web/src`):**
-  - `web/src/server/bff/forward.ts` does not forward `X-Forwarded-For` to the API, so all web users currently share one `ClientNetwork` login-throttle bucket (5 failures / 30 logins/min).
-  - `pnpm --filter @loto/web test:styleguide` fails on base `8375ea9` with a pre-existing SSR `TypeError` (`PayItemKind`) in `web/src/app/styleguide` (excluded from `ci.yml` until fixed in `web/src`).
-  - Browser Sentry SDK (`WEB_SENTRY_DSN`) is not wired in `web/src/` yet.
+- **Earlier browser baseline with headers enabled:** `pnpm --filter @loto/web test:reports-proof` passed **161/161** (0 failed, 0 skipped, 0 flaky; `B01–B20 and W01–W18: all required evidence verified`).
+- Gallery SSR renders all 54 enum groups. CI includes the Chrome gallery suite. All 31 Chrome gallery tests passed locally.
+- Browser and server error hooks passed two local receiver tests. Chrome also verified redaction for uncaught errors and rejected promises against a loopback receiver. Chrome confirmed release and environment tags and one event per category during a burst. No external receiver configured.
+- Typecheck, lint, formatting, 30 tooling tests, 475 unit tests and production builds with tracking enabled and disabled passed locally.
+- Public HTTPS responses passed per-request script nonce and protocol checks. Chrome owner sign-in passed behind Caddy. Keep DNS unproxied.
+- Caddy supplies the visitor address to both session and API forwarding. Production Compose passed seven login checks for distinct clients, forged headers and the shared account budget.
 - **Open external items (owner):** Provision Hostinger VPS, Registro.br domain, Cloudflare DNS, Sentry project, and execute hosted GitHub Actions runs after push.

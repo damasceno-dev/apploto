@@ -1,3 +1,4 @@
+import { errorStore } from './src/config/error-tracking.ts';
 import type { NextConfig } from 'next';
 import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
 
@@ -13,13 +14,15 @@ export default function config(phase: string): NextConfig {
   const styleguide = styleguideBuild || isDev;
   // Google Identity Services loads its script, style, requests and button frame from this path only.
   const google = 'https://accounts.google.com/gsi/';
+  const store = errorStore(process.env.WEB_SENTRY_DSN);
+  const receiver = store ? ` ${new URL(store).origin}` : '';
   const csp = [
     "default-src 'self'",
     `script-src 'self' 'unsafe-inline' ${google}client${isDev ? " 'unsafe-eval'" : ''}`,
     `style-src 'self' 'unsafe-inline' ${google}style`,
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    `connect-src 'self' ${google}${isDev ? ' ws: wss:' : ''}`,
+    `connect-src 'self' ${google}${receiver}${isDev ? ' ws: wss:' : ''}`,
     `frame-src 'self' blob: ${google}`,
     "object-src 'none'",
     "base-uri 'self'",
@@ -28,6 +31,11 @@ export default function config(phase: string): NextConfig {
   ].join('; ');
 
   return {
+    env: {
+      NEXT_PUBLIC_LOTO_ERROR_STORE: store,
+      NEXT_PUBLIC_LOTO_RELEASE: process.env.LOTO_RELEASE_TAG || 'local',
+      NEXT_PUBLIC_LOTO_ENVIRONMENT: process.env.ASPNETCORE_ENVIRONMENT || 'Production',
+    },
     transpilePackages: ['@loto/api', '@loto/core'],
     turbopack: {
       resolveAlias: {

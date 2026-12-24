@@ -1,13 +1,22 @@
 name: loto-prod
 
+x-log: &bounded-log
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "4"
+
 services:
   postgres:
+    mem_limit: 2g
+    logging: *bounded-log
     image: postgres:16-alpine
     restart: unless-stopped
+    secrets: [db_password]
     environment:
       POSTGRES_DB: ${SERVER_DB_NAME:?SERVER_DB_NAME is required}
       POSTGRES_USER: ${SERVER_DB_USERNAME:?SERVER_DB_USERNAME is required}
-      POSTGRES_PASSWORD: ${SERVER_DB_PASSWORD:?SERVER_DB_PASSWORD is required}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
     volumes:
       - loto-pg-data:/var/lib/postgresql/data
     healthcheck:
@@ -20,6 +29,8 @@ services:
       - internal
 
   api:
+    mem_limit: 2g
+    logging: *bounded-log
     image: ${LOTO_API_IMAGE:-loto-api:local}
     build:
       context: ..
@@ -28,14 +39,19 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    secrets: [db_password, signing_key, mail_password]
+    volumes:
+      - ./scripts/api-secrets.sh:/run/api-secrets.sh:ro
+    entrypoint: ["/bin/sh", "/run/api-secrets.sh"]
+    command: ["dotnet", "server.API.dll"]
     environment:
+      SERVER_DB_NAME: ${SERVER_DB_NAME}
+      SERVER_DB_USERNAME: ${SERVER_DB_USERNAME}
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       ASPNETCORE_HTTP_PORTS: "8080"
-      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${SERVER_DB_NAME};Username=${SERVER_DB_USERNAME};Password=${SERVER_DB_PASSWORD}"
-      Token__SigningKey: ${SERVER_TOKEN_SIGNING_KEY:?SERVER_TOKEN_SIGNING_KEY is required}
       Token__ExpirationTimeInMinutes: ${SERVER_TOKEN_EXPIRATION_MINUTES:-60}
-      ForwardedHeaders__KnownNetworks__0: ${SERVER_FORWARDED_KNOWN_NETWORK:-172.16.0.0/12}
-      ForwardedHeaders__KnownNetworks__1: ${SERVER_FORWARDED_KNOWN_NETWORK_2:-10.0.0.0/8}
+      ForwardedHeaders__KnownProxies__0: "${LOTO_NETWORK_PREFIX:-172.30.211}.10"
+      ForwardedHeaders__KnownProxies__1: "${LOTO_NETWORK_PREFIX:-172.30.211}.11"
       AccountSecurity__ApplicationUrl: ${SERVER_ACCOUNT_APPLICATION_URL:-${LOTO_WEB_ORIGIN}/}
       AccountSecurity__ResetMinutes: ${SERVER_ACCOUNT_RESET_MINUTES:-60}
       AccountSecurity__InvitationHours: ${SERVER_ACCOUNT_INVITATION_HOURS:-72}
@@ -50,7 +66,6 @@ services:
       SecurityMail__Port: ${SERVER_SECURITY_MAIL_PORT:-587}
       SecurityMail__From: ${SERVER_SECURITY_MAIL_FROM:-no-reply@loto.invalid}
       SecurityMail__Username: ${SERVER_SECURITY_MAIL_USERNAME:-}
-      SecurityMail__Password: ${SERVER_SECURITY_MAIL_PASSWORD:-}
       GoogleIdentity__ClientIds__0: ${SERVER_GOOGLE_CLIENT_ID_WEB:-}
       ErrorTracking__Dsn: ${SERVER_SENTRY_DSN:-}
       ErrorTracking__Environment: ${ASPNETCORE_ENVIRONMENT:-Production}
@@ -68,16 +83,24 @@ services:
       - internal
 
   web:
+    mem_limit: 1536m
+    logging: *bounded-log
     image: ${LOTO_WEB_IMAGE:-loto-web:local}
     build:
       context: ..
       dockerfile: infra/Dockerfile.web
+      args:
+        LOTO_RELEASE_TAG: ${LOTO_RELEASE_TAG:-local}
+        ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+        WEB_SENTRY_DSN: ${WEB_SENTRY_DSN:-}
     restart: unless-stopped
     depends_on:
       api:
         condition: service_healthy
     environment:
       NODE_ENV: production
+      WEB_SENTRY_DSN: ${WEB_SENTRY_DSN:-}
+      LOTO_CADDY_VISITOR: "1"
       LOTO_API_BASE_URL: http://api:8080
       LOTO_WEB_ORIGIN: ${LOTO_WEB_ORIGIN:?LOTO_WEB_ORIGIN is required}
       LOTO_GOOGLE_CLIENT_ID: ${SERVER_GOOGLE_CLIENT_ID_WEB:-}
@@ -88,9 +111,12 @@ services:
       retries: 5
       start_period: 20s
     networks:
-      - internal
+      internal:
+        ipv4_address: "${LOTO_NETWORK_PREFIX:-172.30.211}.10"
 
   caddy:
+    mem_limit: 256m
+    logging: *bounded-log
     image: ${LOTO_CADDY_IMAGE:-loto-caddy:local}
     build:
       context: .
@@ -115,7 +141,8 @@ services:
       - loto-caddy-data:/data
       - loto-caddy-config:/config
     networks:
-      - internal
+      internal:
+        ipv4_address: "${LOTO_NETWORK_PREFIX:-172.30.211}.11"
 
 volumes:
   loto-pg-data:
@@ -125,3 +152,14 @@ volumes:
 networks:
   internal:
     driver: bridge
+    ipam:
+      config:
+        - subnet: "${LOTO_NETWORK_PREFIX:-172.30.211}.0/24"
+
+secrets:
+  db_password:
+    environment: SERVER_DB_PASSWORD
+  signing_key:
+    environment: SERVER_TOKEN_SIGNING_KEY
+  mail_password:
+    environment: SERVER_SECURITY_MAIL_PASSWORD

@@ -26,7 +26,7 @@ public class DailyCloseControllerGetHappyPathTest(ServerWebApplicationFactory fa
         var dailyClose = await factory.SeedDailyCloseAsync(
             branch.Id,
             account.Id,
-            date: DateTime.Today,
+            date: factory.BranchToday(),
             submittedByOperatorId: op.Id);
         var item = await factory.SeedDailyCloseItemAsync(dailyClose.Id, product.Id, value: 250m);
 
@@ -63,7 +63,7 @@ public class DailyCloseControllerGetHappyPathTest(ServerWebApplicationFactory fa
         await factory.SeedProductAsync(
             branch.Id,
             CashVarianceProductResolver.CashVarianceProductName);
-        var dailyClose = await factory.SeedDailyCloseAsync(branch.Id, account.Id, date: DateTime.Today);
+        var dailyClose = await factory.SeedDailyCloseAsync(branch.Id, account.Id, date: factory.BranchToday());
 
         var httpResponse = await _client.GetAuthAsync($"/session/{dailyClose.Id}", token);
 
