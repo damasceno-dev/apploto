@@ -11,4 +11,6 @@ export interface ResponseSessionOpeningProposalItemJson {
   displayOrder: number;
   /** @nullable */
   value?: number | null;
+  /** @nullable */
+  isProductActive?: boolean | null;
 }

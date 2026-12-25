@@ -10,6 +10,7 @@ import {
   getOperator,
   getOperatorOperatorIdAccounts,
   type ResponseInvitationJson,
+  type Role,
 } from '@loto/api';
 import {
   useGetBranchUsers,
@@ -30,6 +31,9 @@ import { DetailList } from '@/components/ui/detail-list';
 import { Notice } from '@/components/ui/notice';
 import { LoadingRegion, Skeleton } from '@/components/ui/skeleton';
 import { Stepper, type StepStatus } from '@/components/ui/stepper';
+import { useToast } from '@/components/ui/toast';
+import { VisuallyHidden } from '@/components/ui/visually-hidden';
+import { canCancel, CancelInvitationConfirm } from './invite-dialog';
 import { usePendingInvitations } from './pending-invitations';
 
 type StepKey = 'access' | 'invitations' | 'accounts' | 'operator' | 'summary';
@@ -53,8 +57,8 @@ interface Retained {
 /**
  * **Desligar funcionário** from an operator (`/gestao/funcionarios/{id}/desligar`) or a membership
  * (`/gestao/membros/{id}/desligar`). The membership and the operator are resolved once from reads
- * and retained by id; every step then re-reads its own resource. Pending invitations are listed
- * without a cancel action (gap AC). Nothing is ever inferred from a name.
+ * and retained by id; every step then re-reads its own resource. Pending invitations can be
+ * cancelled under the sending role matrix (gap AC). Nothing is ever inferred from a name.
  */
 export function Offboard() {
   const client = useScopedApiClient();
@@ -155,7 +159,11 @@ export function Offboard() {
               onDone={(result) => finish('access', result)}
             />
           ) : step === 'invitations' ? (
-            <InvitationsStep retained={retained} onNext={() => finish('invitations', 'done')} />
+            <InvitationsStep
+              retained={retained}
+              actor={snapshot.branch!.role}
+              onNext={() => finish('invitations', 'done')}
+            />
           ) : step === 'accounts' ? (
             <AccountsStep retained={retained} onDone={(result) => finish('accounts', result)} />
           ) : step === 'operator' ? (
@@ -287,12 +295,16 @@ function usePendingFor(retained: Retained) {
 
 function InvitationsStep({
   retained,
+  actor,
   onNext,
 }: {
   readonly retained: Retained;
+  readonly actor: Role;
   readonly onNext: () => void;
 }) {
   const { read, items } = usePendingFor(retained);
+  const [cancelling, setCancelling] = useState<ResponseInvitationJson | null>(null);
+  const toast = useToast();
   return (
     <div className="flex flex-col gap-stack-md">
       {read.isError ? (
@@ -301,19 +313,35 @@ function InvitationsStep({
         <p className="type-body">Nenhum convite pendente para esta pessoa.</p>
       ) : (
         <>
-          <ul className="flex flex-col gap-stack-xs">
+          <ul className="flex flex-col gap-stack-sm">
             {items.map((row) => (
-              <li key={row.id}>
-                {row.email} · {roleLabels[row.role]} · válido até{' '}
-                <AuditInstant value={row.expiresAt} />
+              <li key={row.id} className="flex flex-wrap items-center gap-inline-sm">
+                {/* A long e-mail wraps instead of widening the page (375 px at 200% text). */}
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {row.email} · {roleLabels[row.role]} · válido até{' '}
+                  <AuditInstant value={row.expiresAt} />
+                </span>
+                {canCancel(actor, row) ? (
+                  <Button variant="secondary" onClick={() => setCancelling(row)}>
+                    Cancelar convite<VisuallyHidden> para {row.email}</VisuallyHidden>
+                  </Button>
+                ) : null}
               </li>
             ))}
           </ul>
           <p className="type-body text-text-secondary">
-            Convites pendentes não podem ser cancelados; eles expiram na data indicada.
+            Enquanto valer, um convite ainda dá acesso a esta pessoa. Cancelar convite faz o link
+            deixar de valer agora.
           </p>
         </>
       )}
+      {cancelling ? (
+        <CancelInvitationConfirm
+          invitation={cancelling}
+          onClose={() => setCancelling(null)}
+          onDone={() => toast.showSuccess(`Convite para ${cancelling.email} cancelado.`)}
+        />
+      ) : null}
       <div>
         <Button variant="primary" onClick={onNext}>
           Continuar

@@ -2,8 +2,11 @@ namespace server.Application.Services.Transactions;
 
 public sealed class BranchClock : IBranchClock
 {
+    /// <summary>The IANA zone every branch-local date and time is computed in (published on GET /branch/current).</summary>
+    public const string TimeZoneId = "America/Sao_Paulo";
+
     private static readonly TimeZoneInfo BranchTimeZone =
-        TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo");
+        TimeZoneInfo.FindSystemTimeZoneById(TimeZoneId);
 
     public DateTime UtcNow()
     {

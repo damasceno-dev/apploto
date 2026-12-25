@@ -11,6 +11,13 @@ public interface IDailyClosesRepository
     Task<DailyClose?> GetByIdAndBranchIdAsNoTracking(Guid id, Guid branchId, CancellationToken ct = default);
 
     /// <summary>
+    /// Active closes of the branch that are not Approved and hold a saved (active) count for the product, ordered by
+    /// date, account name and id.
+    /// </summary>
+    Task<IReadOnlyList<server.Domain.Models.ProductUsageCloseRow>> ListUnapprovedCountingProductAsNoTracking(
+        Guid branchId, Guid productId, CancellationToken ct = default);
+
+    /// <summary>
     /// The session root alone, tracked, for a revision bump: the instance already tracked by this unit of work (an
     /// added inline start included) when there is one, otherwise loaded. Null when missing or foreign.
     /// </summary>

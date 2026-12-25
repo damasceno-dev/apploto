@@ -7,13 +7,20 @@ import {
   postPlatformOnboardingRequestIdReissueOwnerInvitation,
   type RequestOperateBranchJson,
   type ResponseOperatedOnboardingJson,
+  type ApiErrorCode,
 } from '@loto/api';
+import { useGetPlatformOnboarding } from '@loto/api/queries';
 import { formatCnpj, formatPhone } from '@loto/core';
 import { AuditInstant } from '@/client/format/audit-instant';
-import { classifyMutationError, type MutationFailure } from '@/client/mutations/classify';
+import {
+  classifyMutationError,
+  failureCode,
+  type MutationFailure,
+} from '@/client/mutations/classify';
 import { useScopedApiClient } from '@/client/query/scoped-query-provider';
 import { useSession } from '@/client/session/session-provider';
 import type { StoragePartition } from '@/client/storage/partition';
+import { Pager } from '@/components/reports/report-kit';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -28,16 +35,14 @@ import {
   clearSubmission,
   clearWizard,
   emptyWizard,
-  loadKnown,
+  forgetDeviceList,
   loadSubmission,
   loadWizard,
   platformPartition,
-  remember,
   saveSubmission,
   saveWizard,
   stepProblems,
   toRequest,
-  type KnownOnboarding,
   type WizardInput,
 } from './platform-store';
 
@@ -46,6 +51,7 @@ type View =
   | { readonly kind: 'wizard' }
   | { readonly kind: 'result'; readonly onboarding: ResponseOperatedOnboardingJson };
 
+const listPageSize = 20;
 const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A definite failure, phrased for this area; 403 means the platform access is gone. */
@@ -87,8 +93,8 @@ function FailureNotice({ failure }: { readonly failure: MutationFailure }) {
 }
 
 /**
- * **Plataforma** (platform operators): Nova lotérica, Consultar por código and the onboardings this
- * device created or looked up (gap AB: there is no server list). It never opens tenant data.
+ * **Plataforma** (platform operators): Nova lotérica, Consultar por código and the server's paged
+ * list of every onboarding, newest first (gap AB). It never opens tenant data.
  */
 export function Platform() {
   const { snapshot } = useSession();
@@ -128,11 +134,7 @@ export function Platform() {
           onLeave={() => go({ kind: 'home' })}
         />
       ) : (
-        <Result
-          partition={partition}
-          onboarding={view.onboarding}
-          onBack={() => go({ kind: 'home' })}
-        />
+        <Result onboarding={view.onboarding} onBack={() => go({ kind: 'home' })} />
       )}
     </div>
   );
@@ -152,18 +154,21 @@ function Home({
   const [codeError, setCodeError] = useState<string | null>(null);
   const [failure, setFailure] = useState<MutationFailure | null>(null);
   const [busy, setBusy] = useState(false);
-  const [known] = useState(() => loadKnown(partition));
+  const [page, setPage] = useState(1);
+  const list = useGetPlatformOnboarding(
+    { Page: page, PageSize: listPageSize },
+    { request: { client } },
+  );
+  const listed = list.data?.data;
+  // Earlier builds kept a device-only list; the server's list replaces it.
+  useEffect(() => {
+    forgetDeviceList(partition);
+  }, [partition]);
   const lookup = async (requestId: string) => {
     setBusy(true);
     setFailure(null);
     try {
       const read = await getPlatformOnboardingRequestId(requestId, { client });
-      remember(partition, {
-        requestId,
-        branchName: read.data.branchName,
-        ownerEmail: read.data.ownerEmail,
-        at: new Date().toISOString(),
-      });
       onOpen(read.data);
     } catch (error) {
       setFailure(classifyMutationError(error));
@@ -219,40 +224,71 @@ function Home({
           <FailureNotice failure={failure} />
         )
       ) : null}
-      <section className="flex flex-col gap-stack-sm" aria-labelledby="cadastros-dispositivo">
-        <h3 id="cadastros-dispositivo" className="type-body-strong">
-          Cadastros feitos neste dispositivo
+      <section className="flex flex-col gap-stack-sm" aria-labelledby="cadastros-servidor">
+        <h3 id="cadastros-servidor" className="type-body-strong">
+          Cadastros feitos
         </h3>
         <p className="type-helper text-text-secondary">
-          Esta lista mostra apenas os cadastros feitos ou consultados neste dispositivo.
+          Todos os cadastros de lotéricas, do mais recente para o mais antigo. Esta lista não dá
+          acesso aos dados das lotéricas.
         </p>
-        {known.length === 0 ? (
-          <p className="type-body">Nenhum cadastro neste dispositivo.</p>
+        {list.isError ? (
+          <Notice kind="danger" title="Não foi possível ler os cadastros." live="assertive">
+            <Button variant="secondary" onClick={() => void list.refetch()}>
+              Tentar ler de novo
+            </Button>
+          </Notice>
+        ) : !listed ? (
+          <p role="status" className="type-body">
+            Carregando cadastros…
+          </p>
+        ) : listed.items.length === 0 ? (
+          <p className="type-body">
+            {listed.totalCount > 0 ? 'Nenhum cadastro nesta página.' : 'Nenhum cadastro ainda.'}
+          </p>
         ) : (
-          <ul className="flex flex-col gap-stack-sm">
-            {known.map((row: KnownOnboarding) => (
-              <li
-                key={row.requestId}
-                className="flex flex-wrap items-center justify-between gap-inline-md border-b border-border-subtle pb-stack-sm"
-              >
-                <span className="flex min-w-0 flex-col">
-                  <span className="type-body-strong">{row.branchName}</span>
-                  <span className="type-helper text-text-secondary">
-                    Responsável: {row.ownerEmail} · <AuditInstant value={row.at} />
-                  </span>
-                </span>
-                <Button
-                  size="small"
-                  variant="secondary"
-                  aria-label={`Ver: ${row.branchName}`}
-                  disabled={busy}
-                  onClick={() => void lookup(row.requestId)}
+          <>
+            <ul className="flex flex-col gap-stack-sm" aria-label="Cadastros feitos">
+              {listed.items.map((row) => (
+                <li
+                  key={row.requestId}
+                  className="flex flex-wrap items-center justify-between gap-inline-md border-b border-border-subtle pb-stack-sm"
                 >
-                  Ver
-                </Button>
-              </li>
-            ))}
-          </ul>
+                  <span className="flex min-w-0 flex-col">
+                    <span className="type-body-strong">{row.branchName}</span>
+                    <span className="type-helper text-text-secondary">
+                      Criado em <AuditInstant value={row.createdAt} /> · Responsável:{' '}
+                      <span className="break-all">{row.ownerEmail}</span>
+                    </span>
+                    <span className="flex flex-wrap items-center gap-inline-sm type-helper">
+                      Convite do responsável:{' '}
+                      <StatusBadge domain="invitation-status" value={row.ownerInvitationStatus} />
+                    </span>
+                  </span>
+                  <Button
+                    size="small"
+                    variant="secondary"
+                    aria-label={`Ver: ${row.branchName}`}
+                    disabled={busy}
+                    onClick={() => void lookup(row.requestId)}
+                  >
+                    Ver
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            {listed.totalCount > listed.pageSize ? (
+              <Pager
+                page={listed.page}
+                pageSize={listed.pageSize}
+                totalCount={listed.totalCount}
+                totalPages={Math.ceil(listed.totalCount / listed.pageSize)}
+                label="cadastros"
+                busy={list.isFetching}
+                onPage={setPage}
+              />
+            ) : null}
+          </>
         )}
       </section>
     </>
@@ -319,12 +355,6 @@ function Wizard({
     setFailure(null);
     try {
       const result = await postPlatformOnboarding(request, { client });
-      remember(partition, {
-        requestId: result.data.requestId,
-        branchName: result.data.branchName,
-        ownerEmail: result.data.ownerEmail,
-        at: new Date().toISOString(),
-      });
       clearWizard(partition);
       onCreated(result.data);
     } catch (error) {
@@ -335,7 +365,7 @@ function Wizard({
         classified.kind === 'not-sent' ||
         classified.kind === 'rate-limited' ||
         classified.kind === 'auth-refused' ||
-        (classified.kind === 'conflict' && !isRequestConflict(classified.messages))
+        (classified.kind === 'conflict' && !isRequestConflict(classified))
       ) {
         // Nothing was created: the input becomes editable and the next send mints a new id.
         clearFrozen();
@@ -592,7 +622,7 @@ function Wizard({
                   </p>
                 </Notice>
               ) : null}
-              {failure?.kind === 'conflict' && frozen && isRequestConflict(failure.messages) ? (
+              {failure?.kind === 'conflict' && frozen && isRequestConflict(failure) ? (
                 <Notice
                   kind="danger"
                   title="Este código de cadastro já foi usado com outros dados."
@@ -630,12 +660,11 @@ function Wizard({
 }
 
 /**
- * The server's ONBOARDING_REQUEST_CONFLICT text: the one 409 that says this id is already used (the
- * contract carries no machine code). Any other 409 created nothing.
+ * ONBOARDING_REQUEST_CONFLICT (spec §6.15): the one 409 that says this id is already used. Any other
+ * 409 created nothing. The message shown stays the server's.
  */
-const requestConflictText = 'Esta solicitação de cadastro já foi utilizada com dados diferentes.';
-const isRequestConflict = (messages: readonly string[]) =>
-  messages.some((message) => message === requestConflictText);
+const isRequestConflict = (failure: { readonly code?: string | null }) =>
+  failureCode(failure) === ('ONBOARDING_REQUEST_CONFLICT' satisfies ApiErrorCode);
 
 function Rows<T>({
   locked,
@@ -792,11 +821,9 @@ function Review({
 }
 
 function Result({
-  partition,
   onboarding: initial,
   onBack,
 }: {
-  readonly partition: StoragePartition;
   readonly onboarding: ResponseOperatedOnboardingJson;
   readonly onBack: () => void;
 }) {
@@ -847,14 +874,6 @@ function Result({
       setBusy(false);
     }
   };
-  useEffect(() => {
-    remember(partition, {
-      requestId: onboarding.requestId,
-      branchName: onboarding.branchName,
-      ownerEmail: onboarding.ownerEmail,
-      at: new Date().toISOString(),
-    });
-  }, [partition, onboarding]);
   return (
     <>
       <h2 id="plataforma-view" tabIndex={-1} className="type-section-title outline-none">

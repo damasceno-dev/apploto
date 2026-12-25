@@ -38,6 +38,11 @@ public class DeactivateTimeEntryUseCase(
 
         // Repo's GetByIdAndBranchId already filters Active = true, so already-inactive
         // rows surface as 404 — same convention as M2 Operator deactivate.
+        var entryKey = await timeEntriesRepository.GetByIdAndBranchIdAsNoTracking(timeEntryId, branchUser.BranchId)
+            ?? throw new NotFoundException(ResourcesErrorMessages.TIMEENTRY_NOT_FOUND);
+        if (await coordination.TryLockEmployeeDay(entryKey.OperatorId, entryKey.Date, ct) is false)
+            throw new ConflictException(ResourcesErrorMessages.TIMEENTRY_COORDINATION_BUSY);
+
         var timeEntry = await timeEntriesRepository.GetByIdAndBranchId(timeEntryId, branchUser.BranchId)
             ?? throw new NotFoundException(ResourcesErrorMessages.TIMEENTRY_NOT_FOUND);
 

@@ -2,8 +2,10 @@
 
 import { useState } from 'react';
 import {
+  getInvitationId,
   getOperator,
   postInvitation,
+  postInvitationIdCancel,
   postInvitationIdReissue,
   putOperatorOperatorId,
   type ResponseInvitationJson,
@@ -172,7 +174,66 @@ export function InviteDialog({
 
 /** Whether this person may resend `invitation` (role matrix; an accepted one is final). */
 export const canReissue = (actor: Role, invitation: ResponseInvitationJson) =>
-  invitation.status !== 'Accepted' && assignableRoles(actor).includes(invitation.role);
+  invitation.status !== 'Accepted' &&
+  invitation.cancelledAt == null &&
+  assignableRoles(actor).includes(invitation.role);
+
+/** Gap AC: a pending invitation this person may send can be cancelled (the server decides again). */
+export const canCancel = (actor: Role, invitation: ResponseInvitationJson) =>
+  invitation.status === 'Pending' &&
+  invitation.cancelledAt == null &&
+  assignableRoles(actor).includes(invitation.role);
+
+/** A cancelled invitation reads as Expired with its stamp; the screen names it for what it is. */
+export const isCancelled = (invitation: ResponseInvitationJson) => invitation.cancelledAt != null;
+
+/**
+ * **Cancelar convite** (`POST /invitation/{id}/cancel`). The link stops working at once. Repeating it
+ * changes nothing, so an unknown result is settled by reading the invitation again — never by sending
+ * the cancel on its own. A refusal (already accepted, outside the role matrix) is shown verbatim.
+ */
+export function CancelInvitationConfirm({
+  invitation,
+  onClose,
+  onDone,
+}: {
+  readonly invitation: ResponseInvitationJson;
+  readonly onClose: () => void;
+  readonly onDone?: (invitation: ResponseInvitationJson | null) => void;
+}) {
+  const command = useAdminCommand();
+  return (
+    <ConfirmCommand
+      title="Cancelar convite?"
+      consequence={`O link enviado para ${invitation.email} deixa de valer agora. Para dar acesso depois, envie um novo convite.`}
+      confirmLabel="Cancelar convite"
+      dismissLabel="Manter convite"
+      destructive
+      command={command}
+      onClose={onClose}
+      onConfirm={() =>
+        // The issuance shown in this confirmation: if the invitation was reissued since, the server refuses
+        // (`INVITATION_CHANGED`) instead of revoking a link this person never saw.
+        void command.run(
+          (options) =>
+            postInvitationIdCancel(
+              invitation.id,
+              { issueRevision: invitation.issueRevision ?? null },
+              options,
+            ),
+          {
+            verify: async (options) =>
+              (await getInvitationId(invitation.id, options)).data.cancelledAt != null,
+            done: (result) => {
+              onDone?.(result?.data ?? null);
+              onClose();
+            },
+          },
+        )
+      }
+    />
+  );
+}
 
 /**
  * **Reenviar** (`POST /invitation/{id}/reissue`, no body: the operator is kept). A new link goes out
@@ -198,12 +259,15 @@ export function ReissueConfirm({
       onClose={onClose}
       onConfirm={() =>
         void command.run((options) => postInvitationIdReissue(invitation.id, undefined, options), {
-          verify: async (options) =>
-            (await readPendingInvitations(options)).some(
-              (row) =>
-                row.id === invitation.id &&
-                Date.parse(row.expiresAt) > Date.parse(invitation.expiresAt),
-            ),
+          // Read by id (`GET /invitation/{id}`): a paged pending list could miss it.
+          verify: async (options) => {
+            const fresh = (await getInvitationId(invitation.id, options)).data;
+            return (
+              fresh.status === 'Pending' &&
+              fresh.cancelledAt == null &&
+              Date.parse(fresh.expiresAt) > Date.parse(invitation.expiresAt)
+            );
+          },
           done: (result) => {
             onDone?.(result?.data ?? null);
             onClose();

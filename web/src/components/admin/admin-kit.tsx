@@ -293,6 +293,7 @@ export function ConfirmCommand({
   confirmLabel,
   destructive = false,
   dismissLabel = 'Voltar',
+  confirmDisabled = false,
   command,
   onConfirm,
   onClose,
@@ -303,6 +304,8 @@ export function ConfirmCommand({
   readonly confirmLabel: string;
   readonly destructive?: boolean;
   readonly dismissLabel?: string;
+  /** Holds the confirmation until something the person must see first has loaded. */
+  readonly confirmDisabled?: boolean;
   readonly command: AdminCommand;
   readonly onConfirm: () => void;
   readonly onClose: () => void;
@@ -325,7 +328,7 @@ export function ConfirmCommand({
             variant={destructive ? 'danger-solid' : 'primary'}
             loading={command.inFlight}
             loadingLabel="Aguarde…"
-            disabled={command.blocked}
+            disabled={command.blocked || confirmDisabled}
             onClick={onConfirm}
           >
             {confirmLabel}
@@ -352,6 +355,8 @@ export function ConfirmAction<R>({
   success,
   headingId,
   onClose,
+  confirmDisabled,
+  children,
 }: {
   readonly title: ReactNode;
   readonly consequence: ReactNode;
@@ -362,6 +367,8 @@ export function ConfirmAction<R>({
   readonly success: string;
   readonly headingId: string;
   readonly onClose: () => void;
+  readonly confirmDisabled?: boolean;
+  readonly children?: ReactNode;
 }) {
   const command = useAdminCommand();
   const toast = useToast();
@@ -372,6 +379,7 @@ export function ConfirmAction<R>({
       confirmLabel={confirmLabel}
       destructive={destructive}
       command={command}
+      confirmDisabled={confirmDisabled}
       onConfirm={() =>
         void command.run(send, {
           verify,
@@ -383,7 +391,9 @@ export function ConfirmAction<R>({
         })
       }
       onClose={onClose}
-    />
+    >
+      {children}
+    </ConfirmCommand>
   );
 }
 

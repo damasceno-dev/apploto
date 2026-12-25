@@ -82,7 +82,8 @@ public sealed class InvitationWorkflow(
     {
         Id = i.Id, Email = i.Email, Role = i.Role, OperatorId = i.OperatorId,
         Status = i.Status == InvitationStatus.Pending && i.ExpiresAt <= (snapshotUtc ?? Now()) ? InvitationStatus.Expired : i.Status,
-        ExpiresAt = i.ExpiresAt, DeliveryStatus = i.DeliveryStatus
+        ExpiresAt = i.ExpiresAt, DeliveryStatus = i.DeliveryStatus, CancelledAt = i.CancelledAt, CancelledByUserId = i.CancelledByUserId,
+        IssueRevision = i.IssueRevision
     };
 
 }

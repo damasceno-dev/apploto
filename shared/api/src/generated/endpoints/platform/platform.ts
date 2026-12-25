@@ -5,8 +5,10 @@
  * OpenAPI spec version: 1.0.0
  */
 import type {
+  GetPlatformOnboardingParams,
   RequestOperateBranchJson,
   ResponseErrorJson,
+  ResponseListOperatedOnboardingsJson,
   ResponseOperatedOnboardingJson,
 } from '../../model';
 
@@ -165,6 +167,116 @@ export const postPlatformOnboarding = async (
     headers: { 'Content-Type': 'application/json' },
     callerHeaders: options?.headers,
     body: JSON.stringify(requestOperateBranchJson),
+  });
+};
+
+export type getPlatformOnboardingResponse200TextPlain = {
+  data: ResponseListOperatedOnboardingsJson;
+  status: 200;
+};
+
+export type getPlatformOnboardingResponse200ApplicationJson = {
+  data: ResponseListOperatedOnboardingsJson;
+  status: 200;
+};
+
+export type getPlatformOnboardingResponse200TextJson = {
+  data: ResponseListOperatedOnboardingsJson;
+  status: 200;
+};
+
+export type getPlatformOnboardingResponse400TextPlain = {
+  data: ResponseErrorJson;
+  status: 400;
+};
+
+export type getPlatformOnboardingResponse400ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 400;
+};
+
+export type getPlatformOnboardingResponse400TextJson = {
+  data: ResponseErrorJson;
+  status: 400;
+};
+
+export type getPlatformOnboardingResponse401TextPlain = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type getPlatformOnboardingResponse401ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type getPlatformOnboardingResponse401TextJson = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type getPlatformOnboardingResponse403TextPlain = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type getPlatformOnboardingResponse403ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type getPlatformOnboardingResponse403TextJson = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type getPlatformOnboardingResponseSuccess = (
+  | getPlatformOnboardingResponse200TextPlain
+  | getPlatformOnboardingResponse200ApplicationJson
+  | getPlatformOnboardingResponse200TextJson
+) & {
+  headers: Headers;
+};
+export type getPlatformOnboardingResponseError = (
+  | getPlatformOnboardingResponse400TextPlain
+  | getPlatformOnboardingResponse400ApplicationJson
+  | getPlatformOnboardingResponse400TextJson
+  | getPlatformOnboardingResponse401TextPlain
+  | getPlatformOnboardingResponse401ApplicationJson
+  | getPlatformOnboardingResponse401TextJson
+  | getPlatformOnboardingResponse403TextPlain
+  | getPlatformOnboardingResponse403ApplicationJson
+  | getPlatformOnboardingResponse403TextJson
+) & {
+  headers: Headers;
+};
+
+export const getGetPlatformOnboardingUrl = (params?: GetPlatformOnboardingParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/platform/onboarding?${stringifiedParams}`
+    : `/platform/onboarding`;
+};
+
+/**
+ * Requer operador da plataforma ativo; não concede acesso aos dados de nenhuma lotérica.
+ */
+export const getPlatformOnboarding = async (
+  params?: GetPlatformOnboardingParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<getPlatformOnboardingResponseSuccess> => {
+  return apiFetch<getPlatformOnboardingResponseSuccess>(getGetPlatformOnboardingUrl(params), {
+    ...options,
+    method: 'GET',
   });
 };
 

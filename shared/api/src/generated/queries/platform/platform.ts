@@ -21,8 +21,10 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  GetPlatformOnboardingParams,
   RequestOperateBranchJson,
   ResponseErrorJson,
+  ResponseListOperatedOnboardingsJson,
   ResponseOperatedOnboardingJson,
 } from '../../model';
 
@@ -273,6 +275,229 @@ export const usePostPlatformOnboarding = <
 > => {
   return useMutation(getPostPlatformOnboardingMutationOptions(options), queryClient);
 };
+export type getPlatformOnboardingResponse200TextPlain = {
+  data: ResponseListOperatedOnboardingsJson;
+  status: 200;
+};
+
+export type getPlatformOnboardingResponse200ApplicationJson = {
+  data: ResponseListOperatedOnboardingsJson;
+  status: 200;
+};
+
+export type getPlatformOnboardingResponse200TextJson = {
+  data: ResponseListOperatedOnboardingsJson;
+  status: 200;
+};
+
+export type getPlatformOnboardingResponse400TextPlain = {
+  data: ResponseErrorJson;
+  status: 400;
+};
+
+export type getPlatformOnboardingResponse400ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 400;
+};
+
+export type getPlatformOnboardingResponse400TextJson = {
+  data: ResponseErrorJson;
+  status: 400;
+};
+
+export type getPlatformOnboardingResponse401TextPlain = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type getPlatformOnboardingResponse401ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type getPlatformOnboardingResponse401TextJson = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type getPlatformOnboardingResponse403TextPlain = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type getPlatformOnboardingResponse403ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type getPlatformOnboardingResponse403TextJson = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type getPlatformOnboardingResponseSuccess = (
+  | getPlatformOnboardingResponse200TextPlain
+  | getPlatformOnboardingResponse200ApplicationJson
+  | getPlatformOnboardingResponse200TextJson
+) & {
+  headers: Headers;
+};
+export type getPlatformOnboardingResponseError = (
+  | getPlatformOnboardingResponse400TextPlain
+  | getPlatformOnboardingResponse400ApplicationJson
+  | getPlatformOnboardingResponse400TextJson
+  | getPlatformOnboardingResponse401TextPlain
+  | getPlatformOnboardingResponse401ApplicationJson
+  | getPlatformOnboardingResponse401TextJson
+  | getPlatformOnboardingResponse403TextPlain
+  | getPlatformOnboardingResponse403ApplicationJson
+  | getPlatformOnboardingResponse403TextJson
+) & {
+  headers: Headers;
+};
+
+export const getGetPlatformOnboardingUrl = (params?: GetPlatformOnboardingParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/platform/onboarding?${stringifiedParams}`
+    : `/platform/onboarding`;
+};
+
+/**
+ * Requer operador da plataforma ativo; não concede acesso aos dados de nenhuma lotérica.
+ */
+export const getPlatformOnboarding = async (
+  params?: GetPlatformOnboardingParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<getPlatformOnboardingResponseSuccess> => {
+  return apiFetch<getPlatformOnboardingResponseSuccess>(getGetPlatformOnboardingUrl(params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getGetPlatformOnboardingQueryKey = (params?: GetPlatformOnboardingParams) => {
+  return [`/platform/onboarding`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetPlatformOnboardingQueryOptions = <
+  TData = Awaited<ReturnType<typeof getPlatformOnboarding>>,
+  TError = ErrorType<ResponseErrorJson>,
+>(
+  params?: GetPlatformOnboardingParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getPlatformOnboarding>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetPlatformOnboardingQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getPlatformOnboarding>>> = ({ signal }) =>
+    getPlatformOnboarding(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getPlatformOnboarding>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetPlatformOnboardingQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getPlatformOnboarding>>
+>;
+export type GetPlatformOnboardingQueryError = ErrorType<ResponseErrorJson>;
+
+export function useGetPlatformOnboarding<
+  TData = Awaited<ReturnType<typeof getPlatformOnboarding>>,
+  TError = ErrorType<ResponseErrorJson>,
+>(
+  params: undefined | GetPlatformOnboardingParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getPlatformOnboarding>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPlatformOnboarding>>,
+          TError,
+          Awaited<ReturnType<typeof getPlatformOnboarding>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetPlatformOnboarding<
+  TData = Awaited<ReturnType<typeof getPlatformOnboarding>>,
+  TError = ErrorType<ResponseErrorJson>,
+>(
+  params?: GetPlatformOnboardingParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getPlatformOnboarding>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPlatformOnboarding>>,
+          TError,
+          Awaited<ReturnType<typeof getPlatformOnboarding>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetPlatformOnboarding<
+  TData = Awaited<ReturnType<typeof getPlatformOnboarding>>,
+  TError = ErrorType<ResponseErrorJson>,
+>(
+  params?: GetPlatformOnboardingParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getPlatformOnboarding>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+export function useGetPlatformOnboarding<
+  TData = Awaited<ReturnType<typeof getPlatformOnboarding>>,
+  TError = ErrorType<ResponseErrorJson>,
+>(
+  params?: GetPlatformOnboardingParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getPlatformOnboarding>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getGetPlatformOnboardingQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export type getPlatformOnboardingRequestIdResponse200TextPlain = {
   data: ResponseOperatedOnboardingJson;
   status: 200;

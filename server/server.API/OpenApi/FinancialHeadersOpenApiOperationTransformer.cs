@@ -52,10 +52,13 @@ internal sealed class FinancialHeadersOpenApiOperationTransformer : IOpenApiOper
 
     private static bool ReturnsVersionedAggregate(string? relativePath, string? method)
     {
-        if (relativePath is null || method is not ("GET" or "POST" or "PUT"))
+        if (relativePath is null || method is not ("GET" or "POST" or "PUT" or "DELETE"))
             return false;
 
         var path = relativePath.Split('?', 2)[0];
+        // The only DELETE that answers with a versioned aggregate: removing a segment returns its parent entry.
+        if (method == "DELETE")
+            return path == "timeentry/segment/{segmentId}";
         if (path.StartsWith("people/", StringComparison.Ordinal) && (method == "POST" || path.Contains("{id}") )) return true;
         return path switch
         {

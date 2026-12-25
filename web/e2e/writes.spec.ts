@@ -68,12 +68,21 @@ test('guarded update: ETag to If-Match, stale 409 verbatim with input kept and a
     { 'If-Match': `"${saved}"` },
   );
   expect(reference.status).toBe(409);
-  const { errorMessages } = (await reference.json()) as { errorMessages: string[] };
+  const { errorMessages, errorCode } = (await reference.json()) as {
+    errorMessages: string[];
+    errorCode: string | null;
+  };
+  expect(errorCode).toBe('SETTING_STALE_WRITE');
 
   await page.getByLabel('Horas').fill('6');
   await page.getByRole('button', { name: 'Salvar configuração' }).click();
   await expect(page.getByTestId('setting-result')).toHaveText(
-    JSON.stringify({ kind: 'conflict', messages: errorMessages, recovery: 'reload-and-review' }),
+    JSON.stringify({
+      kind: 'conflict',
+      messages: errorMessages,
+      code: errorCode,
+      recovery: 'reload-and-review',
+    }),
   );
   await expect(page.getByLabel('Horas')).toHaveValue('6');
   // The reload is the fresh read itself: the cached version shows first, so wait for the response.

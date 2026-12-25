@@ -38,6 +38,8 @@ public class BranchScopedControllerHappyPathTest(ServerWebApplicationFactory fac
         payload.Branch.Id.ShouldBe(branch.Id);
         payload.Branch.Name.ShouldBe(branch.Name);
         payload.Branch.Role.ShouldBe(branchUser.Role);
+        // v70: the zone the server computes branch-local dates in, so clients convert wall times on any date.
+        payload.TimeZone.ShouldBe("America/Sao_Paulo");
     }
 
     [Fact]

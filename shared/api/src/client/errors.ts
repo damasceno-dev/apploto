@@ -1,4 +1,4 @@
-import type { ResponseErrorJson } from '../generated/model';
+import type { ApiErrorCode, ResponseErrorJson } from '../generated/model';
 
 /**
  * How a request failed.
@@ -37,6 +37,7 @@ export interface ApiErrorDetails {
   readonly status?: number;
   readonly headers?: Headers;
   readonly errorMessages?: readonly string[];
+  readonly errorCode?: string | null;
   readonly body?: ApiErrorBody;
   readonly rawBody?: string;
   readonly cause?: unknown;
@@ -55,6 +56,11 @@ export class ApiError extends Error {
   readonly status: number | undefined;
   readonly headers: Headers | undefined;
   readonly errorMessages: readonly string[];
+  /**
+   * The server's stable refusal code (spec §6.15) when the body carried one, verbatim; null otherwise. A code the
+   * generated `ApiErrorCode` does not know yet is kept as written, so callers compare against known values only.
+   */
+  readonly errorCode: string | null;
   readonly body: ApiErrorBody;
   readonly rawBody: string | undefined;
 
@@ -71,6 +77,7 @@ export class ApiError extends Error {
     this.status = details.status;
     this.headers = details.headers;
     this.errorMessages = Object.freeze([...(details.errorMessages ?? [])]);
+    this.errorCode = details.errorCode ?? null;
     this.body = details.body ?? 'none';
     this.rawBody = details.rawBody;
   }
@@ -115,20 +122,39 @@ export function isOutcomeUncertain(error: unknown): boolean {
   }
 }
 
+/**
+ * True when the error is an HTTP refusal carrying one of the given stable codes. Decisions read the code; the
+ * message shown stays `errorMessages`, verbatim.
+ */
+export function hasApiErrorCode(error: unknown, ...codes: readonly ApiErrorCode[]): boolean {
+  return (
+    isApiError(error) &&
+    error.errorCode !== null &&
+    (codes as readonly string[]).includes(error.errorCode)
+  );
+}
+
 /** Reads a non-2xx body as `ResponseErrorJson` when it is one; anything else is kept raw. */
 export function readErrorBody(text: string): {
   body: ApiErrorBody;
   errorMessages: readonly string[];
+  errorCode: string | null;
 } {
-  if (text.length === 0) return { body: 'none', errorMessages: [] };
+  if (text.length === 0) return { body: 'none', errorMessages: [], errorCode: null };
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { body: 'unrecognized', errorMessages: [] };
+    return { body: 'unrecognized', errorMessages: [], errorCode: null };
   }
-  if (!isResponseErrorJson(parsed)) return { body: 'unrecognized', errorMessages: [] };
-  return { body: 'error-json', errorMessages: parsed.errorMessages ?? [] };
+  if (!isResponseErrorJson(parsed))
+    return { body: 'unrecognized', errorMessages: [], errorCode: null };
+  const code: unknown = (parsed as { errorCode?: unknown }).errorCode;
+  return {
+    body: 'error-json',
+    errorMessages: parsed.errorMessages ?? [],
+    errorCode: typeof code === 'string' && code.length > 0 ? code : null,
+  };
 }
 
 function isResponseErrorJson(value: unknown): value is ResponseErrorJson {

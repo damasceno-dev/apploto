@@ -49,7 +49,12 @@ public class GetSessionOpeningProposalUseCase(
 
         var cashVarianceProductId = await cashVarianceProductResolver.GetIdAsync(branchUser.BranchId, ct);
         var products = await productsRepository.ListActiveByBranchIdAsNoTracking(branchUser.BranchId, ct);
-        var productsById = products.ToDictionary(product => product.Id);
+        // A product deactivated after the source close counted it stays in the opening it inherits (§6.12); name it.
+        var retiredSourceIds = proposal.Values.Keys.Where(productId => products.All(product => product.Id != productId)).ToList();
+        var retiredSourceProducts = retiredSourceIds.Count == 0
+            ? []
+            : await productsRepository.ListByIdsAndBranchIdAsNoTracking(retiredSourceIds, branchUser.BranchId, ct);
+        var productsById = products.Concat(retiredSourceProducts).ToDictionary(product => product.Id);
         var productIds = products
             .Where(product => product.Id != cashVarianceProductId)
             .Select(product => product.Id)
@@ -75,7 +80,8 @@ public class GetSessionOpeningProposalUseCase(
                     ProductId = productId,
                     ProductName = productsById.TryGetValue(productId, out var product) ? product.Name : string.Empty,
                     DisplayOrder = product?.DisplayOrder ?? int.MaxValue,
-                    Value = proposal.IsMissing ? null : proposal.Values.GetValueOrDefault(productId)
+                    Value = proposal.IsMissing ? null : proposal.Values.GetValueOrDefault(productId),
+                    IsProductActive = product?.Active ?? false
                 })
                 .OrderBy(item => item.DisplayOrder)
                 .ThenBy(item => item.ProductId)

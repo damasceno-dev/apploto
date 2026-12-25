@@ -21,6 +21,27 @@ public class ProductsRepositoryBuilder
         return this;
     }
 
+    /// <summary>
+    /// Any-state lookup by ids over a fixed catalog of the branch: returns the catalog products whose ids were asked
+    /// for, whatever the order or extra ids of the call.
+    /// </summary>
+    public ProductsRepositoryBuilder ListByIdsAndBranchIdAsNoTrackingReturnsKnown(Guid branchId, IReadOnlyList<Product> catalog)
+    {
+        _repository.ListByIdsAndBranchIdAsNoTracking(Arg.Any<IEnumerable<Guid>>(), Arg.Is<Guid>(id => id == branchId), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var asked = call.ArgAt<IEnumerable<Guid>>(0).ToHashSet();
+                return (IReadOnlyList<Product>)catalog.Where(product => asked.Contains(product.Id)).ToList();
+            });
+        _repository.ListByIdsAndBranchIdForShare(Arg.Any<IEnumerable<Guid>>(), Arg.Is<Guid>(id => id == branchId), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var asked = call.ArgAt<IEnumerable<Guid>>(0).ToHashSet();
+                return (IReadOnlyList<Product>)catalog.Where(product => asked.Contains(product.Id)).ToList();
+            });
+        return this;
+    }
+
     public ProductsRepositoryBuilder GetActiveByBranchIdAndNameAsNoTrackingReturns(
         Guid branchId,
         string name,

@@ -24,6 +24,8 @@ export type GuardedWriteResult<R> =
   | {
       readonly kind: 'conflict';
       readonly messages: readonly string[];
+      /** The stable refusal code (spec §6.15): a stale version, a locked month and a busy coordination differ. */
+      readonly code: string | null;
       readonly recovery: 'reload-and-review';
     }
   | { readonly kind: 'failed'; readonly failure: MutationFailure }
@@ -51,7 +53,12 @@ export async function guardedWrite<R extends { readonly headers: Headers }>(
       error.status === 409 &&
       !error.headers?.has(bffErrorHeader)
     ) {
-      return { kind: 'conflict', messages: error.errorMessages, recovery: 'reload-and-review' };
+      return {
+        kind: 'conflict',
+        messages: error.errorMessages,
+        code: error.errorCode,
+        recovery: 'reload-and-review',
+      };
     }
     return { kind: 'failed', failure: classifyMutationError(error) };
   }

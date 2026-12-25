@@ -52,12 +52,12 @@ public sealed class OperationSecurityOpenApiContractTest(ServerWebApplicationFac
                 "POST /user/forgot-password", "POST /user/google/challenge", "POST /user/google/sign-in", "POST /user/login", "POST /user/renew-token", "POST /user/reset-password"]);
         operations.Where(operation => operation.Tier == TokenTierName.Identity).Select(operation => operation.Key)
             .Order(StringComparer.Ordinal)
-            .ShouldBe(["GET /branch/my-branches", "GET /platform/onboarding/{requestId}", "GET /user/profile",
+            .ShouldBe(["GET /branch/my-branches", "GET /platform/onboarding", "GET /platform/onboarding/{requestId}", "GET /user/profile",
                 "POST /branch/session", "POST /invitation/accept", "POST /platform/onboarding",
                 "POST /platform/onboarding/{requestId}/reissue-owner-invitation", "POST /user/change-password",
                 "POST /user/logout", "PUT /user/profile"]);
         operations.Where(operation => operation.RequiresPlatform).Select(operation => operation.Key).Order(StringComparer.Ordinal)
-            .ShouldBe(["GET /platform/onboarding/{requestId}", "POST /platform/onboarding",
+            .ShouldBe(["GET /platform/onboarding", "GET /platform/onboarding/{requestId}", "POST /platform/onboarding",
                 "POST /platform/onboarding/{requestId}/reissue-owner-invitation"]);
         operations.ShouldContain(operation => operation.Tier == TokenTierName.Branch && operation.Roles.Count == 0);
         operations.ShouldContain(operation => operation.Tier == TokenTierName.Branch && operation.Roles.Count > 0);

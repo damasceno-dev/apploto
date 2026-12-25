@@ -29,8 +29,14 @@ public class ApiExceptionHandler : IApiExceptionHandler
             RetryAfterHeader.Write(httpContext.Response, tooMany.RetryAfter);
 
         return exception is ServerException serverException
-            ? new ObjectResult(new ResponseErrorJson(serverException.GetErrorMessages)) { StatusCode = serverException.GetStatusCode }
+            ? new ObjectResult(ToResponse(serverException)) { StatusCode = serverException.GetStatusCode }
             : new ObjectResult(new ResponseErrorJson(errorMessage)) { StatusCode = StatusCodes.Status500InternalServerError };
+    }
+
+    private static ResponseErrorJson ToResponse(ServerException exception)
+    {
+        var messages = exception.GetErrorMessages;
+        return new ResponseErrorJson(messages) { ErrorCode = ApiErrorCodeCatalog.Resolve(messages) };
     }
 
     private static string GetErrorDetail(Exception exception, HttpContext httpContext)

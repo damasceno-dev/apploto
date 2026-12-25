@@ -4,6 +4,7 @@ using server.Application.UseCases.Products.Deactivate;
 using server.Application.UseCases.Products.Get;
 using server.Application.UseCases.Products.List;
 using server.Application.UseCases.Products.Update;
+using server.Application.UseCases.Products.Usage;
 using server.Communication.Requests;
 using server.Communication.Responses;
 using server.Domain.Entities.Enums;
@@ -57,6 +58,23 @@ public class ProductController : ControllerBase
     {
         var response = await useCase.Execute(productId);
         return Ok(response);
+    }
+
+    [HttpGet]
+    [Route("{productId:guid}/usage")]
+    [TokenAuthorize(Role.Manager, Role.Admin)]
+    [ProducesResponseType(typeof(ResponseProductUsageJson), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ResponseErrorJson), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ResponseErrorJson), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ResponseErrorJson), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ResponseErrorJson), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ResponseErrorJson), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Usage(
+        [FromServices] GetProductUsageUseCase useCase,
+        [FromRoute] Guid productId,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await useCase.Execute(productId, cancellationToken));
     }
 
     [HttpPut]

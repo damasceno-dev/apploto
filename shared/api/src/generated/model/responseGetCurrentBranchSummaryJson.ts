@@ -10,4 +10,6 @@ export interface ResponseGetCurrentBranchSummaryJson {
   branch: ResponseBranchSummaryJson;
   branchLocalDate: string;
   branchLocalDateTime: string;
+  /** @nullable */
+  timeZone?: string | null;
 }

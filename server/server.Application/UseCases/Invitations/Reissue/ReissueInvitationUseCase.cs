@@ -34,6 +34,9 @@ public sealed class ReissueInvitationUseCase(
             if (!BranchUserPermissionRules.CanAssignRole(actor.Role, invitation.Role)) throw InvitationWorkflow.NotFound();
             if (invitation.Status == InvitationStatus.Accepted)
                 throw new ConflictException(ResourcesErrorMessages.INVITATION_ALREADY_ACCEPTED);
+            // A cancellation is final: a reissue never revives it (a new invitation can still be sent).
+            if (invitation.CancelledAt is not null)
+                throw new ConflictException(ResourcesErrorMessages.INVITATION_CANCELLED);
             var other = await onboarding.GetPendingInvitation(actor.BranchId, invitation.Email);
             if (other is not null && other.Id != id)
                 throw new ConflictException(ResourcesErrorMessages.INVITATION_PENDING_CONFLICT);
@@ -47,6 +50,7 @@ public sealed class ReissueInvitationUseCase(
             await workflow.RequireAvailableOperator(operatorId, actor.BranchId);
             invitation.OperatorId = operatorId;
             invitation.TokenHash = SecurityRules.Hash(token);
+            invitation.IssueRevision++;
             invitation.ExpiresAt = workflow.Now().Add(options.InvitationLifetime);
             invitation.Status = InvitationStatus.Pending;
             invitation.RespondedAt = null;

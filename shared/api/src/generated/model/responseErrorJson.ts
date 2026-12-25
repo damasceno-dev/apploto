@@ -4,8 +4,10 @@
  * server.API | v1
  * OpenAPI spec version: 1.0.0
  */
+import type { ApiErrorCode } from './apiErrorCode';
 
 export interface ResponseErrorJson {
   /** @nullable */
   errorMessages: string[] | null;
+  errorCode?: null | ApiErrorCode;
 }

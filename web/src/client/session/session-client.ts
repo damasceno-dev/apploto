@@ -15,6 +15,8 @@ export interface SessionCommandFailure {
   readonly ok: false;
   readonly status: number;
   readonly errorMessages: readonly string[];
+  /** The server's stable refusal code (spec §6.15), or null; decisions read this, never the text. */
+  readonly errorCode: string | null;
   readonly retryAfterSeconds: number | null;
   /** The BFF refused it before forwarding (`x-loto-bff-error`), or null. */
   readonly bffError: string | null;
@@ -235,15 +237,18 @@ async function readSnapshot(
 
 async function failure(response: Response): Promise<SessionCommandFailure> {
   let errorMessages: readonly string[] = [];
+  let errorCode: string | null = null;
   const text = await response.text();
   if (text.length > 0) {
     try {
-      const parsed = JSON.parse(text) as { errorMessages?: unknown };
+      const parsed = JSON.parse(text) as { errorMessages?: unknown; errorCode?: unknown };
       if (Array.isArray(parsed.errorMessages)) {
         errorMessages = parsed.errorMessages.filter(
           (message): message is string => typeof message === 'string',
         );
       }
+      if (typeof parsed.errorCode === 'string' && parsed.errorCode.length > 0)
+        errorCode = parsed.errorCode;
     } catch {
       errorMessages = [];
     }
@@ -253,6 +258,7 @@ async function failure(response: Response): Promise<SessionCommandFailure> {
     ok: false,
     status: response.status,
     errorMessages,
+    errorCode,
     retryAfterSeconds: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
     bffError: response.headers.get('x-loto-bff-error'),
   };

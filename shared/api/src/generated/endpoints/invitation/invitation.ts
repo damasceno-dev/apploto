@@ -6,6 +6,7 @@
  */
 import type {
   GetInvitationParams,
+  RequestCancelInvitationJson,
   RequestInvitationTokenJson,
   RequestIssueInvitationJson,
   RequestRegisterInvitationJson,
@@ -257,6 +258,237 @@ export const getInvitation = async (
   return apiFetch<getInvitationResponseSuccess>(getGetInvitationUrl(params), {
     ...options,
     method: 'GET',
+  });
+};
+
+export type getInvitationIdResponse200TextPlain = {
+  data: ResponseInvitationJson;
+  status: 200;
+};
+
+export type getInvitationIdResponse200ApplicationJson = {
+  data: ResponseInvitationJson;
+  status: 200;
+};
+
+export type getInvitationIdResponse200TextJson = {
+  data: ResponseInvitationJson;
+  status: 200;
+};
+
+export type getInvitationIdResponse401TextPlain = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type getInvitationIdResponse401ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type getInvitationIdResponse401TextJson = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type getInvitationIdResponse403TextPlain = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type getInvitationIdResponse403ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type getInvitationIdResponse403TextJson = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type getInvitationIdResponse404TextPlain = {
+  data: ResponseErrorJson;
+  status: 404;
+};
+
+export type getInvitationIdResponse404ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 404;
+};
+
+export type getInvitationIdResponse404TextJson = {
+  data: ResponseErrorJson;
+  status: 404;
+};
+
+export type getInvitationIdResponseSuccess = (
+  | getInvitationIdResponse200TextPlain
+  | getInvitationIdResponse200ApplicationJson
+  | getInvitationIdResponse200TextJson
+) & {
+  headers: Headers;
+};
+export type getInvitationIdResponseError = (
+  | getInvitationIdResponse401TextPlain
+  | getInvitationIdResponse401ApplicationJson
+  | getInvitationIdResponse401TextJson
+  | getInvitationIdResponse403TextPlain
+  | getInvitationIdResponse403ApplicationJson
+  | getInvitationIdResponse403TextJson
+  | getInvitationIdResponse404TextPlain
+  | getInvitationIdResponse404ApplicationJson
+  | getInvitationIdResponse404TextJson
+) & {
+  headers: Headers;
+};
+
+export const getGetInvitationIdUrl = (id: string) => {
+  return `/invitation/${id}`;
+};
+
+export const getInvitationId = async (
+  id: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<getInvitationIdResponseSuccess> => {
+  return apiFetch<getInvitationIdResponseSuccess>(getGetInvitationIdUrl(id), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export type postInvitationIdCancelResponse200TextPlain = {
+  data: ResponseInvitationJson;
+  status: 200;
+};
+
+export type postInvitationIdCancelResponse200ApplicationJson = {
+  data: ResponseInvitationJson;
+  status: 200;
+};
+
+export type postInvitationIdCancelResponse200TextJson = {
+  data: ResponseInvitationJson;
+  status: 200;
+};
+
+export type postInvitationIdCancelResponse401TextPlain = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type postInvitationIdCancelResponse401ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type postInvitationIdCancelResponse401TextJson = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type postInvitationIdCancelResponse403TextPlain = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type postInvitationIdCancelResponse403ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type postInvitationIdCancelResponse403TextJson = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type postInvitationIdCancelResponse404TextPlain = {
+  data: ResponseErrorJson;
+  status: 404;
+};
+
+export type postInvitationIdCancelResponse404ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 404;
+};
+
+export type postInvitationIdCancelResponse404TextJson = {
+  data: ResponseErrorJson;
+  status: 404;
+};
+
+export type postInvitationIdCancelResponse409TextPlain = {
+  data: ResponseErrorJson;
+  status: 409;
+};
+
+export type postInvitationIdCancelResponse409ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 409;
+};
+
+export type postInvitationIdCancelResponse409TextJson = {
+  data: ResponseErrorJson;
+  status: 409;
+};
+
+export type postInvitationIdCancelResponseSuccess = (
+  | postInvitationIdCancelResponse200TextPlain
+  | postInvitationIdCancelResponse200ApplicationJson
+  | postInvitationIdCancelResponse200TextJson
+) & {
+  headers: Headers;
+};
+export type postInvitationIdCancelResponseError = (
+  | postInvitationIdCancelResponse401TextPlain
+  | postInvitationIdCancelResponse401ApplicationJson
+  | postInvitationIdCancelResponse401TextJson
+  | postInvitationIdCancelResponse403TextPlain
+  | postInvitationIdCancelResponse403ApplicationJson
+  | postInvitationIdCancelResponse403TextJson
+  | postInvitationIdCancelResponse404TextPlain
+  | postInvitationIdCancelResponse404ApplicationJson
+  | postInvitationIdCancelResponse404TextJson
+  | postInvitationIdCancelResponse409TextPlain
+  | postInvitationIdCancelResponse409ApplicationJson
+  | postInvitationIdCancelResponse409TextJson
+) & {
+  headers: Headers;
+};
+
+export const getPostInvitationIdCancelUrl = (id: string) => {
+  return `/invitation/${id}/cancel`;
+};
+
+export const postInvitationIdCancel = async (
+  id: string,
+  nullRequestCancelInvitationJson?: null | RequestCancelInvitationJson,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<postInvitationIdCancelResponseSuccess> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<postInvitationIdCancelResponseSuccess>(getPostInvitationIdCancelUrl(id), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    callerHeaders: options?.headers,
+    body: JSON.stringify(nullRequestCancelInvitationJson),
   });
 };
 

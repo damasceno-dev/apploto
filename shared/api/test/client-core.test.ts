@@ -11,6 +11,7 @@ import {
   getTransactionTransactionId,
   isApiConfigurationError,
   isApiError,
+  hasApiErrorCode,
   isOutcomeUncertain,
   parseETag,
   postTransaction,
@@ -252,6 +253,35 @@ describe('typed ApiError (3.4)', () => {
     const error = (await rejection(getTransactionTransactionId(transactionId))) as ApiError;
     expect(error.errorMessages).toEqual([]);
     expect(error.body).toBe('error-json');
+  });
+
+  it('keeps the stable refusal code beside the verbatim message, and none when absent or malformed', async () => {
+    configure(() =>
+      json(409, { errorMessages: ['Texto do servidor'], errorCode: 'TRANSACTION_STALE_WRITE' }),
+    );
+    const coded = (await rejection(getTransactionTransactionId(transactionId))) as ApiError;
+    expect(coded.errorMessages).toEqual(['Texto do servidor']);
+    expect(coded.errorCode).toBe('TRANSACTION_STALE_WRITE');
+    expect(hasApiErrorCode(coded, 'TRANSACTION_STALE_WRITE')).toBe(true);
+    expect(hasApiErrorCode(coded, 'DAILYCLOSE_STALE_WRITE', 'TRANSACTION_STALE_WRITE')).toBe(true);
+    expect(hasApiErrorCode(coded, 'DAILYCLOSE_STALE_WRITE')).toBe(false);
+
+    configure(() => json(409, { errorMessages: ['x'], errorCode: null }));
+    const uncoded = (await rejection(getTransactionTransactionId(transactionId))) as ApiError;
+    expect(uncoded.errorCode).toBeNull();
+    expect(hasApiErrorCode(uncoded, 'TRANSACTION_STALE_WRITE')).toBe(false);
+
+    configure(() => json(409, { errorMessages: ['x'], errorCode: 7 }));
+    expect(
+      ((await rejection(getTransactionTransactionId(transactionId))) as ApiError).errorCode,
+    ).toBeNull();
+
+    // A code this build does not know is kept as written and simply matches nothing.
+    configure(() => json(409, { errorMessages: ['x'], errorCode: 'SOMETHING_NEW' }));
+    const unknown = (await rejection(getTransactionTransactionId(transactionId))) as ApiError;
+    expect(unknown.errorCode).toBe('SOMETHING_NEW');
+    expect(hasApiErrorCode(unknown, 'TRANSACTION_STALE_WRITE')).toBe(false);
+    expect(hasApiErrorCode(new Error('x'), 'TRANSACTION_STALE_WRITE')).toBe(false);
   });
 
   it('distinguishes a non-JSON body and an empty body', async () => {

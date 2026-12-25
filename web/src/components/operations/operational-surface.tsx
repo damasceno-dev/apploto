@@ -14,6 +14,7 @@ import { ChequePlanCreate, ChequePlan } from './cheque-plan';
 import { BankingWorkspace } from './banking-workspace';
 import { BankReceipt } from './bank-receipt';
 import { ManagerQueue } from './manager-queue';
+import { PastShiftDeclare, PastShiftRearrange } from './past-shift';
 import { ClientStatements, ClientStatement, CounterTransfer } from './client-statement';
 import { ReportContent, reportKeys } from '@/components/reports/report-surface';
 import { TimeContent, timeKeys } from '@/components/time/time-surface';
@@ -28,6 +29,8 @@ export const operationalKeys = new Set([
   'edit',
   'queue',
   'approval',
+  'past-shift',
+  'past-shift-move',
   'clients',
   'statement',
   'payment',
@@ -57,7 +60,10 @@ function OperationalContent({
   const parts = parseBranchPath(pathname)?.rest.split('/') ?? [];
   const id = parts.find((part) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(part)) ?? '';
   if (
-    (entry.key === 'queue' || entry.key === 'approval') &&
+    (entry.key === 'queue' ||
+      entry.key === 'approval' ||
+      entry.key === 'past-shift' ||
+      entry.key === 'past-shift-move') &&
     snapshot.branch?.role !== 'Manager' &&
     snapshot.branch?.role !== 'Admin'
   )
@@ -65,6 +71,16 @@ function OperationalContent({
   if (reportKeys.has(entry.key)) return <ReportContent entry={entry} today={today} />;
   if (timeKeys.has(entry.key)) return <TimeContent entry={entry} today={today} self={self} />;
   switch (entry.key) {
+    case 'past-shift':
+      return (
+        <PastShiftDeclare
+          today={today}
+          initialDate={params.get('data')}
+          initialAccountId={params.get('conta')}
+        />
+      );
+    case 'past-shift-move':
+      return <PastShiftRearrange id={id} today={today} />;
     case 'plan-new':
       return <ChequePlanCreate today={today} />;
     case 'plan':

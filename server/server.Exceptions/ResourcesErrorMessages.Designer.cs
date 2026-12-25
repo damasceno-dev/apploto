@@ -2037,5 +2037,9 @@ namespace server.Exceptions {
         public static string GOLIVE_OPENING_IMPORT_OWNED => ResourceManager.GetString("GOLIVE_OPENING_IMPORT_OWNED", resourceCulture)!;
         public static string GOLIVE_IMPORT_INTERPRETATION_CONFLICT => ResourceManager.GetString("GOLIVE_IMPORT_INTERPRETATION_CONFLICT", resourceCulture)!;
         public static string TIMEENTRY_STALE_WRITE => ResourceManager.GetString("TIMEENTRY_STALE_WRITE", resourceCulture)!;
+        public static string TIMEENTRY_COORDINATION_BUSY => ResourceManager.GetString("TIMEENTRY_COORDINATION_BUSY", resourceCulture)!;
+        public static string INVITATION_CANCELLED => ResourceManager.GetString("INVITATION_CANCELLED", resourceCulture)!;
+        public static string INVITATION_CHANGED => ResourceManager.GetString("INVITATION_CHANGED", resourceCulture)!;
+        public static string INVITATION_NOT_PENDING => ResourceManager.GetString("INVITATION_NOT_PENDING", resourceCulture)!;
     }
 }

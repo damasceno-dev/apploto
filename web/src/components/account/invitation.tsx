@@ -6,6 +6,7 @@ import {
   postInvitationAccept,
   postInvitationDecline,
   postInvitationPreview,
+  type ApiErrorCode,
   type ResponseAcceptInvitationJson,
   type ResponseInvitationPreviewJson,
 } from '@loto/api';
@@ -45,14 +46,8 @@ type Outcome =
    * null sends them to the picker.
    */
   | { readonly kind: 'joined'; readonly branchId: string | null }
-  /** The answer was lost, and no membership has the invited branch's name (yet). */
-  | { readonly kind: 'absent' }
-  /**
-   * The answer was lost, and a membership has the invited branch's name. Names are not unique and
-   * neither the preview nor the memberships say which branch the invitation is for, so this proves
-   * nothing: no success, no branch to open.
-   */
-  | { readonly kind: 'unconfirmed' };
+  /** The answer was lost, and no membership is the invited branch (matched by its id, v70). */
+  | { readonly kind: 'absent' };
 
 /** The picker as an explicit choice: it lists even a single branch instead of opening it. */
 const pickerAddress = '/filiais?escolher=1';
@@ -185,7 +180,8 @@ export function Invitation({ google }: { readonly google: GoogleProvider }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the step or identity changes
   }, [pendingNext, signedIn, token, summary, outcome]);
 
-  // After a lost answer: does this identity have any branch with the invited name now?
+  // After a lost answer: is the invited branch among this identity's memberships now? The preview
+  // names it by id (names are not unique), so only that exact branch confirms the access.
   async function checkAccess() {
     if (token === null || summary === null) return;
     setChecking(true);
@@ -193,8 +189,8 @@ export function Invitation({ google }: { readonly google: GoogleProvider }) {
     setChecking(false);
     // The command's own answer, when it did arrive meanwhile, outranks this read.
     if (read === null || (flow?.token === token && flow.outcome !== null)) return;
-    const sameName = read.data.branches.some((branch) => branch.name === summary.branchName);
-    setOutcome({ kind: sameName ? 'unconfirmed' : 'absent' });
+    const invited = read.data.branches.some((branch) => branch.id === summary.branchId);
+    setOutcome(invited ? { kind: 'joined', branchId: summary.branchId } : { kind: 'absent' });
   }
 
   async function accept() {
@@ -225,11 +221,10 @@ export function Invitation({ google }: { readonly google: GoogleProvider }) {
     command.fail(refusal(result));
   }
 
-  // The server joined the invited branch and signed in. The session opens a branch by itself only
-  // when it is the person's single membership, which is then the one just given; with several, the
-  // answer does not say which, and the person chooses.
+  // The server joined the invited branch and signed in: Abrir opens exactly the invited branch, named
+  // by the preview's id.
   function joined(snapshot: SessionSnapshot) {
-    setOutcome({ kind: 'joined', branchId: snapshot.branch?.id ?? null });
+    setOutcome({ kind: 'joined', branchId: summary?.branchId ?? snapshot.branch?.id ?? null });
   }
 
   async function decline() {
@@ -366,18 +361,10 @@ export function Invitation({ google }: { readonly google: GoogleProvider }) {
           </>
         ) : (
           <>
-            {outcome.kind === 'absent' ? (
-              <Notice kind="warning" title="Não encontramos este acesso ainda.">
-                A resposta do servidor não chegou e a lotérica do convite não aparece entre as suas.
-                Abra o link do e-mail outra vez para tentar novamente.
-              </Notice>
-            ) : (
-              <Notice kind="warning" title="Não foi possível confirmar se o convite foi aceito.">
-                A resposta do servidor não chegou. Você tem acesso a uma lotérica com o nome{' '}
-                {summary.branchName}, mas ela pode não ser a do convite. Confira suas filiais antes
-                de abrir. Se a do convite não estiver na lista, abra o link do e-mail outra vez.
-              </Notice>
-            )}
+            <Notice kind="warning" title="Não encontramos este acesso ainda.">
+              A resposta do servidor não chegou e a lotérica do convite não aparece entre as suas.
+              Abra o link do e-mail outra vez para tentar novamente.
+            </Notice>
             <ButtonLink href={pickerAddress as never}>Ver minhas filiais</ButtonLink>
           </>
         )}
@@ -414,9 +401,8 @@ export function Invitation({ google }: { readonly google: GoogleProvider }) {
         };
   const mismatch =
     command.failure !== null &&
-    failureMessages(command.failure).includes(
-      'Entre com a conta correspondente ao e-mail do convite.',
-    );
+    'code' in command.failure &&
+    command.failure.code === ('INVITATION_EMAIL_MISMATCH' satisfies ApiErrorCode);
   const busy = command.pending || googleBusy || leaving;
 
   const footer = (
@@ -643,12 +629,14 @@ export function Invitation({ google }: { readonly google: GoogleProvider }) {
 function refusal(result: {
   readonly status: number;
   readonly errorMessages: readonly string[];
+  readonly errorCode: string | null;
   readonly retryAfterSeconds: number | null;
 }): AccountFailure {
   return {
     kind: 'session-refused',
     status: result.status,
     messages: result.errorMessages,
+    code: result.errorCode,
     retryAfterSeconds: result.retryAfterSeconds,
   };
 }

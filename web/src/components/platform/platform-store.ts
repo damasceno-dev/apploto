@@ -33,19 +33,12 @@ export const emptyWizard: WizardInput = {
   ownerEmail: '',
 };
 
-export interface KnownOnboarding {
-  readonly requestId: string;
-  readonly branchName: string;
-  readonly ownerEmail: string;
-  readonly at: string;
-}
-
 const contexts = {
   wizard: 'platform/wizard',
   submission: 'platform/submission',
-  known: 'platform/known',
 } as const;
-const knownLimit = 30;
+/** Where earlier builds kept a device-only list of onboardings (gap AB); the server lists them now. */
+const retiredKnownContext = 'platform/known';
 
 export const loadWizard = (partition: StoragePartition): WizardInput | null => {
   const read = loadDraft<WizardInput>(deviceStorage(), partition, contexts.wizard);
@@ -71,15 +64,9 @@ export function clearWizard(partition: StoragePartition) {
   clearDraft(deviceStorage(), partition, contexts.submission);
 }
 
-export const loadKnown = (partition: StoragePartition): readonly KnownOnboarding[] => {
-  const read = loadDraft<KnownOnboarding[]>(deviceStorage(), partition, contexts.known);
-  return read.status === 'found' && Array.isArray(read.data) ? read.data : [];
-};
-/** Newest first, one row per request id. */
-export function remember(partition: StoragePartition, row: KnownOnboarding) {
-  const next = [row, ...loadKnown(partition).filter((item) => item.requestId !== row.requestId)];
-  saveDraft(deviceStorage(), partition, contexts.known, next.slice(0, knownLimit));
-}
+/** Removes the device-only onboarding list earlier builds kept; nothing reads it any more. */
+export const forgetDeviceList = (partition: StoragePartition) =>
+  clearDraft(deviceStorage(), partition, retiredKnownContext);
 
 const trim = (value: string) => value.trim();
 const optional = (value: string) => (value.trim() === '' ? null : value.trim());

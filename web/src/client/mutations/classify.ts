@@ -30,9 +30,19 @@ export type MutationFailure =
       readonly retryAfterSeconds: number | null;
     }
   /** 409: stale version, lock, frozen close, payload conflict or busy — resolved by its context. */
-  | { readonly kind: 'conflict'; readonly messages: readonly string[] }
+  | {
+      readonly kind: 'conflict';
+      readonly messages: readonly string[];
+      /** The server's stable refusal code (spec §6.15), when it sent one: decisions read this. */
+      readonly code?: string | null;
+    }
   /** Another definite rejection (400/403/404/…): show it, keep input, stop. */
-  | { readonly kind: 'rejected'; readonly status: number; readonly messages: readonly string[] }
+  | {
+      readonly kind: 'rejected';
+      readonly status: number;
+      readonly messages: readonly string[];
+      readonly code?: string | null;
+    }
   /** **Resultado não confirmado**: dispatched, and the outcome is unknown. Keep payload and key. */
   | {
       readonly kind: 'uncertain';
@@ -70,6 +80,13 @@ export function classifyMutationError(error: unknown): MutationFailure {
       retryAfterSeconds: Number.isFinite(seconds) && seconds > 0 ? seconds : null,
     };
   }
-  if (status === 409) return { kind: 'conflict', messages };
-  return { kind: 'rejected', status, messages };
+  if (status === 409) return { kind: 'conflict', messages, code: error.errorCode };
+  return { kind: 'rejected', status, messages, code: error.errorCode };
+}
+
+/** The stable refusal code a failure carries, or null (spec §6.15). Never derived from the text. */
+export function failureCode(
+  failure: { readonly code?: string | null } | null | undefined,
+): string | null {
+  return failure?.code ?? null;
 }

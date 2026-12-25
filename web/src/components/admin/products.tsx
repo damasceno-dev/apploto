@@ -9,7 +9,7 @@ import {
   putProductProductId,
   type ResponseProductJson,
 } from '@loto/api';
-import { useGetProduct } from '@loto/api/queries';
+import { useGetProduct, useGetProductProductIdUsage } from '@loto/api/queries';
 import { classifyMutationError } from '@/client/mutations/classify';
 import { useScopedApiClient } from '@/client/query/scoped-query-provider';
 import { scopeExitEvent, useSession } from '@/client/session/session-provider';
@@ -32,6 +32,7 @@ import {
   RowActions,
   useAdminCommand,
 } from './admin-kit';
+import { dailyCloseStatusLabels, formatBrlWire, formatDate, parseCalendarDate } from '@loto/core';
 import { countingOrder, countLabel, isSystemProduct, moveTarget, reorderPlan } from './contracts';
 
 const heading = 'produtos-heading';
@@ -177,20 +178,77 @@ export function Products() {
         />
       ) : null}
       {open?.kind === 'deactivate' ? (
-        <ConfirmAction
-          title={`Desativar ${open.product.name}?`}
-          consequence="O produto sai da lista de produtos e das próximas contagens do fechamento. Esta tela não oferece reativação."
-          confirmLabel="Desativar produto"
-          send={(options) => deleteProductProductId(open.product.id, options)}
-          verify={async (options) =>
-            !(await getProduct(options)).data.items.some((row) => row.id === open.product.id)
-          }
-          success="Produto desativado."
-          headingId={heading}
-          onClose={() => setOpen(null)}
-        />
+        <DeactivateProduct product={open.product} onClose={() => setOpen(null)} />
       ) : null}
     </>
+  );
+}
+
+/**
+ * Gap AA: before deactivating, the server names every unapproved close that still counts the product.
+ * Those closes keep the count and can correct it until approved; new closes never show the product.
+ * The confirmation waits for that reading.
+ */
+function DeactivateProduct({
+  product,
+  onClose,
+}: {
+  readonly product: ResponseProductJson;
+  readonly onClose: () => void;
+}) {
+  const client = useScopedApiClient();
+  const usage = useGetProductProductIdUsage(product.id, { request: { client } });
+  const closes = usage.data?.data.unapprovedCloses ?? [];
+  const count = usage.data?.data.unapprovedCloseCount ?? 0;
+  return (
+    <ConfirmAction
+      title={`Desativar ${product.name}?`}
+      consequence="O produto sai da lista de produtos e das próximas contagens do fechamento. Esta tela não oferece reativação."
+      confirmLabel="Desativar produto"
+      send={(options) => deleteProductProductId(product.id, options)}
+      verify={async (options) =>
+        !(await getProduct(options)).data.items.some((row) => row.id === product.id)
+      }
+      success="Produto desativado."
+      headingId={heading}
+      onClose={onClose}
+      confirmDisabled={!usage.data}
+    >
+      <section aria-labelledby="uso-produto" className="flex flex-col gap-stack-sm">
+        <h3 id="uso-produto" className="type-body-strong">
+          Fechamentos não aprovados que contam este produto
+        </h3>
+        {usage.isError ? (
+          <Notice kind="danger" title="Não foi possível verificar os fechamentos." live="assertive">
+            <Button variant="secondary" onClick={() => void usage.refetch()}>
+              Tentar ler de novo
+            </Button>
+          </Notice>
+        ) : !usage.data ? (
+          <p role="status" className="type-body">
+            Verificando os fechamentos…
+          </p>
+        ) : count === 0 ? (
+          <p className="type-body">Nenhum fechamento não aprovado conta este produto.</p>
+        ) : (
+          <>
+            <p className="type-body">
+              {count === 1
+                ? '1 fechamento não aprovado conta este produto. Ele mantém o valor salvo e ainda pode corrigi-lo até a aprovação.'
+                : `${count} fechamentos não aprovados contam este produto. Eles mantêm o valor salvo e ainda podem corrigi-lo até a aprovação.`}
+            </p>
+            <ul className="flex flex-col gap-stack-xs type-body">
+              {closes.map((close) => (
+                <li key={close.dailyCloseId}>
+                  {close.accountName} · {formatDate(parseCalendarDate(close.date.slice(0, 10))!)} ·{' '}
+                  {dailyCloseStatusLabels[close.status]} · {formatBrlWire(close.value)}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+    </ConfirmAction>
   );
 }
 

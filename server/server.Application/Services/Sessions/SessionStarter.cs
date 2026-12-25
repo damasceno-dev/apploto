@@ -258,8 +258,11 @@ public sealed class SessionStarter(
             throw new OnValidationException([ResourcesErrorMessages.DAILYCLOSE_ITEM_PRODUCT_FORBIDDEN]);
         if (productIds.Count > 0)
         {
-            var products = await productsRepository.ListActiveByIdsAndBranchIdAsNoTracking(productIds, branchId, ct);
-            if (products.Count != productIds.Count)
+            // An active product, or one deactivated after the source close counted it: that value is part of the
+            // inherited opening (§6.12) and must be acknowledged, though no new count is ever taken for it (gap AA).
+            var products = await productsRepository.ListByIdsAndBranchIdAsNoTracking(productIds, branchId, ct);
+            if (products.Count != productIds.Count ||
+                products.Any(product => product.Active is false && proposal.Values.ContainsKey(product.Id) is false))
                 throw new NotFoundException(ResourcesErrorMessages.SESSION_OPENING_PRODUCT_NOT_FOUND);
         }
 

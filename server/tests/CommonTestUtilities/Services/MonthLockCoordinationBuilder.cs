@@ -11,6 +11,8 @@ public sealed class MonthLockCoordinationBuilder
     {
         SharedScope = Substitute.For<IMonthLockCoordinationScope>();
         ExclusiveScope = Substitute.For<IMonthLockCoordinationScope>();
+        SharedScope.TryLockEmployeeDay(Arg.Any<Guid>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(true);
+        ExclusiveScope.TryLockEmployeeDay(Arg.Any<Guid>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(true);
         _coordination.TryAcquireShared(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(SharedScope);
         _coordination.TryAcquireExclusive(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -24,6 +26,12 @@ public sealed class MonthLockCoordinationBuilder
     {
         _coordination.TryAcquireExclusive(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns((IMonthLockCoordinationScope?)null);
+        return this;
+    }
+
+    public MonthLockCoordinationBuilder EmployeeDayUnavailable()
+    {
+        SharedScope.TryLockEmployeeDay(Arg.Any<Guid>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(false);
         return this;
     }
 

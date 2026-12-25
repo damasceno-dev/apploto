@@ -70,22 +70,47 @@ public class PutDailyCloseItemsUseCase(
             throw new ConflictException(ResourcesErrorMessages.DAILYCLOSE_STALE_WRITE);
 
         var payloadProductIds = items.Select(item => item.ProductId).ToList();
-        var resolvedProducts = await productsRepository.ListActiveByIdsAndBranchIdAsNoTracking(
-            payloadProductIds,
+        var cashVarianceProductId = await cashVarianceProductResolver.GetIdAsync(branchUser.BranchId, ct);
+        var savedProductIds = close.Items
+            .Where(item => item.Active && item.ProductId != cashVarianceProductId)
+            .Select(item => item.ProductId)
+            .ToHashSet();
+
+        // Gap AA (owner decision 2026-12-19): a deactivated product stays countable only on a close that already
+        // holds a saved count for it — it is never added to a close that does not — and that saved count is kept
+        // when a save leaves the product out. Active products keep their rules: listed means counted, left out
+        // means removed.
+        // Share-locked inside the account coordination transaction (review round 1): a concurrent deactivation
+        // either commits first, and this save sees it, or waits for this save's commit.
+        var knownProducts = await productsRepository.ListByIdsAndBranchIdForShare(
+            payloadProductIds.Concat(savedProductIds).Distinct(),
             branchUser.BranchId,
             ct);
-
-        if (resolvedProducts.Count != payloadProductIds.Distinct().Count())
+        var productMap = knownProducts.ToDictionary(product => product.Id);
+        var resolvedProducts = payloadProductIds
+            .Distinct()
+            .Select(productId => productMap.GetValueOrDefault(productId))
+            .ToList();
+        if (resolvedProducts.Any(product => product is null ||
+                                            (product.Active is false && savedProductIds.Contains(product.Id) is false)))
             throw new NotFoundException(ResourcesErrorMessages.DAILYCLOSE_ITEM_PRODUCT_NOT_FOUND);
 
-        var cashVarianceProductId = await cashVarianceProductResolver.GetIdAsync(branchUser.BranchId, ct);
         if (payloadProductIds.Contains(cashVarianceProductId))
             throw new OnValidationException([ResourcesErrorMessages.DAILYCLOSE_ITEM_PRODUCT_FORBIDDEN]);
+
+        var payloadProductIdSet = payloadProductIds.ToHashSet();
+        var retainedDeactivatedProductIds = savedProductIds
+            .Where(productId => payloadProductIdSet.Contains(productId) is false &&
+                                productMap.TryGetValue(productId, out var product) &&
+                                product.Active is false)
+            .ToHashSet();
 
         var beforeMap = close.Items
             .Where(item => item.Active && item.ProductId != cashVarianceProductId)
             .ToDictionary(item => item.ProductId, item => item.Value);
         var afterMap = items.ToDictionary(item => item.ProductId, item => item.Value);
+        foreach (var productId in retainedDeactivatedProductIds)
+            afterMap[productId] = beforeMap[productId];
         var firstEligibilityChange = close.ItemsFirstRecordedAt is null;
         var countedInputChanged = firstEligibilityChange || MapsDiffer(beforeMap, afterMap);
         var now = branchClock.UtcNow();
@@ -93,11 +118,11 @@ public class PutDailyCloseItemsUseCase(
         if (outcome == DailyCloseEditItemsOutcome.EditOnRejectedAutoTransitionToDraft)
             draftTransition.ApplyRejectedCorrection(close, now, branchUser.UserId);
 
-        var payloadProductIdSet = payloadProductIds.ToHashSet();
         foreach (var item in close.Items.Where(item =>
                      item.Active &&
                      item.ProductId != cashVarianceProductId &&
-                     !payloadProductIdSet.Contains(item.ProductId)))
+                     !payloadProductIdSet.Contains(item.ProductId) &&
+                     !retainedDeactivatedProductIds.Contains(item.ProductId)))
         {
             item.Active = false;
         }
@@ -185,7 +210,6 @@ public class PutDailyCloseItemsUseCase(
         await unitOfWork.Commit(ct);
         await coordination.Complete(ct);
 
-        var productMap = resolvedProducts.ToDictionary(product => product.Id);
         var sessionResponse = await countProjector.Project(
             close,
             close.ToResponse(

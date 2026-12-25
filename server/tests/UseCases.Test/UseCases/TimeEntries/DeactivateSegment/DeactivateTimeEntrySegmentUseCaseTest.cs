@@ -75,7 +75,7 @@ public class DeactivateTimeEntrySegmentUseCaseTest
 
         exception.Message.ShouldBe(ResourcesErrorMessages.TIMEENTRY_SEGMENT_NOT_FOUND);
         await ctx.TimeEntrySegmentsRepository.Received(1)
-            .GetActiveByIdAndBranchId(ctx.TargetSegment.Id, ctx.BranchUser.BranchId);
+            .GetActiveDayKeyByIdAndBranchIdAsNoTracking(ctx.TargetSegment.Id, ctx.BranchUser.BranchId);
         await ctx.UnitOfWork.DidNotReceive().Commit();
     }
 

@@ -3,7 +3,7 @@
 Sync group: loto-backend-docs
 Canonical source: docs/loto-specs.md
 Coverage: Entities, keys, relationships, and cardinality only.
-Spec revision: v69
+Spec revision: v70
 -->
 <html lang="en">
 <head>
@@ -300,6 +300,7 @@ Spec revision: v69
     "  Branch ||--o{ Invitation : scopes\n" +
     "  User ||--o{ Invitation : issues\n" +
     "  User o|--o{ Invitation : accepts\n" +
+    "  User o|--o{ Invitation : cancels\n" +
     "  Operator o|--o{ Invitation : preselects\n" +
     "  Branch ||--o| OperatedOnboarding : initiatedByPlatform\n" +
     "  User ||--o{ OperatedOnboarding : operates\n" +
@@ -425,6 +426,9 @@ Spec revision: v69
     "    uuid issuedByUserId FK\n" +
     "    uuid acceptedByUserId FK\n" +
     "    datetime respondedAt \"nullable UTC\"\n" +
+    "    datetime cancelledAt \"v70 nullable; stored Expired\"\n" +
+    "    uuid cancelledByUserId FK \"v70 nullable, with cancelledAt\"\n" +
+    "    int issueRevision \"v70 1, +1 per reissue\"\n" +
     "    unique pendingTarget \"active pending BranchId+Email\"\n" +
     "  }\n" +
     "\n" +

@@ -33,6 +33,8 @@ internal sealed class OnboardingRepository(ServerDbContext db) : IOnboardingRepo
         if (invitation is not null) await db.Entry(invitation).ReloadAsync();
         return invitation;
     }
+    public Task<Invitation?> GetInvitationAsNoTracking(Guid id, Guid branchId) => db.Invitations.AsNoTracking()
+        .SingleOrDefaultAsync(i => i.Id == id && i.BranchId == branchId && i.Active && i.Branch.Active);
     public async Task<Invitation?> GetInvitationByHash(string hash)
     {
         var invitation = await db.Invitations.Include(i => i.Branch)

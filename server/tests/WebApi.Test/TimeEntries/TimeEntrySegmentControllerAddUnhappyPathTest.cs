@@ -211,7 +211,7 @@ public class TimeEntrySegmentControllerAddUnhappyPathTest(ServerWebApplicationFa
     }
 
     [Fact]
-    public async Task AddSegment_ConcurrentOpenRace_ShouldReturnOpenSegmentConflict()
+    public async Task AddSegment_ConcurrentOpenRace_ShouldKeepOneOpenSegment()
     {
         var (_, branch, _, token) = await factory.SeedFullBranchContextAsync("TESegmentAddOpenRace", Role.Manager);
         await factory.SeedSettingAsync(branch.Id);
@@ -231,10 +231,14 @@ public class TimeEntrySegmentControllerAddUnhappyPathTest(ServerWebApplicationFa
                 firstClient.PostAuthAsync($"/timeentry/{entry.Id}/segment", request, token),
                 secondClient.PostAuthAsync($"/timeentry/{entry.Id}/segment", request, token));
 
+            // The employee-day lock serializes the two adds: the second reads the first's open segment and is refused
+            // by the same rule a sequential add meets, before the database's open-segment index is ever reached.
             responses.Count(response => response.StatusCode == HttpStatusCode.Created).ShouldBe(1);
-            var conflict = responses.Single(response => response.StatusCode == HttpStatusCode.Conflict);
-            var payload = await conflict.ReadContentAsync<TestResponseErrorJson>();
-            payload.ErrorMessages.ShouldContain(ResourcesErrorMessages.TIMEENTRY_OPEN_SEGMENT_CONFLICT);
+            var refused = responses.Single(response => response.StatusCode == HttpStatusCode.BadRequest);
+            var payload = await refused.ReadContentAsync<TestResponseErrorJson>();
+            payload.ErrorMessages.ShouldContain(ResourcesErrorMessages.TIMEENTRY_MULTIPLE_OPEN_SEGMENTS);
+            var persisted = await TimeEntrySegmentTestHelpers.ReloadTimeEntryWithSegmentsAsync(factory, entry.Id);
+            persisted.Segments.Count(segment => segment.Active && segment.ClockOut == null).ShouldBe(1);
         }
         finally
         {

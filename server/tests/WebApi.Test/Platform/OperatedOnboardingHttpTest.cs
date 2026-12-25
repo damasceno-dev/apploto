@@ -115,6 +115,8 @@ public sealed class OperatedOnboardingHttpTest(ServerWebApplicationFactory facto
         reissued.StatusCode.ShouldBe(HttpStatusCode.OK);
         var newToken = await factory.SecurityMail.WaitToken(email, 1);
         newToken.ShouldNotBe(oldToken);
+        // A platform owner reissue is a new issuance too (v70 issuance revision).
+        (await factory.ReadDb(db => db.Invitations.Where(i => i.Id == response.OwnerInvitationId).Select(i => i.IssueRevision).SingleAsync())).ShouldBe(2);
         using var replay = await client.PostAsJsonAsync("/invitation/register", new RequestRegisterInvitationJson
         { Token = oldToken, Name = "Dono", Password = TestSeeder.DefaultPassword });
         replay.StatusCode.ShouldBe(HttpStatusCode.Conflict);

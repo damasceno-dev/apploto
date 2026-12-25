@@ -85,4 +85,20 @@ internal class ProductsRepository(ServerDbContext dbContext) : IProductsReposito
                 p.Active &&
                 (exceptId == null || p.Id != exceptId.Value));
     }
+
+    public async Task<IReadOnlyList<Product>> ListByIdsAndBranchIdForShare(
+        IEnumerable<Guid> productIds,
+        Guid branchId,
+        CancellationToken ct = default)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("A share-locked product read needs an open transaction.");
+        var ids = productIds.Distinct().ToArray();
+        if (ids.Length == 0)
+            return [];
+        return await dbContext.Products
+            .FromSqlInterpolated($"SELECT * FROM \"Products\" WHERE \"BranchId\" = {branchId} AND \"Id\" = ANY({ids}) ORDER BY \"Id\" FOR SHARE")
+            .AsNoTracking()
+            .ToListAsync(ct);
+    }
 }

@@ -33,6 +33,7 @@ public static class ApiDependencyInjection
         {
             options.AddSchemaTransformer<NamedEnumOpenApiSchemaTransformer>();
             options.AddSchemaTransformer<CommunicationRequiredPropertiesOpenApiSchemaTransformer>();
+            options.AddSchemaTransformer<ApiErrorCodeOpenApiSchemaTransformer>();
             options.AddOperationTransformer<NamedEnumOpenApiOperationTransformer>();
             options.AddOperationTransformer<RequiredQueryParametersOpenApiOperationTransformer>();
             options.AddOperationTransformer<FinancialHeadersOpenApiOperationTransformer>();

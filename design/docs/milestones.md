@@ -336,9 +336,11 @@ The server's flow-alignment plan (`server/docs/milestones.md`, *Flow-alignment p
 | Forgot password | `shell-and-identity.md` | Web/Mobile M11 | M8 Ph 3 | — |
 | Reset password | `shell-and-identity.md` | Web/Mobile M11 | M8 Ph 3, 6 (first-operator activation) | — |
 | Invitation | `shell-and-identity.md` | Web/Mobile M11 | M8 Ph 5, 7 | — |
-| Plataforma — Nova lotérica | `onboarding-and-employees.md` | Web/Mobile M11 | M8 Ph 6 | onboarding list (gap AB) |
+| Plataforma — Nova lotérica | `onboarding-and-employees.md` | Web/Mobile M11 | M8 Ph 6; v70 list | Mobile adoption of the list |
 | Manager Work Queue | `queue-and-review.md` | Web/Mobile M7 (setup checklist: M11) | M7.5; M7.7 Ph 4, 7.5, 7.8; M8 Ph 4 | — |
 | Daily-close approval | `queue-and-review.md` | Web/Mobile M7 | M7.5; M7.7 Ph 2, 3, 7.6.1 | — |
+| Record a past shift | `past-shift.md` | Web M13 | M9.6 P2 F2 declare; v70 (no contract change) | Independent acceptance |
+| Rearrange a past shift | `past-shift.md` | Web M13 | M9.6 P2 F2 rearrange; v70 (no contract change) | Independent acceptance |
 | Transaction — Create (fast entry) | `transactions.md` | Web/Mobile M6 | M3; M7.7 Ph 5, 6 | — |
 | Transaction — Edit (correction / audit) | `transactions.md` | Web/Mobile M6 | M3; M7.7 Ph 5, 6, 7.6.2 | — |
 | Transactions list | `transactions.md` | Web/Mobile M6 | M3; M7.7 Ph 6, 7.6.3 | — |
@@ -358,8 +360,8 @@ The server's flow-alignment plan (`server/docs/milestones.md`, *Flow-alignment p
 | My time-entry balance | `time-and-self-service.md` | Web/Mobile M9 | M7 Ph 11; M7.7 Ph 7 | — |
 | Operator Day Cockpit | `operator-day.md` | Web/Mobile M5 | M4; M7.7 Ph 3, 5.6, 7.6.1; M8 Ph 4 | — |
 | Open day | `operator-day.md` | Web/Mobile M5 | M4; M7.7 Ph 3 | — |
-| Close day | `operator-day.md` | Web/Mobile M5 | M4; M7.7 Ph 2, 3, 6, 7.6.1 | retained retired-product edit/preview/save (gap AA) |
-| Fix & resubmit | `operator-day.md` | Web/Mobile M5 | M4; M7.7 Ph 3, 7.6.1 | retained retired-product edit/preview/save (gap AA) |
+| Close day | `operator-day.md` | Web/Mobile M5 | M4; M7.7 Ph 2, 3, 6, 7.6.1 | Mobile adoption of deactivated rows (gap AA resolved v70, Web M13) |
+| Fix & resubmit | `operator-day.md` | Web/Mobile M5 | M4; M7.7 Ph 3, 7.6.1 | Mobile adoption of deactivated rows (gap AA resolved v70, Web M13) |
 | Clock in / out | `time-and-self-service.md` | Web/Mobile M9 | M5 | — |
 | Time-entry management | `time-and-self-service.md` | Web/Mobile M9 | M5; M7.7 Ph 6, 7 | — |
 | Operators (admin) | `administration.md` | Web/Mobile M10 (link requests: M11) | M2; M7.7 Ph 6; M8 Ph 4 | — |
@@ -367,9 +369,9 @@ The server's flow-alignment plan (`server/docs/milestones.md`, *Flow-alignment p
 | Accounts (admin) | `administration.md` | Web/Mobile M10 | M2; M7.7 Ph 5.3 | — |
 | Clients (admin + counter) | `administration.md` | Web/Mobile M10 | M2 | — |
 | Categories & Transaction Types (admin) | `administration.md` | Web/Mobile M10 | M6; M7.7 Ph 5; M11 Ph 4, 6 | report classifications (catalog v56, accepted at v57) |
-| Products (admin) | `administration.md` | Web/Mobile M10 | M6 | deactivation warning/recovery (gap AA) |
+| Products (admin) | `administration.md` | Web/Mobile M10 | M6 | Mobile adoption of the usage warning (gap AA resolved v70) |
 | Holidays (admin) | `administration.md` | Web/Mobile M10 | M5, M6 | — |
 | Settings (admin) | `administration.md` | Web/Mobile M10 | M6; M7.7 Ph 4, 6, 7 | — |
-| Branch members (admin) | `administration.md` | Web/Mobile M10 (invitations: M11) | M1; M8 Ph 2, 5 | withdrawing an invitation (gap AC) |
+| Branch members (admin) | `administration.md` | Web/Mobile M10 (invitations: M11) | M1; M8 Ph 2, 5 | Mobile adoption of Cancelar convite (gap AC resolved v70) |
 | Add employee (guided) | `onboarding-and-employees.md` | Web/Mobile M11 | M2 operator/assignment; M8 Ph 5 invitation | — |
-| Offboard employee (guided) | `onboarding-and-employees.md` | Web/Mobile M11 | M1 membership; M2; M8 Ph 2, 5 | withdrawing an invitation (gap AC) |
+| Offboard employee (guided) | `onboarding-and-employees.md` | Web/Mobile M11 | M1 membership; M2; M8 Ph 2, 5 | Mobile adoption of Cancelar convite (gap AC resolved v70) |

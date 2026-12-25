@@ -129,7 +129,7 @@ public class DeactivateTimeEntryUseCaseTest
             () => useCase.Execute(missingId));
 
         exception.Message.ShouldBe(ResourcesErrorMessages.TIMEENTRY_NOT_FOUND);
-        await timeEntriesRepository.Received(1).GetByIdAndBranchId(missingId, branchUser.BranchId);
+        await timeEntriesRepository.Received(1).GetByIdAndBranchIdAsNoTracking(missingId, branchUser.BranchId);
         await unitOfWork.DidNotReceive().Commit();
     }
 

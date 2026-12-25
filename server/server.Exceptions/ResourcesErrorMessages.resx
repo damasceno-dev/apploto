@@ -1143,4 +1143,8 @@
   <data name="GOLIVE_OPENING_IMPORT_OWNED" xml:space="preserve"><value>Obrigações criadas pela importação são evidências de implantação e não podem ser substituídas ou canceladas pelos comandos manuais.</value></data>
   <data name="GOLIVE_IMPORT_INTERPRETATION_CONFLICT" xml:space="preserve"><value>Esta origem já foi recebida com outro perfil ou codificação. Use a interpretação registrada; a nova escolha não foi aplicada.</value></data>
   <data name="TIMEENTRY_STALE_WRITE" xml:space="preserve"><value>O registro de ponto mudou desde a sua leitura. Atualize e tente novamente.</value></data>
+  <data name="TIMEENTRY_COORDINATION_BUSY" xml:space="preserve"><value>Outra alteração deste registro de ponto está em andamento. Tente novamente em instantes.</value></data>
+  <data name="INVITATION_CANCELLED" xml:space="preserve"><value>Este convite foi cancelado. Envie um novo convite, se ainda for preciso.</value></data>
+  <data name="INVITATION_CHANGED" xml:space="preserve"><value>O convite foi reenviado depois que você o leu, com um novo link. Confira o convite antes de tentar de novo.</value></data>
+  <data name="INVITATION_NOT_PENDING" xml:space="preserve"><value>Só um convite pendente pode ser cancelado.</value></data>
 </root>

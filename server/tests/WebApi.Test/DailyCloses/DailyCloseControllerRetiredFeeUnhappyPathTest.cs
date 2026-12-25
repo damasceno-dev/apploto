@@ -21,7 +21,7 @@ public class DailyCloseControllerRetiredFeeUnhappyPathTest(ServerWebApplicationF
     [InlineData(true)]
     public async Task RetiredSavedFee_ReadsRemainVisible_SavePreviewReject_SubmitPreservesExistingRules(bool locked)
     {
-        // Characterizes existing gap AA, including rows retired before the migration.
+        // Rows retired before the migration (gap AA, closed in v70): readable, correctable while unlocked.
         // M95 itself refuses to create this trap on unlocked historical counts.
         var (_, branch, _, token) = await factory.SeedFullBranchContextAsync("M95 retired fee", Role.Admin);
         var account = await factory.SeedAccountAsync(branch.Id, AccountType.Terminal);
@@ -40,13 +40,13 @@ public class DailyCloseControllerRetiredFeeUnhappyPathTest(ServerWebApplicationF
         var items = new[] { new RequestUpsertDailyCloseItemJson { ProductId = fee.Id, Value = 120m } };
         var save = await _client.PutAuthAsync($"/session/{close.Id}/items",
             new VersionedRequestPutDailyCloseItemsJson { Version = close.Version, Items = items }, token);
-        save.StatusCode.ShouldBe(locked ? HttpStatusCode.Conflict : HttpStatusCode.NotFound);
-        if (!locked)
+        // v70 (gap AA closed): a retired product this close already counts is saved; a locked date still refuses.
+        save.StatusCode.ShouldBe(locked ? HttpStatusCode.Conflict : HttpStatusCode.OK, await save.Content.ReadAsStringAsync());
+        if (locked)
         {
-            (await save.ReadContentAsync<TestResponseErrorJson>()).ErrorMessages.ShouldContain(ResourcesErrorMessages.DAILYCLOSE_ITEM_PRODUCT_NOT_FOUND);
+            var unchanged = await factory.ReloadAsync<DailyClose>(close.Id);
+            unchanged!.Version.ShouldBe(close.Version);
         }
-        var unchanged = await factory.ReloadAsync<DailyClose>(close.Id);
-        unchanged!.Version.ShouldBe(close.Version);
         var submit = await _client.SubmitSessionAsync(close.Id, token);
         submit.StatusCode.ShouldBe(locked ? HttpStatusCode.Conflict : HttpStatusCode.OK);
         var retained = await factory.ReloadAsync<DailyCloseItem>(item.Id);

@@ -27,11 +27,14 @@ public sealed class ReissueOwnerInvitationUseCase(IAuthenticationService authent
                 ?? throw new NotFoundException(ResourcesErrorMessages.ONBOARDING_NOT_FOUND);
             if (invite.Status == InvitationStatus.Accepted)
                 throw new ConflictException(ResourcesErrorMessages.INVITATION_ALREADY_ACCEPTED);
+            if (invite.CancelledAt is not null)
+                throw new ConflictException(ResourcesErrorMessages.INVITATION_CANCELLED);
             if (invite.Role != Role.Admin || invite.OperatorId.HasValue)
                 throw new ConflictException(ResourcesErrorMessages.ONBOARDING_REQUEST_CONFLICT);
             var owner = await users.GetByEmail(invite.Email);
             if (owner is { Active: false }) throw new ConflictException(ResourcesErrorMessages.INVITATION_TARGET_UNAVAILABLE);
             invite.TokenHash = SecurityRules.Hash(token);
+            invite.IssueRevision++;
             invite.ExpiresAt = workflow.Now().Add(workflow.InvitationLifetime);
             invite.Status = InvitationStatus.Pending;
             invite.RespondedAt = null;

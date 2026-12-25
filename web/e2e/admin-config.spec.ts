@@ -378,5 +378,6 @@ test('[A13] member roles by Manager and by Admin; the own row and the last Admin
   await field(page, 'Situação').selectOption('Accepted');
   await expect(rowOf(page, f.manager.credentials.email)).toBeVisible();
   await expect(page.getByRole('button', { name: /cancelar|reenviar/i })).toHaveCount(0);
-  await expect(page.getByText(/não pode ser cancelado pela filial/)).toBeVisible();
+  // v70 (gap AC closed): the section explains Cancelar convite; an accepted row offers neither action.
+  await expect(page.getByText(/Cancelar convite faz o link deixar de valer agora/)).toBeVisible();
 });

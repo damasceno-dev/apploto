@@ -1,6 +1,6 @@
 import { ApiError } from '@loto/api';
 import { describe, expect, it } from 'vitest';
-import { classifyMutationError } from '@/client/mutations/classify';
+import { classifyMutationError, failureCode } from '@/client/mutations/classify';
 import { guardedWrite, versionOf } from '@/client/mutations/guarded-write';
 
 const http = (
@@ -65,6 +65,26 @@ describe('mutation outcome classification', () => {
     ).toMatchObject({ kind: 'uncertain', reason: 'unreadable-success' });
   });
 
+  it('carries the stable refusal code beside the verbatim messages', () => {
+    const coded = new ApiError({
+      kind: 'http',
+      method: 'PUT',
+      path: '/x',
+      dispatched: true,
+      status: 409,
+      errorMessages: ['Texto que pode mudar'],
+      errorCode: 'DAILYCLOSE_STALE_WRITE',
+    });
+    const failure = classifyMutationError(coded);
+    expect(failure).toEqual({
+      kind: 'conflict',
+      messages: ['Texto que pode mudar'],
+      code: 'DAILYCLOSE_STALE_WRITE',
+    });
+    expect(failureCode(failure as { code?: string | null })).toBe('DAILYCLOSE_STALE_WRITE');
+    expect(failureCode(null)).toBeNull();
+  });
+
   it('keeps every backend message verbatim and reads advisory Retry-After', () => {
     expect(
       classifyMutationError(http(401, ['Token expirado'], { 'x-loto-session': 'renewed' })),
@@ -81,11 +101,13 @@ describe('mutation outcome classification', () => {
     expect(classifyMutationError(http(409, ['A', 'A']))).toEqual({
       kind: 'conflict',
       messages: ['A', 'A'],
+      code: null,
     });
     expect(classifyMutationError(http(400, ['x', 'y']))).toEqual({
       kind: 'rejected',
       status: 400,
       messages: ['x', 'y'],
+      code: null,
     });
   });
 });
@@ -113,6 +135,7 @@ describe('guarded writes', () => {
     expect(result).toEqual({
       kind: 'conflict',
       messages: ['Os dados foram alterados por outra pessoa.', 'Recarregue.'],
+      code: null,
       recovery: 'reload-and-review',
     });
   });

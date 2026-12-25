@@ -33,6 +33,11 @@ public class AddTimeEntrySegmentUseCase(
         await using var coordination = await monthLockCoordination.TryAcquireShared(branchUser.BranchId, ct)
             ?? throw new ConflictException(ResourcesErrorMessages.SETTING_LOCK_MONTH_COORDINATION_BUSY);
 
+        var parentKey = await timeEntriesRepository.GetByIdAndBranchIdAsNoTracking(timeEntryId, branchUser.BranchId)
+            ?? throw new NotFoundException(ResourcesErrorMessages.TIMEENTRY_NOT_FOUND);
+        if (await coordination.TryLockEmployeeDay(parentKey.OperatorId, parentKey.Date, ct) is false)
+            throw new ConflictException(ResourcesErrorMessages.TIMEENTRY_COORDINATION_BUSY);
+
         var parent = await timeEntriesRepository.GetByIdAndBranchId(timeEntryId, branchUser.BranchId)
             ?? throw new NotFoundException(ResourcesErrorMessages.TIMEENTRY_NOT_FOUND);
 

@@ -80,7 +80,7 @@ public class AddTimeEntrySegmentUseCaseTest
             () => useCase.Execute(missingId, new RequestAddTimeEntrySegmentJsonBuilder().Build()));
 
         exception.Message.ShouldBe(ResourcesErrorMessages.TIMEENTRY_NOT_FOUND);
-        await ctx.TimeEntriesRepository.Received(1).GetByIdAndBranchId(missingId, ctx.BranchUser.BranchId);
+        await ctx.TimeEntriesRepository.Received(1).GetByIdAndBranchIdAsNoTracking(missingId, ctx.BranchUser.BranchId);
         await ctx.UnitOfWork.DidNotReceive().Commit();
     }
 

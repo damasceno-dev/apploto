@@ -16,4 +16,5 @@ export interface ResponseOperatedOnboardingJson {
   ownerInvitationStatus: InvitationStatus;
   deliveryStatus: MailDeliveryStatus;
   expiresAt: string;
+  createdAt: string;
 }

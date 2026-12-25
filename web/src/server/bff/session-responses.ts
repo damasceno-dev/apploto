@@ -34,7 +34,9 @@ export function commandResponse(
       return json(
         context,
         cookies.meta,
-        { errorMessages: error.messages },
+        error.code === null
+          ? { errorMessages: error.messages }
+          : { errorMessages: error.messages, errorCode: error.code },
         result.writes,
         error.status,
         error.retryAfter === null ? {} : { 'retry-after': error.retryAfter },

@@ -33,6 +33,11 @@ public class UpdateTimeEntrySegmentUseCase(
         await using var coordination = await monthLockCoordination.TryAcquireShared(branchUser.BranchId, ct)
             ?? throw new ConflictException(ResourcesErrorMessages.SETTING_LOCK_MONTH_COORDINATION_BUSY);
 
+        var dayKey = await timeEntrySegmentsRepository.GetActiveDayKeyByIdAndBranchIdAsNoTracking(segmentId, branchUser.BranchId)
+            ?? throw new NotFoundException(ResourcesErrorMessages.TIMEENTRY_SEGMENT_NOT_FOUND);
+        if (await coordination.TryLockEmployeeDay(dayKey.OperatorId, dayKey.Date, ct) is false)
+            throw new ConflictException(ResourcesErrorMessages.TIMEENTRY_COORDINATION_BUSY);
+
         var segment = await timeEntrySegmentsRepository.GetActiveByIdAndBranchId(segmentId, branchUser.BranchId)
             ?? throw new NotFoundException(ResourcesErrorMessages.TIMEENTRY_SEGMENT_NOT_FOUND);
         var parent = segment.TimeEntry;

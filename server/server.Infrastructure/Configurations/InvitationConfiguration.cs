@@ -18,5 +18,10 @@ internal sealed class InvitationConfiguration : IEntityTypeConfiguration<Invitat
         b.HasOne(x => x.Operator).WithMany().HasForeignKey(x => x.OperatorId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.IssuedByUserId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.AcceptedByUserId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.CancelledByUserId).OnDelete(DeleteBehavior.Restrict);
+        // A cancellation names who and when together, and leaves the invitation Expired (unusable).
+        b.ToTable(t => t.HasCheckConstraint("CK_Invitations_Cancellation",
+            "(\"CancelledAt\" IS NULL) = (\"CancelledByUserId\" IS NULL) AND (\"CancelledAt\" IS NULL OR \"Status\" = 3)"));
+        b.ToTable(t => t.HasCheckConstraint("CK_Invitations_IssueRevision", "\"IssueRevision\" >= 1"));
     }
 }

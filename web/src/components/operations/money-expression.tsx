@@ -14,12 +14,15 @@ export function MoneyExpression({
   value,
   signed = false,
   disabled = false,
+  requiredMessage,
   onChange,
 }: {
   label: string;
   value: CountInput;
   signed?: boolean;
   disabled?: boolean;
+  /** Shown while the field is blank, for a value that cannot be left out. */
+  requiredMessage?: string;
   onChange: (value: CountInput) => void;
 }) {
   const result = evaluateMoneyExpression(value.text, { allowNegative: signed });
@@ -27,7 +30,13 @@ export function MoneyExpression({
     <FormField
       label={label}
       helper="Digite um valor em reais ou uma conta, como 20 + 5,50. Aceite o resultado antes de salvar."
-      error={result.status === 'invalid' ? 'Confira o valor e os sinais da conta.' : undefined}
+      error={
+        result.status === 'invalid'
+          ? 'Confira o valor e os sinais da conta.'
+          : requiredMessage && !value.text.trim()
+            ? requiredMessage
+            : undefined
+      }
     >
       <Input
         value={value.text}

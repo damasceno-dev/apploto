@@ -18,6 +18,11 @@ public class TimeEntriesRepositoryBuilder
                 Arg.Is<Guid>(value => value == id),
                 Arg.Is<Guid>(value => value == branchId))
             .Returns(result);
+        // Writers look the day key up untracked before taking the employee-day lock.
+        _repository.GetByIdAndBranchIdAsNoTracking(
+                Arg.Is<Guid>(value => value == id),
+                Arg.Is<Guid>(value => value == branchId))
+            .Returns(result);
         return this;
     }
 

@@ -406,6 +406,8 @@ export type CommandError =
       readonly kind: 'refused';
       readonly status: number;
       readonly messages: readonly string[];
+      /** The server's stable refusal code (spec §6.15), passed through like the messages. */
+      readonly code: string | null;
       readonly retryAfter: string | null;
     }
   /** Dispatched without a definite answer (network loss, timeout). */
@@ -688,6 +690,7 @@ export async function selectBranch(
               kind: 'refused',
               status: outcome.status,
               messages: outcome.messages,
+              code: null,
               retryAfter: null,
             },
   };
@@ -814,6 +817,7 @@ function refusal(error: ApiError): CommandError {
     kind: 'refused',
     status: error.status,
     messages: error.errorMessages,
+    code: error.errorCode,
     retryAfter: error.headers?.get('Retry-After') ?? null,
   };
 }

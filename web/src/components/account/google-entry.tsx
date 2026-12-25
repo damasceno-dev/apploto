@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import type { ApiErrorCode } from '@loto/api';
 import type { SessionSnapshot } from '@/lib/bff-protocol';
 import { googleCredential, type GoogleProvider } from '@/client/account/google';
 import * as sessionClient from '@/client/session/session-client';
@@ -12,8 +13,8 @@ import { Notice } from '@/components/ui/notice';
 import { sessionCopy } from '@/lib/session-copy';
 import { AccountFailureNotice, type AccountFailure } from './account-kit';
 
-/** The server's own words for the first-link password proof (409; no separate code is exposed). */
-export const linkProofRequired = 'Confirme a senha atual para vincular esta conta ao Google.';
+/** The stable code of the first-link password proof (spec §6.15); its message is shown verbatim. */
+export const linkProofRequired = 'GOOGLE_LINK_PROOF_REQUIRED' satisfies ApiErrorCode;
 
 interface Held {
   readonly challengeId: string;
@@ -91,6 +92,7 @@ export function GoogleEntry({
       kind: 'session-refused',
       status: result.status,
       messages: result.errorMessages,
+      code: result.errorCode,
       retryAfterSeconds: result.retryAfterSeconds,
     });
     setAttempt((value) => value + 1);
@@ -155,7 +157,7 @@ export function GoogleEntry({
         onSignedIn(result.snapshot);
         return;
       }
-      if (result.status === 409 && result.errorMessages.includes(linkProofRequired)) {
+      if (result.errorCode === linkProofRequired) {
         held.current = {
           challengeId: challenge.challenge.challengeId,
           state: challenge.challenge.state,
@@ -211,7 +213,7 @@ export function GoogleEntry({
         onSignedIn(result.snapshot);
         return;
       }
-      if (result.status === 409 && result.errorMessages.includes(linkProofRequired)) {
+      if (result.errorCode === linkProofRequired) {
         refuse(result);
         return;
       }

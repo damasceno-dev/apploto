@@ -43,7 +43,7 @@ PageHeader (title + primary **Adicionar …** action) · optional search over a 
 ## Products (admin)
 
 - **List** in counting order: Ordem · Nome · actions **Editar**, **Desativar**; reorder by editing `DisplayOrder` (move up/down buttons, not drag-only). The **Diferença Caixa** row shows a lock marker and **Produto do sistema** — rename/deactivate disabled with the reason.
-- **Remainder (gap AA):** the deactivation confirmation states only the shipped consequence (the product leaves new counts). A warning about closes holding saved values of this product, and any recovery or reactivation path, are **not blueprinted** until the owner's contract decision; the confirmation must not promise that historical counts stay editable.
+- **Deactivation warning (v70, gap AA resolved):** the **Desativar {produto}?** dialog reads `GET /product/{id}/usage` first and lists, under **Fechamentos não aprovados que contam este produto**, each close as caixa · data · situação · valor, or says none does; **Desativar produto** stays disabled until that reading arrives, and a failed reading offers **Tentar ler de novo**. Those closes keep the count and can correct it until approved. There is no reactivation action.
 
 ## Holidays (admin)
 
@@ -61,7 +61,7 @@ PageHeader (title + primary **Adicionar …** action) · optional search over a 
 
 - **Two sections:** **Membros** — Nome (+ **você**) · E-mail · Função (badge label) · Ativo · actions **Alterar função** (role matrix; disabled on the own row with **Você não pode alterar o próprio cargo**) and **Remover acesso** (→ Offboard employee); last active Admin's actions disabled with the reason. **Convites** — filter by Situação (default **Pendente**); rows: E-mail · Função · Operador · Situação badge (`dom.invitation-status.*`) · Válido até · Envio (`dom.mail-delivery-status.*`) · **Reenviar** (with an optional operator change for Member invitations).
 - **Primary action:** **Convidar** (dialog: E-mail, Função limited by the role matrix, Operador for Member invitations) and **Adicionar funcionário** (guided).
-- **Remainder (gap AC):** no **Cancelar convite** action exists; a pending row shows **Válido até {data/hora}** and nothing implies it can be withdrawn.
+- **Cancelar convite (v70, gap AC resolved):** a row action on a pending invitation the person may send (never on an Admin invitation for a Manager), beside **Reenviar**. Its confirmation reads **Cancelar convite?** · **O link enviado para {e-mail} deixa de valer agora. Para dar acesso depois, envie um novo convite.** with **Manter convite** / **Cancelar convite** (danger). Success toasts **Convite para {e-mail} cancelado.**; the row leaves the Pendente filter and shows **Cancelado** under the other filters. The confirmation sends the invitation's `IssueRevision` as shown: if it was reissued while the confirmation was open, the server refuses (`INVITATION_CHANGED`, message verbatim in the dialog) and the new link keeps working. A lost answer shows **Resultado não confirmado** and **Verificar o resultado**, which only reads the invitation; a lost **Reenviar** is verified the same way, by `GET /invitation/{id}`.
 
 ## Verification boundary
 

@@ -17,4 +17,10 @@ export interface ResponseInvitationJson {
   status: InvitationStatus;
   expiresAt: string;
   deliveryStatus: MailDeliveryStatus;
+  /** @nullable */
+  cancelledAt?: string | null;
+  /** @nullable */
+  cancelledByUserId?: string | null;
+  /** @nullable */
+  issueRevision?: number | null;
 }

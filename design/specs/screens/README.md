@@ -18,9 +18,11 @@ Blueprints are grouped by coherent feature rather than one file per screen, beca
 | Forgot password | [shell-and-identity.md](shell-and-identity.md#forgot-password) | Web/Mobile M11 | Ready |
 | Reset password | [shell-and-identity.md](shell-and-identity.md#reset-password) | Web/Mobile M11 | Ready |
 | Invitation | [shell-and-identity.md](shell-and-identity.md#invitation) | Web/Mobile M11 | Ready |
-| Plataforma — Nova lotérica | [onboarding-and-employees.md](onboarding-and-employees.md#plataforma--nova-lotérica) | Web/Mobile M11 | Partial — onboarding list (gap AB) |
+| Plataforma — Nova lotérica | [onboarding-and-employees.md](onboarding-and-employees.md#plataforma--nova-lotérica) | Web/Mobile M11 (server list: Web M13) | Ready — gap AB resolved v70; Mobile adoption pending |
 | Manager Work Queue | [queue-and-review.md](queue-and-review.md#manager-work-queue) | Web/Mobile M7 (setup checklist: M11) | Ready |
 | Daily-close approval | [queue-and-review.md](queue-and-review.md#daily-close-approval) | Web/Mobile M7 | Ready |
+| Record a past shift | [past-shift.md](past-shift.md#record-a-past-shift) | Web M13; Mobile not planned | Authored v70 — accepted 2026-12-25 |
+| Rearrange a past shift | [past-shift.md](past-shift.md#rearrange-a-past-shift) | Web M13; Mobile not planned | Authored v70 — accepted 2026-12-25 |
 | Transaction — Create (fast entry) | [transactions.md](transactions.md#transaction--create-fast-entry) | Web/Mobile M6 | Ready |
 | Transaction — Edit (correction / audit) | [transactions.md](transactions.md#transaction--edit-correction--audit) | Web/Mobile M6 | Ready |
 | Transactions list | [transactions.md](transactions.md#transactions-list) | Web/Mobile M6 | Ready |
@@ -40,8 +42,8 @@ Blueprints are grouped by coherent feature rather than one file per screen, beca
 | My time-entry balance | [time-and-self-service.md](time-and-self-service.md#my-time-entry-balance) | Web/Mobile M9 | Ready |
 | Operator Day Cockpit | [operator-day.md](operator-day.md#operator-day-cockpit) | Web/Mobile M5 | Ready |
 | Open day | [operator-day.md](operator-day.md#open-day) | Web/Mobile M5 | Ready |
-| Close day | [operator-day.md](operator-day.md#close-day) | Web/Mobile M5 | Partial — retained retired-product edit/preview/save (gap AA) |
-| Fix & resubmit | [operator-day.md](operator-day.md#fix--resubmit) | Web/Mobile M5 | Partial — retained retired-product edit/preview/save (gap AA) |
+| Close day | [operator-day.md](operator-day.md#close-day) | Web/Mobile M5 (deactivated rows: Web M13) | Ready — gap AA resolved v70; Mobile adoption pending |
+| Fix & resubmit | [operator-day.md](operator-day.md#fix--resubmit) | Web/Mobile M5 (deactivated rows: Web M13) | Ready — gap AA resolved v70; Mobile adoption pending |
 | Clock in / out | [time-and-self-service.md](time-and-self-service.md#clock-in--out) | Web/Mobile M9 | Ready |
 | Time-entry management | [time-and-self-service.md](time-and-self-service.md#time-entry-management) | Web/Mobile M9 | Ready |
 | Operators (admin) | [administration.md](administration.md#operators-admin) | Web/Mobile M10 (link requests: M11) | Ready |
@@ -49,12 +51,12 @@ Blueprints are grouped by coherent feature rather than one file per screen, beca
 | Accounts (admin) | [administration.md](administration.md#accounts-admin) | Web/Mobile M10 | Ready |
 | Clients (admin + counter) | [administration.md](administration.md#clients-admin--counter) | Web/Mobile M10 | Ready |
 | Categories & Transaction Types (admin) | [administration.md](administration.md#categories--transaction-types-admin) | Web/Mobile M10 | Ready |
-| Products (admin) | [administration.md](administration.md#products-admin) | Web/Mobile M10 | Partial — deactivation warning/recovery (gap AA) |
+| Products (admin) | [administration.md](administration.md#products-admin) | Web/Mobile M10 (warning: Web M13) | Ready — gap AA resolved v70; Mobile adoption pending |
 | Holidays (admin) | [administration.md](administration.md#holidays-admin) | Web/Mobile M10 | Ready |
 | Settings (admin) | [administration.md](administration.md#settings-admin) | Web/Mobile M10 | Ready |
-| Branch members (admin) | [administration.md](administration.md#branch-members-admin) | Web/Mobile M10 (invitations: M11) | Partial — withdrawing an invitation (gap AC) |
+| Branch members (admin) | [administration.md](administration.md#branch-members-admin) | Web/Mobile M10 (invitations: M11; cancel: Web M13) | Ready — gap AC resolved v70; Mobile adoption pending |
 | Add employee (guided) | [onboarding-and-employees.md](onboarding-and-employees.md#add-employee-guided) | Web/Mobile M11 | Ready |
-| Offboard employee (guided) | [onboarding-and-employees.md](onboarding-and-employees.md#offboard-employee-guided) | Web/Mobile M11 | Partial — withdrawing an invitation (gap AC) |
+| Offboard employee (guided) | [onboarding-and-employees.md](onboarding-and-employees.md#offboard-employee-guided) | Web/Mobile M11 (cancel: Web M13) | Ready — gap AC resolved v70; Mobile adoption pending |
 
 | Go-live | [go-live.md](go-live.md#go-live) | Project M10 scoped Web; Mobile later | v68 — semantics independently accepted 2026-12-12 |
 | Employee statement | [reports-and-month-lock.md](reports-and-month-lock.md#employee-statement) | Web/Mobile M8 | Authored — semantics independently accepted 2026-11-08 |

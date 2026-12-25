@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { postUserResetPassword } from '@loto/api';
+import { postUserResetPassword, type ApiErrorCode } from '@loto/api';
+import { failureCode } from '@/client/mutations/classify';
 import { useCapability } from '@/client/account/capability';
 import { useSession } from '@/client/session/session-provider';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -78,7 +79,10 @@ export function ResetPassword() {
         </ButtonLink>
       </div>
     );
-  const unusable = action.failure?.kind === 'conflict';
+  // SECURITY_TOKEN_INVALID (spec §6.15) is the unusable link; another 409 (a busy account) is shown as it is.
+  const unusable =
+    action.failure?.kind === 'conflict' &&
+    failureCode(action.failure) === ('SECURITY_TOKEN_INVALID' satisfies ApiErrorCode);
   if (isUncertain(action.failure))
     return (
       <div className="flex flex-col gap-stack-md">

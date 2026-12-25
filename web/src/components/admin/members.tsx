@@ -46,7 +46,14 @@ import {
 } from './admin-kit';
 import { assignableRoles, countLabel, memberProtection } from './contracts';
 import { Button } from '@/components/ui/button';
-import { canReissue, InviteDialog, ReissueConfirm } from '@/components/team/invite-dialog';
+import {
+  canCancel,
+  canReissue,
+  CancelInvitationConfirm,
+  InviteDialog,
+  isCancelled,
+  ReissueConfirm,
+} from '@/components/team/invite-dialog';
 
 const heading = 'membros-heading';
 const pageSize = 25;
@@ -282,6 +289,7 @@ function Invitations({
   const toast = useToast();
   const [inviting, setInviting] = useState(false);
   const [reissuing, setReissuing] = useState<ResponseInvitationJson | null>(null);
+  const [cancelling, setCancelling] = useState<ResponseInvitationJson | null>(null);
   const data = invitations.data?.data;
   const operatorName = (id: string | null | undefined) =>
     id
@@ -295,8 +303,8 @@ function Invitations({
   return (
     <Section id="convites" title="Convites">
       <p className="type-body text-text-secondary">
-        Um convite pendente não pode ser cancelado pela filial: ele vale até a data indicada.
-        Reenviar manda um novo link e invalida o anterior.
+        Um convite pendente vale até a data indicada. Reenviar manda um novo link e invalida o
+        anterior; Cancelar convite faz o link deixar de valer agora.
       </p>
       <div>
         <Button variant="primary" onClick={() => setInviting(true)}>
@@ -319,6 +327,13 @@ function Invitations({
           invitation={reissuing}
           onClose={() => setReissuing(null)}
           onDone={() => toast.showSuccess(`Convite reenviado para ${reissuing.email}.`)}
+        />
+      ) : null}
+      {cancelling ? (
+        <CancelInvitationConfirm
+          invitation={cancelling}
+          onClose={() => setCancelling(null)}
+          onDone={() => toast.showSuccess(`Convite para ${cancelling.email} cancelado.`)}
         />
       ) : null}
       <div className={formMeasure}>
@@ -373,7 +388,11 @@ function Invitations({
                       <Td>{roleLabels[row.role]}</Td>
                       <Td>{operatorName(row.operatorId)}</Td>
                       <Td>
-                        <StatusBadge domain="invitation-status" value={row.status} />
+                        {isCancelled(row) ? (
+                          <FeedbackBadge kind="neutral">Cancelado</FeedbackBadge>
+                        ) : (
+                          <StatusBadge domain="invitation-status" value={row.status} />
+                        )}
                       </Td>
                       <Td>
                         <AuditInstant value={row.expiresAt} />
@@ -382,13 +401,22 @@ function Invitations({
                         <StatusBadge domain="mail-delivery-status" value={row.deliveryStatus} />
                       </Td>
                       <Td>
-                        {canReissue(actor, row) ? (
+                        {canReissue(actor, row) || canCancel(actor, row) ? (
                           <RowActions>
-                            <RowAction
-                              label="Reenviar"
-                              subject={row.email}
-                              onClick={() => setReissuing(row)}
-                            />
+                            {canReissue(actor, row) ? (
+                              <RowAction
+                                label="Reenviar"
+                                subject={row.email}
+                                onClick={() => setReissuing(row)}
+                              />
+                            ) : null}
+                            {canCancel(actor, row) ? (
+                              <RowAction
+                                label="Cancelar convite"
+                                subject={row.email}
+                                onClick={() => setCancelling(row)}
+                              />
+                            ) : null}
                           </RowActions>
                         ) : (
                           '—'

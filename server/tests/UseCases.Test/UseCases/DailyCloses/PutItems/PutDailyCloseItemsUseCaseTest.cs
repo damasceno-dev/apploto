@@ -91,7 +91,7 @@ public class PutDailyCloseItemsUseCaseTest
             Items = []
         };
         ctx.ProductsRepository = new ProductsRepositoryBuilder()
-            .ListActiveByIdsAndBranchIdAsNoTrackingReturns([], ctx.BranchUser.BranchId, [])
+            .ListByIdsAndBranchIdAsNoTrackingReturnsKnown(ctx.BranchUser.BranchId, [])
             .Build();
         ctx.WorkflowGuard = new DailyCloseWorkflowGuard(new FixedBranchClock(ctx.Now));
 
@@ -260,10 +260,7 @@ public class PutDailyCloseItemsUseCaseTest
             ]
         };
         ctx.ProductsRepository = new ProductsRepositoryBuilder()
-            .ListActiveByIdsAndBranchIdAsNoTrackingReturns(
-                [productB.Id, productC.Id],
-                ctx.BranchUser.BranchId,
-                [productB, productC])
+            .ListByIdsAndBranchIdAsNoTrackingReturnsKnown(ctx.BranchUser.BranchId, [productB, productC])
             .Build();
 
         var useCase = CreateUseCase(ctx);
@@ -291,6 +288,68 @@ public class PutDailyCloseItemsUseCaseTest
             Arg.Is<DailyCloseItem>(i => i.ProductId == productB.Id));
 
         await ctx.UnitOfWork.Received(1).Commit();
+    }
+
+    [Fact]
+    public async Task Execute_ShouldCorrectAndRetainADeactivatedProductCount_OnlyWhereTheCloseAlreadyCountsIt()
+    {
+        // Gap AA: a deactivated product saved on this close can be corrected, and a save leaving it out keeps it.
+        var ctx = BuildHappyPathContext(Role.Manager);
+        var retired = new ProductBuilder().WithBranchId(ctx.BranchUser.BranchId).Build();
+        retired.Active = false;
+        var active = new ProductBuilder().WithBranchId(ctx.BranchUser.BranchId).Build();
+        var retiredItem = new DailyCloseItemBuilder().WithProductId(retired.Id).WithValue(100m).Build();
+        var activeItem = new DailyCloseItemBuilder().WithProductId(active.Id).WithValue(10m).Build();
+        ctx.DailyClose = new DailyCloseBuilder()
+            .WithId(ctx.DailyClose.Id)
+            .WithStatus(DailyCloseStatus.Draft)
+            .WithAccount(ctx.DailyClose.Account)
+            .WithItems([retiredItem, activeItem])
+            .Build();
+        RewireDailyCloseRepository(ctx);
+        ctx.ProductsRepository = new ProductsRepositoryBuilder()
+            .ListByIdsAndBranchIdAsNoTrackingReturnsKnown(ctx.BranchUser.BranchId, [retired, active])
+            .Build();
+
+        ctx.Request = new RequestPutDailyCloseItemsJson
+        {
+            Items = [new RequestUpsertDailyCloseItemJson { ProductId = retired.Id, Value = 150m }]
+        };
+        await CreateUseCase(ctx).Execute(ctx.DailyClose.Id, ctx.Request, ctx.DailyClose.Version);
+        retiredItem.Active.ShouldBeTrue();
+        retiredItem.Value.ShouldBe(150m);
+        activeItem.Active.ShouldBeFalse();
+
+        ctx.Request = new RequestPutDailyCloseItemsJson { Items = [] };
+        await CreateUseCase(ctx).Execute(ctx.DailyClose.Id, ctx.Request, ctx.DailyClose.Version);
+        retiredItem.Active.ShouldBeTrue();
+        retiredItem.Value.ShouldBe(150m);
+        await ctx.ProductsRepository.DidNotReceive()
+            .ListActiveByIdsAndBranchIdAsNoTracking(Arg.Any<IEnumerable<Guid>>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await ctx.ProductsRepository.Received()
+            .ListByIdsAndBranchIdForShare(Arg.Any<IEnumerable<Guid>>(), ctx.BranchUser.BranchId, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Execute_ShouldRefuseADeactivatedProduct_ThatTheCloseDoesNotCount()
+    {
+        var ctx = BuildHappyPathContext(Role.Manager);
+        var retired = new ProductBuilder().WithBranchId(ctx.BranchUser.BranchId).Build();
+        retired.Active = false;
+        ctx.ProductsRepository = new ProductsRepositoryBuilder()
+            .ListByIdsAndBranchIdAsNoTrackingReturnsKnown(ctx.BranchUser.BranchId, [retired])
+            .Build();
+        ctx.Request = new RequestPutDailyCloseItemsJson
+        {
+            Items = [new RequestUpsertDailyCloseItemJson { ProductId = retired.Id, Value = 5m }]
+        };
+
+        var exception = await Should.ThrowAsync<NotFoundException>(
+            () => CreateUseCase(ctx).Execute(ctx.DailyClose.Id, ctx.Request, ctx.DailyClose.Version));
+
+        exception.Message.ShouldBe(ResourcesErrorMessages.DAILYCLOSE_ITEM_PRODUCT_NOT_FOUND);
+        await ctx.DailyCloseItemsRepository.DidNotReceive().Add(Arg.Any<DailyCloseItem>(), Arg.Any<CancellationToken>());
+        await ctx.UnitOfWork.DidNotReceive().Commit(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -508,10 +567,7 @@ public class PutDailyCloseItemsUseCaseTest
         var ctx = BuildHappyPathContext(Role.Manager);
         // Return empty — count(0) != distinctPayloadIds(1) → NotFoundException
         ctx.ProductsRepository = new ProductsRepositoryBuilder()
-            .ListActiveByIdsAndBranchIdAsNoTrackingReturns(
-                [ctx.Product.Id],
-                ctx.BranchUser.BranchId,
-                [])
+            .ListByIdsAndBranchIdAsNoTrackingReturnsKnown(ctx.BranchUser.BranchId, [])
             .Build();
 
         var useCase = CreateUseCase(ctx);
@@ -600,10 +656,7 @@ public class PutDailyCloseItemsUseCaseTest
             .WithBranchId(ctx.BranchUser.BranchId)
             .Build();
         ctx.ProductsRepository = new ProductsRepositoryBuilder()
-            .ListActiveByIdsAndBranchIdAsNoTrackingReturns(
-                [ctx.CashVarianceProductId],
-                ctx.BranchUser.BranchId,
-                [cvProduct])
+            .ListByIdsAndBranchIdAsNoTrackingReturnsKnown(ctx.BranchUser.BranchId, [cvProduct])
             .Build();
 
         var useCase = CreateUseCase(ctx);
@@ -834,8 +887,7 @@ public class PutDailyCloseItemsUseCaseTest
         var dailyCloseItemsRepository = new DailyCloseItemsRepositoryBuilder().Build();
 
         var productsRepository = new ProductsRepositoryBuilder()
-            .ListActiveByIdsAndBranchIdAsNoTrackingReturns(
-                [product.Id], branchUser.BranchId, [product])
+            .ListByIdsAndBranchIdAsNoTrackingReturnsKnown(branchUser.BranchId, [product])
             .Build();
 
         var settingsRepository = new SettingsRepositoryBuilder()

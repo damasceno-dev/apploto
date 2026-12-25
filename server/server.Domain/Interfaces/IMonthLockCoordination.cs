@@ -14,4 +14,11 @@ public interface IMonthLockCoordination
 public interface IMonthLockCoordinationScope : IAsyncDisposable
 {
     Task Complete(CancellationToken ct = default);
+
+    /// <summary>
+    /// Serializes every writer of one employee's time-entry day inside this scope's transaction, so a write that
+    /// sends no <c>If-Match</c> reads the day only after any concurrent write to it has committed (spec §6.7).
+    /// Returns <c>false</c> when the day stays held past the coordination timeout.
+    /// </summary>
+    Task<bool> TryLockEmployeeDay(Guid operatorId, DateTime date, CancellationToken ct = default);
 }

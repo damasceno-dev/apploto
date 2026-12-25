@@ -60,20 +60,22 @@ async function branchIdsOf(f: TeamFixture, user: StackUser): Promise<string[]> {
 }
 
 /**
- * After a lost answer, a branch with the invited name proves nothing: no success, no Abrir, and the
- * picker lists the choices without opening one by itself.
+ * After a lost answer the memberships are read and matched by the invited branch's id (v70): the
+ * invited branch is confirmed, and Abrir opens exactly that branch, even beside a same-name twin.
  */
-async function expectUnconfirmed(page: Page, f: TeamFixture, options: number) {
-  await expect(page.getByText('Não foi possível confirmar se o convite foi aceito.')).toBeVisible();
+async function expectConfirmed(page: Page, branchName: string, invitedBranchId: string) {
+  await expect(page.getByText(`Você agora faz parte de ${branchName}.`)).toBeVisible();
+  await expect(page.getByText('Não encontramos este acesso ainda.')).toHaveCount(0);
+  await page.getByRole('button', { name: `Abrir ${branchName}` }).click();
+  await expect(page).toHaveURL(new RegExp(`/f/${invitedBranchId}/`));
+}
+
+/** No membership is the invited branch: no success and nothing to open, whatever the names say. */
+async function expectAbsent(page: Page) {
+  await expect(page.getByText('Não encontramos este acesso ainda.')).toBeVisible();
   await expect(page.getByText(/Você agora faz parte de/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Abrir / })).toHaveCount(0);
-  await page.getByRole('link', { name: 'Ver minhas filiais' }).click();
-  await expect(page.getByRole('button', { name: new RegExp(`^${f.branchName}`) })).toHaveCount(
-    options,
-  );
-  // Long enough for the automatic opening of a single branch to have happened.
-  await page.waitForTimeout(2_000);
-  await expect(page).toHaveURL(`${f.state.webUrl}/filiais?escolher=1`);
+  await expect(page.getByRole('link', { name: 'Ver minhas filiais' })).toBeVisible();
 }
 
 /** An account that only signs in with Google (created by accepting an invitation with it). */
@@ -516,7 +518,7 @@ test('[U12] lost answers on register and accept are settled by reading membershi
   await page.getByLabel('E-mail').fill(guest.email);
   await page.getByLabel('Senha', { exact: true }).fill(guest.password);
   await page.getByRole('button', { name: 'Entrar e aceitar' }).click();
-  await expectUnconfirmed(page, f, 1);
+  await expectConfirmed(page, f.branchName, f.branchId);
   expect(sent.filter((line) => line === 'POST /bff/session/invitation')).toHaveLength(1);
   expect(sent.filter((line) => line === 'POST /bff/api/invitation/accept')).toHaveLength(0);
 
@@ -536,7 +538,7 @@ test('[U12] lost answers on register and accept are settled by reading membershi
   await loseBffAnswer(tab, '/bff/api/invitation/accept', 'POST');
   await tab.getByRole('button', { name: 'Aceitar convite' }).click();
   await tab.getByRole('button', { name: 'Verifique se você já tem acesso' }).click();
-  await expectUnconfirmed(tab, other, 1);
+  await expectConfirmed(tab, other.branchName, other.branchId);
   expect(accepts.filter((line) => line === 'POST /bff/api/invitation/accept')).toHaveLength(1);
   await device.close();
   const mine = (
@@ -551,7 +553,7 @@ test('[U12] lost answers on register and accept are settled by reading membershi
   expect(JSON.stringify(mine)).toContain(other.branchId);
 });
 
-test('[U25] two lotéricas with the same name: a lost accept never claims success nor opens one of them', async ({
+test('[U25] two lotéricas with the same name: a lost accept is settled by the invited branch id', async ({
   page,
   browser,
 }) => {
@@ -572,7 +574,7 @@ test('[U25] two lotéricas with the same name: a lost accept never claims succes
   await dropBffRequest(page, '/bff/api/invitation/accept', 'POST');
   await page.getByRole('button', { name: 'Aceitar convite' }).click();
   await page.getByRole('button', { name: 'Verifique se você já tem acesso' }).click();
-  await expectUnconfirmed(page, f, 1);
+  await expectAbsent(page);
   expect(accepts(sent)).toHaveLength(1);
   expect(await branchIdsOf(f, first)).toEqual([f.branchId]);
 
@@ -595,13 +597,13 @@ test('[U25] two lotéricas with the same name: a lost accept never claims succes
   await loseBffAnswer(tab, '/bff/api/invitation/accept', 'POST');
   await tab.getByRole('button', { name: 'Aceitar convite' }).click();
   await tab.getByRole('button', { name: 'Verifique se você já tem acesso' }).click();
-  await expectUnconfirmed(tab, f, 2);
+  await expectConfirmed(tab, f.branchName, twin.branchId);
   expect(accepts(sentThere)).toHaveLength(1);
   expect(await branchIdsOf(f, second)).toEqual([f.branchId, twin.branchId].sort());
   await device.close();
 });
 
-test('[U26] two lotéricas with the same name: a lost Criar conta never claims success nor opens one of them', async ({
+test('[U26] two lotéricas with the same name: a lost Criar conta is settled by the invited branch id', async ({
   page,
   browser,
 }) => {
@@ -631,7 +633,7 @@ test('[U26] two lotéricas with the same name: a lost Criar conta never claims s
   await dropBffRequest(page, '/bff/session/invitation', 'POST');
   await create(page, known);
   await page.getByRole('button', { name: 'Entrar e aceitar' }).click();
-  await expectUnconfirmed(page, f, 1);
+  await expectAbsent(page);
   expect(counts(sent)).toEqual({ register: 1, accept: 0 });
   expect(await branchIdsOf(f, known)).toEqual([f.branchId]);
 
@@ -652,7 +654,7 @@ test('[U26] two lotéricas with the same name: a lost Criar conta never claims s
     { client: tokenClient(f.state, signedIn.responseToken.token) },
   );
   await tab.getByRole('button', { name: 'Entrar e aceitar' }).click();
-  await expectUnconfirmed(tab, f, 2);
+  await expectConfirmed(tab, f.branchName, twin.branchId);
   expect(counts(sentThere)).toEqual({ register: 1, accept: 0 });
   expect(await branchIdsOf(f, guest)).toEqual([f.branchId, twin.branchId].sort());
   await device.close();
@@ -790,7 +792,7 @@ test('[U31] Continuar com Google on Convite: a lost answer is settled by signing
   await expect(page.getByText(/O convite pode já ter sido usado\./)).toBeVisible();
   await expect(page.getByRole('tabpanel').getByLabel('Seu nome')).toHaveCount(0);
   await confer(page).click();
-  await expectUnconfirmed(page, f, 1);
+  await expectConfirmed(page, f.branchName, f.branchId);
   expect(tokens).toEqual([link.token, null]);
 
   // Nothing reached the server and the account does not exist: the refusal brings the invitation back.

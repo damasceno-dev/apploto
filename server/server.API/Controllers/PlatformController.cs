@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using server.Application.UseCases.Platform.ListOnboardings;
 using server.Application.UseCases.Platform.OperateBranch;
 using server.Application.UseCases.Platform.ReadOnboarding;
 using server.Application.UseCases.Platform.ReissueOwnerInvitation;
@@ -26,6 +27,17 @@ public sealed class PlatformController : ControllerBase
         var result = await useCase.Execute(request);
         return result.Created ? Created(string.Empty, result.Response) : Ok(result.Response);
     }
+
+    [HttpGet]
+    [Route("")]
+    [TokenPlatformOperator]
+    [ProducesResponseType(typeof(ResponseListOperatedOnboardingsJson), 200)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 400)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 401)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 403)]
+    public async Task<IActionResult> List([FromServices] ListOperatedOnboardingsUseCase useCase,
+        [FromQuery] RequestListOperatedOnboardingsJson request, CancellationToken cancellationToken) =>
+        Ok(await useCase.Execute(request, cancellationToken));
 
     [HttpGet]
     [Route("{requestId:guid}")]

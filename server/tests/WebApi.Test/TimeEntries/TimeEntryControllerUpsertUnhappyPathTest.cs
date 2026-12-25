@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using CommonTestUtilities.Requests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using server.Communication.Responses;
 using server.Domain.Entities;
 using server.Domain.Entities.Enums;
 using server.Exceptions;
@@ -262,7 +263,7 @@ public class TimeEntryControllerUpsertUnhappyPathTest(ServerWebApplicationFactor
     }
 
     [Fact]
-    public async Task Upsert_ConcurrentMemberOpenRace_ShouldReturnOpenSegmentConflict()
+    public async Task Upsert_ConcurrentMemberOpenRace_ShouldConvergeOnOneOpenSegment()
     {
         var (user, branch, _, token) = await factory.SeedFullBranchContextAsync("TEUpsertMemberOpenRace", Role.Member);
         await factory.SeedSettingAsync(branch.Id);
@@ -281,10 +282,11 @@ public class TimeEntryControllerUpsertUnhappyPathTest(ServerWebApplicationFactor
                 firstClient.PutAuthAsync("/timeentry", request, token),
                 secondClient.PutAuthAsync("/timeentry", request, token));
 
-            responses.Count(response => response.StatusCode == HttpStatusCode.OK).ShouldBe(1);
-            var conflict = responses.Single(response => response.StatusCode == HttpStatusCode.Conflict);
-            var payload = await conflict.ReadContentAsync<TestResponseErrorJson>();
-            payload.ErrorMessages.ShouldContain(ResourcesErrorMessages.TIMEENTRY_OPEN_SEGMENT_CONFLICT);
+            // Serialized by the employee-day lock, the second Open finds the first's open segment and is the
+            // idempotent no-op a retried tap already is: both answer 200 and the day holds one open segment.
+            responses.Count(response => response.StatusCode == HttpStatusCode.OK).ShouldBe(2);
+            var bodies = await Task.WhenAll(responses.Select(response => response.ReadContentAsync<ResponseTimeEntryJson>()));
+            bodies.Select(body => body.Segments.Single(segment => segment.ClockOut == null).Id).Distinct().Count().ShouldBe(1);
         }
         finally
         {

@@ -17,6 +17,11 @@ public class TimeEntrySegmentsRepositoryBuilder
                 Arg.Is<Guid>(value => value == segmentId),
                 Arg.Is<Guid>(value => value == branchId))
             .Returns(result);
+        // Writers look the day key up untracked before taking the employee-day lock.
+        _repository.GetActiveDayKeyByIdAndBranchIdAsNoTracking(
+                Arg.Is<Guid>(value => value == segmentId),
+                Arg.Is<Guid>(value => value == branchId))
+            .Returns(result is null ? null : new server.Domain.Models.TimeEntryDayKey(result.TimeEntry.OperatorId, result.TimeEntry.Date));
         return this;
     }
 

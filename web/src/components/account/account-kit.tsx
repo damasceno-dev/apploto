@@ -20,6 +20,7 @@ export type AccountFailure =
       readonly kind: 'session-refused';
       readonly status: number;
       readonly messages: readonly string[];
+      readonly code?: string | null;
       readonly retryAfterSeconds: number | null;
     };
 

@@ -37,6 +37,16 @@ public interface IProductsRepository
     /// Looks up the active product with the exact display name in the given branch.
     /// Returns <c>null</c> when no match exists (bootstrap defect; seed was not run).
     /// </summary>
+    /// <summary>
+    /// The branch's products with these ids, active or retired, share-locked until the current transaction ends: a
+    /// deactivation waits for the caller's commit, and the caller waits for an in-flight deactivation and then reads
+    /// its committed state. Requires an open transaction.
+    /// </summary>
+    Task<IReadOnlyList<Product>> ListByIdsAndBranchIdForShare(
+        IEnumerable<Guid> productIds,
+        Guid branchId,
+        CancellationToken ct = default);
+
     Task<Product?> GetActiveByBranchIdAndNameAsNoTracking(Guid branchId, string name, CancellationToken ct = default);
 
     Task<bool> ExistsActiveByBranchIdAndName(Guid branchId, string name, Guid? exceptId = null);

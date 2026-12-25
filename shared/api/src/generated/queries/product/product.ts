@@ -26,6 +26,7 @@ import type {
   ResponseErrorJson,
   ResponseListProductsJson,
   ResponseProductJson,
+  ResponseProductUsageJson,
 } from '../../model';
 
 import { apiFetch } from '../../../client/fetch';
@@ -1035,3 +1036,253 @@ export const useDeleteProductProductId = <
 > => {
   return useMutation(getDeleteProductProductIdMutationOptions(options), queryClient);
 };
+export type getProductProductIdUsageResponse200TextPlain = {
+  data: ResponseProductUsageJson;
+  status: 200;
+};
+
+export type getProductProductIdUsageResponse200ApplicationJson = {
+  data: ResponseProductUsageJson;
+  status: 200;
+};
+
+export type getProductProductIdUsageResponse200TextJson = {
+  data: ResponseProductUsageJson;
+  status: 200;
+};
+
+export type getProductProductIdUsageResponse400TextPlain = {
+  data: ResponseErrorJson;
+  status: 400;
+};
+
+export type getProductProductIdUsageResponse400ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 400;
+};
+
+export type getProductProductIdUsageResponse400TextJson = {
+  data: ResponseErrorJson;
+  status: 400;
+};
+
+export type getProductProductIdUsageResponse401TextPlain = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type getProductProductIdUsageResponse401ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type getProductProductIdUsageResponse401TextJson = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type getProductProductIdUsageResponse403TextPlain = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type getProductProductIdUsageResponse403ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type getProductProductIdUsageResponse403TextJson = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type getProductProductIdUsageResponse404TextPlain = {
+  data: ResponseErrorJson;
+  status: 404;
+};
+
+export type getProductProductIdUsageResponse404ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 404;
+};
+
+export type getProductProductIdUsageResponse404TextJson = {
+  data: ResponseErrorJson;
+  status: 404;
+};
+
+export type getProductProductIdUsageResponse409TextPlain = {
+  data: ResponseErrorJson;
+  status: 409;
+};
+
+export type getProductProductIdUsageResponse409ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 409;
+};
+
+export type getProductProductIdUsageResponse409TextJson = {
+  data: ResponseErrorJson;
+  status: 409;
+};
+
+export type getProductProductIdUsageResponseSuccess = (
+  | getProductProductIdUsageResponse200TextPlain
+  | getProductProductIdUsageResponse200ApplicationJson
+  | getProductProductIdUsageResponse200TextJson
+) & {
+  headers: Headers;
+};
+export type getProductProductIdUsageResponseError = (
+  | getProductProductIdUsageResponse400TextPlain
+  | getProductProductIdUsageResponse400ApplicationJson
+  | getProductProductIdUsageResponse400TextJson
+  | getProductProductIdUsageResponse401TextPlain
+  | getProductProductIdUsageResponse401ApplicationJson
+  | getProductProductIdUsageResponse401TextJson
+  | getProductProductIdUsageResponse403TextPlain
+  | getProductProductIdUsageResponse403ApplicationJson
+  | getProductProductIdUsageResponse403TextJson
+  | getProductProductIdUsageResponse404TextPlain
+  | getProductProductIdUsageResponse404ApplicationJson
+  | getProductProductIdUsageResponse404TextJson
+  | getProductProductIdUsageResponse409TextPlain
+  | getProductProductIdUsageResponse409ApplicationJson
+  | getProductProductIdUsageResponse409TextJson
+) & {
+  headers: Headers;
+};
+
+export const getGetProductProductIdUsageUrl = (productId: string) => {
+  return `/product/${productId}/usage`;
+};
+
+export const getProductProductIdUsage = async (
+  productId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<getProductProductIdUsageResponseSuccess> => {
+  return apiFetch<getProductProductIdUsageResponseSuccess>(
+    getGetProductProductIdUsageUrl(productId),
+    {
+      ...options,
+      method: 'GET',
+    },
+  );
+};
+
+export const getGetProductProductIdUsageQueryKey = (productId: string) => {
+  return [`/product/${productId}/usage`] as const;
+};
+
+export const getGetProductProductIdUsageQueryOptions = <
+  TData = Awaited<ReturnType<typeof getProductProductIdUsage>>,
+  TError = ErrorType<ResponseErrorJson>,
+>(
+  productId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getProductProductIdUsage>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetProductProductIdUsageQueryKey(productId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getProductProductIdUsage>>> = ({
+    signal,
+  }) => getProductProductIdUsage(productId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: productId !== null && productId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getProductProductIdUsage>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type GetProductProductIdUsageQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getProductProductIdUsage>>
+>;
+export type GetProductProductIdUsageQueryError = ErrorType<ResponseErrorJson>;
+
+export function useGetProductProductIdUsage<
+  TData = Awaited<ReturnType<typeof getProductProductIdUsage>>,
+  TError = ErrorType<ResponseErrorJson>,
+>(
+  productId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getProductProductIdUsage>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProductProductIdUsage>>,
+          TError,
+          Awaited<ReturnType<typeof getProductProductIdUsage>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetProductProductIdUsage<
+  TData = Awaited<ReturnType<typeof getProductProductIdUsage>>,
+  TError = ErrorType<ResponseErrorJson>,
+>(
+  productId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getProductProductIdUsage>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProductProductIdUsage>>,
+          TError,
+          Awaited<ReturnType<typeof getProductProductIdUsage>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetProductProductIdUsage<
+  TData = Awaited<ReturnType<typeof getProductProductIdUsage>>,
+  TError = ErrorType<ResponseErrorJson>,
+>(
+  productId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getProductProductIdUsage>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+export function useGetProductProductIdUsage<
+  TData = Awaited<ReturnType<typeof getProductProductIdUsage>>,
+  TError = ErrorType<ResponseErrorJson>,
+>(
+  productId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getProductProductIdUsage>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getGetProductProductIdUsageQueryOptions(productId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}

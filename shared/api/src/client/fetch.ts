@@ -112,12 +112,13 @@ export async function apiFetch<T>(url: string, init: ApiFetchInit = {}): Promise
   }
 
   if (!response.ok) {
-    const { body, errorMessages } = readErrorBody(text);
+    const { body, errorMessages, errorCode } = readErrorBody(text);
     throw fail('http', true, {
       status: response.status,
       headers: response.headers,
       body,
       errorMessages,
+      errorCode,
       rawBody: body === 'error-json' || text.length === 0 ? undefined : text,
     });
   }

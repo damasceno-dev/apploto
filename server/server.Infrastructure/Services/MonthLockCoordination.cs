@@ -53,7 +53,7 @@ internal sealed class MonthLockCoordination(
                     ct);
             }
 
-            return new CoordinationScope(transaction);
+            return new CoordinationScope(dbContext, transaction, branchId);
         }
         catch (Exception exception) when (IsLockTimeout(exception))
         {
@@ -78,9 +78,29 @@ internal sealed class MonthLockCoordination(
         return false;
     }
 
-    private sealed class CoordinationScope(IDbContextTransaction transaction) : IMonthLockCoordinationScope
+    private sealed class CoordinationScope(ServerDbContext dbContext, IDbContextTransaction transaction, Guid branchId)
+        : IMonthLockCoordinationScope
     {
         private bool _completed;
+
+        public async Task<bool> TryLockEmployeeDay(Guid operatorId, DateTime date, CancellationToken ct = default)
+        {
+            if (_completed)
+                throw new InvalidOperationException("The month-lock coordination scope has already completed.");
+
+            // Taken after the branch's shared month lock, always in that order, inside the same transaction; the
+            // transaction-local lock_timeout set on acquisition bounds the wait.
+            var advisoryKey = MonthLockCoordinationKey.ComputeEmployeeDay(branchId, operatorId, date);
+            try
+            {
+                await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({advisoryKey})", ct);
+                return true;
+            }
+            catch (Exception exception) when (IsLockTimeout(exception))
+            {
+                return false;
+            }
+        }
 
         public async Task Complete(CancellationToken ct = default)
         {

@@ -38,7 +38,7 @@ import { useScopedApiClient } from '@/client/query/scoped-query-provider';
 import { useDeviceDraft } from '@/client/drafts/use-device-draft';
 import { useSession } from '@/client/session/session-provider';
 import { ScreenHeader } from '@/components/shell/screen-header';
-import { StatusBadge } from '@/components/ui/badge';
+import { FeedbackBadge, StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DetailList } from '@/components/ui/detail-list';
 import { LoadingRegion, Skeleton } from '@/components/ui/skeleton';
@@ -54,10 +54,12 @@ import { Textarea } from '@/components/ui/input';
 import { MoneyExpression } from './money-expression';
 import {
   amountText,
+  blankDeactivatedRows,
   closeFieldLabels,
   countDraft,
   countPayload,
   isCountDraft,
+  isDeactivatedRow,
   unsupportedCount,
   type CountDraft,
 } from './count-model';
@@ -269,6 +271,8 @@ function CloseForm({
     (save.failure?.kind === 'rejected' && save.failure.status === 404) ||
     unsupportedCount(review, products);
   const payload = countPayload(draft, review);
+  const deactivatedRows = review.items.filter(isDeactivatedRow);
+  const blankDeactivated = blankDeactivatedRows(draft, review);
   const count = review.count;
   const countIdentity = JSON.stringify([
     count.confirmationToken,
@@ -491,9 +495,32 @@ function CloseForm({
           },
         ]}
       />
+      {(snapshot.branch?.role === 'Manager' || snapshot.branch?.role === 'Admin') &&
+        review.status === 'Draft' &&
+        (review.custody.custodyState === 'Finished' ||
+          review.custody.custodyState === 'HandedOver') &&
+        !review.custody.openingAcknowledged && (
+          <div>
+            <ButtonLink
+              variant="secondary"
+              href={`${base}/gestao/turnos/${review.id}/reposicionar` as never}
+            >
+              Reposicionar turno
+            </ButtonLink>
+          </div>
+        )}
       {review.rejectionReason && (
         <Notice kind="warning" title="Observação da gerência">
           {review.rejectionReason}
+        </Notice>
+      )}
+      {!aa && deactivatedRows.length > 0 && (
+        <Notice kind="info" title="Produto desativado nesta contagem">
+          {deactivatedRows.map((row) => row.productName).join(', ')}{' '}
+          {deactivatedRows.length === 1 ? 'foi desativado' : 'foram desativados'} depois de contado.
+          {editable
+            ? ' Você pode corrigir o valor até a aprovação do fechamento; informe 0 se não houver mais. Os próximos fechamentos não mostram este produto.'
+            : ' O valor salvo continua nesta contagem. Os próximos fechamentos não mostram este produto.'}
         </Notice>
       )}
       {aa && (
@@ -582,6 +609,14 @@ function CloseForm({
                   <Tr key={row.productId}>
                     <Td>
                       <span className="type-body-strong text-text-primary">{row.productName}</span>
+                      {isDeactivatedRow(row) && (
+                        <>
+                          {' '}
+                          <FeedbackBadge kind="neutral" context={row.productName}>
+                            Desativado
+                          </FeedbackBadge>
+                        </>
+                      )}
                     </Td>
                     <Td align="end">{amountText(row.openingValue) || 'não informada'}</Td>
                     <Td>
@@ -595,6 +630,11 @@ function CloseForm({
                         <MoneyExpression
                           label={`Fechamento · ${row.productName}`}
                           value={draft.values[row.productId] ?? { text: '', accepted: false }}
+                          requiredMessage={
+                            isDeactivatedRow(row)
+                              ? 'Produto desativado: informe o valor corrigido (0 se não houver mais).'
+                              : undefined
+                          }
                           disabled={blocked}
                           onChange={(value) =>
                             setDraft((previous) => ({
@@ -657,6 +697,14 @@ function CloseForm({
               <article key={row.productId} className="flex flex-col gap-stack-sm py-3">
                 <p className="type-body-strong text-text-primary">
                   {row.productName} · Abertura {amountText(row.openingValue) || 'não informada'}
+                  {isDeactivatedRow(row) && (
+                    <>
+                      {' '}
+                      <FeedbackBadge kind="neutral" context={row.productName}>
+                        Desativado
+                      </FeedbackBadge>
+                    </>
+                  )}
                 </p>
                 {row.isCashVarianceProduct ? (
                   <p>
@@ -669,6 +717,11 @@ function CloseForm({
                     <MoneyExpression
                       label={`Fechamento · ${row.productName}`}
                       value={draft.values[row.productId] ?? { text: '', accepted: false }}
+                      requiredMessage={
+                        isDeactivatedRow(row)
+                          ? 'Produto desativado: informe o valor corrigido (0 se não houver mais).'
+                          : undefined
+                      }
                       disabled={blocked}
                       onChange={(value) =>
                         setDraft((previous) => ({
@@ -763,7 +816,11 @@ function CloseForm({
         {!approval && (
           <div className="flex flex-wrap items-center gap-inline-md">
             <p role="status" className="type-helper text-text-secondary">
-              {dirty ? 'Alterações não salvas no servidor' : 'Contagem sincronizada'}
+              {editable && blankDeactivated.length > 0
+                ? `Informe o valor de ${blankDeactivated.map((row) => row.productName).join(', ')} para salvar`
+                : dirty
+                  ? 'Alterações não salvas no servidor'
+                  : 'Contagem sincronizada'}
             </p>
             <Button
               variant="secondary"

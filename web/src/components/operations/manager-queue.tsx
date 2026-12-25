@@ -172,6 +172,12 @@ function QueueContent({
             <ButtonLink variant="secondary" href={`${base}/relatorios/dashboard` as never}>
               Dashboard
             </ButtonLink>
+            <ButtonLink
+              variant="secondary"
+              href={`${base}/gestao/turnos/registrar?data=${date}` as never}
+            >
+              Registrar turno esquecido
+            </ButtonLink>
             <DayStepper
               label="Dia da fila"
               value={parseCalendarDate(date)!}

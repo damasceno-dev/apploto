@@ -218,8 +218,12 @@ export function Dialog({
           variant === 'drawer' && 'px-inset-panel',
         )}
       >
+        {/* A long e-mail or code wraps instead of being clipped (375 px at 200% text). */}
         {description ? (
-          <p id={descriptionId} className="mb-stack-md type-body text-text-secondary">
+          <p
+            id={descriptionId}
+            className="mb-stack-md type-body text-text-secondary [overflow-wrap:anywhere]"
+          >
             {description}
           </p>
         ) : null}

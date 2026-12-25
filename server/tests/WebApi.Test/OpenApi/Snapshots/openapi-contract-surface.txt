@@ -25,6 +25,7 @@ scheme IdentityBearer http bearer
 ## enums
 enum AccountType string: Terminal, BankAccount, Tab, Safe
 enum AgingBucket string: Current, Days0To30, Days31To60, Days61To90, Days91Plus
+enum ApiErrorCode string: DAILYCLOSE_STALE_WRITE, TRANSACTION_STALE_WRITE, TRANSACTION_PLAN_STALE_WRITE, SETTING_STALE_WRITE, SESSION_STALE_WRITE, SESSION_HANDOVER_STALE, SESSION_CONFIRMATION_STALE, OPENING_DISCREPANCY_STALE, OPENING_COUNT_STALE, CHEQUE_STALE_VERSION, TRANSACTION_TYPE_RECLASSIFY_STALE, PEOPLE_STALE, GOLIVE_IMPORT_STALE, TIMEENTRY_STALE_WRITE, TRANSACTION_DATE_LOCKED, DAILYCLOSE_LOCK_DATE_VIOLATION, TIMEENTRY_DATE_LOCKED, SESSION_LOCKED_SUCCESSOR, OPENING_DISCREPANCY_LOCKED, SETTLEMENT_POSTED_ON_LOCKED, TRANSACTION_TYPE_RECLASSIFY_LOCKED_PERIOD, PEOPLE_PERIOD_LOCKED, SECURITY_COORDINATION_BUSY, SETTING_LOCK_MONTH_COORDINATION_BUSY, DAILYCLOSE_LEDGER_COORDINATION_BUSY, ACCOUNT_PAIRING_COORDINATION_BUSY, IDEMPOTENCY_COORDINATION_BUSY, TIMEENTRY_COORDINATION_BUSY, IDEMPOTENCY_KEY_PAYLOAD_CONFLICT, DAILYCLOSE_NOT_EDITABLE, DAILYCLOSE_ITEM_PRODUCT_NOT_FOUND, SECURITY_TOKEN_INVALID, GOOGLE_LINK_PROOF_REQUIRED, ONBOARDING_REQUEST_CONFLICT, INVITATION_MEMBERSHIP_EXISTS, INVITATION_EMAIL_MISMATCH, INVITATION_ALREADY_ACCEPTED, INVITATION_CANCELLED, INVITATION_CHANGED, INVITATION_NOT_PENDING
 enum BankMovementKind string: SafeCollection, CaixaPrizeReimbursement, BankFee
 enum BankReceiptSourceKind string: ChequeDeposit, ProviderSettlement, SafeCollection, CaixaPrizeReimbursement, BankFee, ChequeReturn
 enum BankReceiptStatus string: Pending, Confirmed
@@ -170,6 +171,9 @@ schema RequestBeginSessionRecountJson
 
 schema RequestCancelGoLiveOpeningJson
   reason required string
+
+schema RequestCancelInvitationJson
+  issueRevision optional integer|string?
 
 schema RequestCancelTransactionJson
   cancellationReason required string
@@ -1364,6 +1368,8 @@ schema ResponseDailyCloseReviewItemJson
   closingValue optional number?
   displayOrder required integer
   isCashVarianceProduct required boolean
+  isEditable optional boolean?
+  isProductActive optional boolean?
   openingValue optional number?
   productId required string
   productName required string
@@ -1502,6 +1508,7 @@ schema ResponseEmployeeStatementJson
   unresolvedCustodySessionIds required string[]
 
 schema ResponseErrorJson
+  errorCode optional enum:ApiErrorCode?
   errorMessages required string[]?
 
 schema ResponseFiadoAgingItemJson
@@ -1591,6 +1598,7 @@ schema ResponseGetCurrentBranchSummaryJson
   branch required ResponseBranchSummaryJson
   branchLocalDate required string
   branchLocalDateTime required string
+  timeZone optional string?
 
 schema ResponseGoLiveAttendanceComparisonJson
   calculatedBalanceHours required number
@@ -1771,15 +1779,19 @@ schema ResponseInstallmentPreviewRowJson
   value required number
 
 schema ResponseInvitationJson
+  cancelledAt optional string?
+  cancelledByUserId optional string?
   deliveryStatus required enum:MailDeliveryStatus
   email required string
   expiresAt required string
   id required string
+  issueRevision optional integer?
   operatorId optional string?
   role required enum:Role
   status required enum:InvitationStatus
 
 schema ResponseInvitationPreviewJson
+  branchId required string
   branchName required string
   expiresAt required string
   operatorName optional string?
@@ -1844,6 +1856,12 @@ schema ResponseListInvitationsJson
 
 schema ResponseListMyBranchesJson
   branches required ResponseBranchSummaryJson[]
+
+schema ResponseListOperatedOnboardingsJson
+  items required ResponseOperatedOnboardingJson[]
+  page required integer
+  pageSize required integer
+  totalCount required integer
 
 schema ResponseListOperatorAccountsJson
   operatorAccounts required ResponseOperatorAccountJson[]
@@ -2448,6 +2466,7 @@ schema ResponseOpeningResponsibilityJson
 schema ResponseOperatedOnboardingJson
   branchId required string
   branchName required string
+  createdAt required string
   deliveryStatus required enum:MailDeliveryStatus
   expiresAt required string
   ownerEmail required string
@@ -2599,6 +2618,20 @@ schema ResponseProductJson
   displayOrder required integer
   id required string
   name required string
+
+schema ResponseProductUsageCloseJson
+  accountId required string
+  accountName required string
+  dailyCloseId required string
+  date required string
+  status required enum:DailyCloseStatus
+  value required number
+
+schema ResponseProductUsageJson
+  productId required string
+  productName required string
+  unapprovedCloseCount required integer
+  unapprovedCloses required ResponseProductUsageCloseJson[]
 
 schema ResponsePutDailyCloseItemsJson
   affectedSuccessor optional ResponseAffectedDailyCloseSuccessorJson?
@@ -2778,6 +2811,7 @@ schema ResponseSessionHandoverJson
 
 schema ResponseSessionOpeningProposalItemJson
   displayOrder required integer
+  isProductActive optional boolean?
   productId required string
   productName required string
   value optional number?
@@ -3733,6 +3767,24 @@ operation POST /invitation/register
   response 409 ResponseErrorJson
   response 429 ResponseErrorJson headers=Retry-After
 
+operation GET /invitation/{id}
+  security BranchBearer[Admin,Manager]
+  path id required string
+  response 200 ResponseInvitationJson
+  response 401 ResponseErrorJson
+  response 403 ResponseErrorJson
+  response 404 ResponseErrorJson
+
+operation POST /invitation/{id}/cancel
+  security BranchBearer[Admin,Manager]
+  path id required string
+  body optional RequestCancelInvitationJson?
+  response 200 ResponseInvitationJson
+  response 401 ResponseErrorJson
+  response 403 ResponseErrorJson
+  response 404 ResponseErrorJson
+  response 409 ResponseErrorJson
+
 operation POST /invitation/{id}/reissue
   security BranchBearer[Admin,Manager]
   path id required string
@@ -4168,6 +4220,15 @@ operation POST /people/special-draw/{id}/revision
   response 404 ResponseErrorJson
   response 409 ResponseErrorJson
 
+operation GET /platform/onboarding
+  security IdentityBearer[]
+  query Page optional integer|string
+  query PageSize optional integer|string
+  response 200 ResponseListOperatedOnboardingsJson
+  response 400 ResponseErrorJson
+  response 401 ResponseErrorJson
+  response 403 ResponseErrorJson
+
 operation POST /platform/onboarding
   security IdentityBearer[]
   body required RequestOperateBranchJson
@@ -4234,6 +4295,16 @@ operation DELETE /product/{productId}
   security BranchBearer[Admin,Manager]
   path productId required string
   response 204 (no content)
+  response 400 ResponseErrorJson
+  response 401 ResponseErrorJson
+  response 403 ResponseErrorJson
+  response 404 ResponseErrorJson
+  response 409 ResponseErrorJson
+
+operation GET /product/{productId}/usage
+  security BranchBearer[Admin,Manager]
+  path productId required string
+  response 200 ResponseProductUsageJson
   response 400 ResponseErrorJson
   response 401 ResponseErrorJson
   response 403 ResponseErrorJson
@@ -4864,7 +4935,7 @@ operation PUT /timeentry/segment/{segmentId}
 operation DELETE /timeentry/segment/{segmentId}
   security BranchBearer[Admin,Manager]
   path segmentId required string
-  response 200 ResponseTimeEntryJson
+  response 200 ResponseTimeEntryJson headers=ETag
   response 400 ResponseErrorJson
   response 401 ResponseErrorJson
   response 403 ResponseErrorJson

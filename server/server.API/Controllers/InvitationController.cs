@@ -5,6 +5,8 @@ using server.Application.UseCases.Invitations.Preview;
 using server.Application.UseCases.Invitations.Decline;
 using server.Application.UseCases.Invitations.Accept;
 using server.Application.UseCases.Invitations.Register;
+using server.Application.UseCases.Invitations.Cancel;
+using server.Application.UseCases.Invitations.Get;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -42,6 +44,32 @@ public sealed class InvitationController : ControllerBase
     public async Task<IActionResult> List([FromServices] ListInvitationsUseCase useCase, [FromQuery] RequestListInvitationsJson request)
     {
         return Ok(await useCase.Execute(request));
+    }
+
+    [HttpGet]
+    [Route("{id:guid}")]
+    [TokenAuthorize(Role.Admin, Role.Manager)]
+    [ProducesResponseType(typeof(ResponseInvitationJson), 200)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 401)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 403)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 404)]
+    public async Task<IActionResult> Get([FromServices] GetInvitationUseCase useCase, [FromRoute] Guid id)
+    {
+        return Ok(await useCase.Execute(id));
+    }
+
+    [HttpPost]
+    [Route("{id:guid}/cancel")]
+    [TokenAuthorize(Role.Admin, Role.Manager)]
+    [ProducesResponseType(typeof(ResponseInvitationJson), 200)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 401)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 403)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 404)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 409)]
+    public async Task<IActionResult> Cancel([FromServices] CancelInvitationUseCase useCase, [FromRoute] Guid id,
+        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] RequestCancelInvitationJson? request = null)
+    {
+        return Ok(await useCase.Execute(id, request));
     }
 
     [HttpPost]

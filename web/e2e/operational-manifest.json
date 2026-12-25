@@ -17,7 +17,7 @@
   "W05": [
     "ledger invalidation",
     "retention, autosave and concurrency",
-    "AA whole-count guard",
+    "AA deactivated row stays correctable",
     "signed and incomplete calculation"
   ],
   "W06": [

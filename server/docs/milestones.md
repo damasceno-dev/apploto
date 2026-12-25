@@ -3328,3 +3328,32 @@ Built with the shared WebApi.Test seed helpers (test fixtures, not public endpoi
 - The overview reads one snapshot, fails atomically, distinguishes `Empty` from `NotConfigured`, returns exact whole-set totals with labelled windows, and leaves the Work Queue unchanged; no `dashboard` name appears in the contract.
 - §6.14 and §7.2 point at the shipped surfaces; D13's catalog entries exist and gap Q is closed.
 - M7.7 and M9.5 are complete.
+
+## Milestone 12 — Contract follow-ups
+
+Spec v70 (2026-12-20). Additive contracts; the current mobile app keeps working unchanged. Owner decisions 2026-12-19: a close that already counts a deactivated product may still correct it until approved; Managers/Admins cancel pending invitations they may send.
+
+| # | Criterion | Status | Evidence |
+|---|---|---|---|
+| 12.1 | Gap AA: review `IsProductActive`/`IsEditable`; save accepts a deactivated product only where the close counts it and keeps it when left out; never added elsewhere; arithmetic/workflow/lock unchanged; next start acknowledges an inherited deactivated value; `GET /product/{id}/usage` | Done | `PutDailyCloseItemsUseCase`, `GetDailyCloseReviewMapper`, `SessionStarter`, `GetSessionOpeningProposalUseCase`, `GetProductUsageUseCase`; `SessionControllerDeactivatedProductTest` (golden: 1,200 − 1,000 − 200 = 0; corrected +50; returned close; next opening; month lock; usage), PutItems/Usage unit tests |
+| 12.2 | Gap AC: `POST /invitation/{id}/cancel` (sending role matrix, idempotent, who/when, branch + e-mail coordination), `GET /invitation/{id}`; cancelled = `Expired` + `CancelledAt`/`CancelledByUserId`; link answers `SECURITY_TOKEN_INVALID`; reissue refuses (`INVITATION_CANCELLED`) | Done | `CancelInvitationUseCase`, migration `InvitationCancellation` (`CK_Invitations_Cancellation`); `InvitationCancelHttpTest` (races vs accept both orders, register both orders, reissue both orders, Google), `InvitationCancellationMigrationTest`, `CancelInvitationUseCaseTest` |
+| 12.3 | Preview `BranchId` | Done | `PreviewInvitationUseCase`; OpenAPI pins updated |
+| 12.4 | Optional `ResponseErrorJson.ErrorCode` (`ApiErrorCode`, value = resource key; alias `SESSION_CONFIRMATION_STALE`), documented in spec §6.15 and OpenAPI | Done | `ApiErrorCodeCatalog`, `ApiErrorCodeOpenApiSchemaTransformer`; `ApiErrorCodeCatalogTest` |
+| 12.5 | Gap AB: `GET /platform/onboarding` paged, newest first, platform operators only; `CreatedAt` | Done | `ListOperatedOnboardingsUseCase`; `OperatedOnboardingListHttpTest` |
+| 12.6 | Time entry: DELETE segment `ETag` in OpenAPI; writers serialize per employee day | Done | Reproduced before the fix with real concurrent requests (`TimeEntryUnguardedConcurrencyTest`: 6/24 parallel writes 409 `TIMEENTRY_STALE_WRITE`; deterministic tap-vs-add and remove-vs-tap interleavings). Fix: `IMonthLockCoordinationScope.TryLockEmployeeDay`; with the lock disabled the 3 tests fail, with it they pass; `TIMEENTRY_COORDINATION_BUSY` |
+| 12.8 | Review round 1: a save and a concurrent deactivation of the same product serialize (save share-locks its products); cancel refuses a reissue that won while it waited (`INVITATION_CHANGED`) and any non-pending invitation (`INVITATION_NOT_PENDING`); `GET /branch/current` publishes `TimeZone` | Done | `ProductsRepository.ListByIdsAndBranchIdForShare`; `SessionControllerDeactivatedProductTest` (both orders with `HeldRowLock`: deactivation waits for the save; the save waits and keeps the count; golden −915, next opening 70) — without the share lock both fail; `InvitationCancelHttpTest.CancelAndReissue` (exactly one winner, both orders; the reissued link previews 200) — reissue-first fails without the token check; theory `Cancel_ShouldRefuseAnInvitationThatIsNotPending_AndKeepItsStateAndAudit` (declined, naturally expired, stored expired, accepted); `BranchScopedControllerHappyPathTest` asserts `TimeZone` |
+| 12.9 | Review round 2: a cancel confirmation left open while the invitation was reissued no longer revokes the new link — `IssueRevision` (migration `InvitationIssueRevision`, `CK_Invitations_IssueRevision`), optional cancel body `RequestCancelInvitationJson`, `INVITATION_CHANGED`; warnings from this lane's tests removed | Done | `InvitationCancelHttpTest.StaleCancelConfirmation_ShouldNotRevokeALinkReissuedSince` (reissue → new link 200 → stale cancel 409, pending, link still 200 → current revision cancels); `CancelInvitationUseCaseTest` revision case; `OperatedOnboardingHttpTest` (platform reissue → revision 2); `InvitationCancellationMigrationTest` (stored-expired row, revision 1 for all, check refuses 0, populated rollback) |
+| 12.7 | OpenAPI snapshot, shared regeneration | Done | `openapi-contract-surface.txt` accepted after review; `@loto/api` regenerated |
+
+### Real checks
+
+- 2026-12-24: `dotnet build server.sln` (incremental; see the round 2 correction below); Validators.Test 457/457; UseCases.Test 1384/1384; WebApi.Test 1597/1597 (full run 1596/1597, the one failure was the gap AA characterization test, updated to v70 and rerun 2/2), architecture tests included.
+- `pnpm --filter @loto/api export:check` and `generate:check` pass (document sha256 `eab8282a…`).
+- Review round 1 (2026-12-24): `dotnet build server.sln -warnaserror` 0 errors; Validators.Test 457/457; UseCases.Test 1384/1384; WebApi.Test 1603/1603 (architecture tests included); `export:check` sha256 `4f4f5aa6…` (168 paths, 211 operations, 382 schemas) and `generate:check` (538 files) pass.
+- Review round 2 (2026-12-25): a full `dotnet build server.sln --no-incremental` reports 0 errors and 12 warnings, all in files this lane did not change (present at `16cffcb`); the earlier "0 warnings" came from an incremental build, and the five warnings from this lane's new tests were removed. Validators.Test 457/457; UseCases.Test 1385/1385; WebApi.Test 1604/1604; `export:check` sha256 `286e309f…` (168 paths, 211 operations, 383 schemas) and `generate:check` (539 files) pass.
+- `docs/check-loto-doc-sync.sh` fails only on the two design markers (v69 vs v70), as intended until the independent review.
+
+### Open items
+
+- Mobile adopts these contracts in its next lane (see Web Milestone 13, *Mobile changes*).
+- The v70 design reconciliation was independently accepted on 2026-12-25; both design markers are v70.

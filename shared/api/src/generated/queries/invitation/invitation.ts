@@ -22,6 +22,7 @@ import type {
 
 import type {
   GetInvitationParams,
+  RequestCancelInvitationJson,
   RequestInvitationTokenJson,
   RequestIssueInvitationJson,
   RequestRegisterInvitationJson,
@@ -461,6 +462,411 @@ export function useGetInvitation<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export type getInvitationIdResponse200TextPlain = {
+  data: ResponseInvitationJson;
+  status: 200;
+};
+
+export type getInvitationIdResponse200ApplicationJson = {
+  data: ResponseInvitationJson;
+  status: 200;
+};
+
+export type getInvitationIdResponse200TextJson = {
+  data: ResponseInvitationJson;
+  status: 200;
+};
+
+export type getInvitationIdResponse401TextPlain = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type getInvitationIdResponse401ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type getInvitationIdResponse401TextJson = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type getInvitationIdResponse403TextPlain = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type getInvitationIdResponse403ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type getInvitationIdResponse403TextJson = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type getInvitationIdResponse404TextPlain = {
+  data: ResponseErrorJson;
+  status: 404;
+};
+
+export type getInvitationIdResponse404ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 404;
+};
+
+export type getInvitationIdResponse404TextJson = {
+  data: ResponseErrorJson;
+  status: 404;
+};
+
+export type getInvitationIdResponseSuccess = (
+  | getInvitationIdResponse200TextPlain
+  | getInvitationIdResponse200ApplicationJson
+  | getInvitationIdResponse200TextJson
+) & {
+  headers: Headers;
+};
+export type getInvitationIdResponseError = (
+  | getInvitationIdResponse401TextPlain
+  | getInvitationIdResponse401ApplicationJson
+  | getInvitationIdResponse401TextJson
+  | getInvitationIdResponse403TextPlain
+  | getInvitationIdResponse403ApplicationJson
+  | getInvitationIdResponse403TextJson
+  | getInvitationIdResponse404TextPlain
+  | getInvitationIdResponse404ApplicationJson
+  | getInvitationIdResponse404TextJson
+) & {
+  headers: Headers;
+};
+
+export const getGetInvitationIdUrl = (id: string) => {
+  return `/invitation/${id}`;
+};
+
+export const getInvitationId = async (
+  id: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<getInvitationIdResponseSuccess> => {
+  return apiFetch<getInvitationIdResponseSuccess>(getGetInvitationIdUrl(id), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getGetInvitationIdQueryKey = (id: string) => {
+  return [`/invitation/${id}`] as const;
+};
+
+export const getGetInvitationIdQueryOptions = <
+  TData = Awaited<ReturnType<typeof getInvitationId>>,
+  TError = ErrorType<ResponseErrorJson>,
+>(
+  id: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getInvitationId>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetInvitationIdQueryKey(id);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getInvitationId>>> = ({ signal }) =>
+    getInvitationId(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: id !== null && id !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getInvitationId>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type GetInvitationIdQueryResult = NonNullable<Awaited<ReturnType<typeof getInvitationId>>>;
+export type GetInvitationIdQueryError = ErrorType<ResponseErrorJson>;
+
+export function useGetInvitationId<
+  TData = Awaited<ReturnType<typeof getInvitationId>>,
+  TError = ErrorType<ResponseErrorJson>,
+>(
+  id: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getInvitationId>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getInvitationId>>,
+          TError,
+          Awaited<ReturnType<typeof getInvitationId>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetInvitationId<
+  TData = Awaited<ReturnType<typeof getInvitationId>>,
+  TError = ErrorType<ResponseErrorJson>,
+>(
+  id: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getInvitationId>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getInvitationId>>,
+          TError,
+          Awaited<ReturnType<typeof getInvitationId>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useGetInvitationId<
+  TData = Awaited<ReturnType<typeof getInvitationId>>,
+  TError = ErrorType<ResponseErrorJson>,
+>(
+  id: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getInvitationId>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+export function useGetInvitationId<
+  TData = Awaited<ReturnType<typeof getInvitationId>>,
+  TError = ErrorType<ResponseErrorJson>,
+>(
+  id: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getInvitationId>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getGetInvitationIdQueryOptions(id, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export type postInvitationIdCancelResponse200TextPlain = {
+  data: ResponseInvitationJson;
+  status: 200;
+};
+
+export type postInvitationIdCancelResponse200ApplicationJson = {
+  data: ResponseInvitationJson;
+  status: 200;
+};
+
+export type postInvitationIdCancelResponse200TextJson = {
+  data: ResponseInvitationJson;
+  status: 200;
+};
+
+export type postInvitationIdCancelResponse401TextPlain = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type postInvitationIdCancelResponse401ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type postInvitationIdCancelResponse401TextJson = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type postInvitationIdCancelResponse403TextPlain = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type postInvitationIdCancelResponse403ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type postInvitationIdCancelResponse403TextJson = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type postInvitationIdCancelResponse404TextPlain = {
+  data: ResponseErrorJson;
+  status: 404;
+};
+
+export type postInvitationIdCancelResponse404ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 404;
+};
+
+export type postInvitationIdCancelResponse404TextJson = {
+  data: ResponseErrorJson;
+  status: 404;
+};
+
+export type postInvitationIdCancelResponse409TextPlain = {
+  data: ResponseErrorJson;
+  status: 409;
+};
+
+export type postInvitationIdCancelResponse409ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 409;
+};
+
+export type postInvitationIdCancelResponse409TextJson = {
+  data: ResponseErrorJson;
+  status: 409;
+};
+
+export type postInvitationIdCancelResponseSuccess = (
+  | postInvitationIdCancelResponse200TextPlain
+  | postInvitationIdCancelResponse200ApplicationJson
+  | postInvitationIdCancelResponse200TextJson
+) & {
+  headers: Headers;
+};
+export type postInvitationIdCancelResponseError = (
+  | postInvitationIdCancelResponse401TextPlain
+  | postInvitationIdCancelResponse401ApplicationJson
+  | postInvitationIdCancelResponse401TextJson
+  | postInvitationIdCancelResponse403TextPlain
+  | postInvitationIdCancelResponse403ApplicationJson
+  | postInvitationIdCancelResponse403TextJson
+  | postInvitationIdCancelResponse404TextPlain
+  | postInvitationIdCancelResponse404ApplicationJson
+  | postInvitationIdCancelResponse404TextJson
+  | postInvitationIdCancelResponse409TextPlain
+  | postInvitationIdCancelResponse409ApplicationJson
+  | postInvitationIdCancelResponse409TextJson
+) & {
+  headers: Headers;
+};
+
+export const getPostInvitationIdCancelUrl = (id: string) => {
+  return `/invitation/${id}/cancel`;
+};
+
+export const postInvitationIdCancel = async (
+  id: string,
+  nullRequestCancelInvitationJson?: null | RequestCancelInvitationJson,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<postInvitationIdCancelResponseSuccess> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<postInvitationIdCancelResponseSuccess>(getPostInvitationIdCancelUrl(id), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    callerHeaders: options?.headers,
+    body: JSON.stringify(nullRequestCancelInvitationJson),
+  });
+};
+
+export const getPostInvitationIdCancelMutationKey = () => ['postInvitationIdCancel'] as const;
+
+export const getPostInvitationIdCancelMutationOptions = <
+  TError = ErrorType<ResponseErrorJson>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof postInvitationIdCancel>>,
+    TError,
+    PostInvitationIdCancelMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof postInvitationIdCancel>>,
+  TError,
+  PostInvitationIdCancelMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPostInvitationIdCancelMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof postInvitationIdCancel>>,
+    PostInvitationIdCancelMutationVariables
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return postInvitationIdCancel(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PostInvitationIdCancelMutationResult = NonNullable<
+  Awaited<ReturnType<typeof postInvitationIdCancel>>
+>;
+export type PostInvitationIdCancelMutationBody = null | RequestCancelInvitationJson | undefined;
+export type PostInvitationIdCancelMutationError = ErrorType<ResponseErrorJson>;
+export type PostInvitationIdCancelMutationVariables = {
+  id: string;
+  data?: null | RequestCancelInvitationJson;
+};
+
+export const usePostInvitationIdCancel = <
+  TError = ErrorType<ResponseErrorJson>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof postInvitationIdCancel>>,
+      TError,
+      PostInvitationIdCancelMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof postInvitationIdCancel>>,
+  TError,
+  PostInvitationIdCancelMutationVariables,
+  TContext
+> => {
+  return useMutation(getPostInvitationIdCancelMutationOptions(options), queryClient);
+};
 export type postInvitationIdReissueResponse200TextPlain = {
   data: ResponseInvitationJson;
   status: 200;

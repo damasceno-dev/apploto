@@ -189,6 +189,7 @@ public static class AppDependencyInjection
         services.AddScoped<CreateProductUseCase>();
         services.AddScoped<ListProductsUseCase>();
         services.AddScoped<GetProductUseCase>();
+        services.AddScoped<server.Application.UseCases.Products.Usage.GetProductUsageUseCase>();
         services.AddScoped<UpdateProductUseCase>();
         services.AddScoped<DeactivateProductUseCase>();
         services.AddScoped<GetSettingUseCase>();
@@ -348,6 +349,8 @@ public static class AppDependencyInjection
         services.AddScoped<server.Application.UseCases.Invitations.Issue.IssueInvitationUseCase>();
         services.AddScoped<server.Application.UseCases.Invitations.List.ListInvitationsUseCase>();
         services.AddScoped<server.Application.UseCases.Invitations.Reissue.ReissueInvitationUseCase>();
+        services.AddScoped<server.Application.UseCases.Invitations.Cancel.CancelInvitationUseCase>();
+        services.AddScoped<server.Application.UseCases.Invitations.Get.GetInvitationUseCase>();
         services.AddScoped<server.Application.UseCases.Invitations.Preview.PreviewInvitationUseCase>();
         services.AddScoped<server.Application.UseCases.Invitations.Decline.DeclineInvitationUseCase>();
         services.AddScoped<server.Application.UseCases.Invitations.Accept.AcceptInvitationUseCase>();
@@ -364,6 +367,7 @@ public static class AppDependencyInjection
         services.AddScoped<server.Application.UseCases.Platform.OperateBranch.OperateBranchUseCase>();
         services.AddScoped<server.Application.UseCases.Platform.Bootstrap.BootstrapPlatformOperatorUseCase>();
         services.AddScoped<server.Application.UseCases.Platform.ReadOnboarding.ReadOperatedOnboardingUseCase>();
+        services.AddScoped<server.Application.UseCases.Platform.ListOnboardings.ListOperatedOnboardingsUseCase>();
         services.AddScoped<server.Application.UseCases.Platform.ReissueOwnerInvitation.ReissueOwnerInvitationUseCase>();
         services.AddScoped<server.Application.Services.Receivables.BankCommandRunner>();
         services.AddScoped<server.Application.UseCases.CardProviders.Create.CreateCardProviderUseCase>();

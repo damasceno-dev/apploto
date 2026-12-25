@@ -1000,18 +1000,25 @@ test('[W05] count arithmetic, autosave, retention and revision-bound recheck', a
       )
       .toBe('Minha edição retida');
   });
-  await test.step('assert: AA whole-count guard', async () => {
+  await test.step('assert: AA deactivated row stays correctable', async () => {
+    // v70 (gap AA closed): the counted row of a deactivated product is marked and stays editable;
+    // the old whole-count guard is gone.
     const retired = f.products.find((row) => row.name === 'Produto AA W05')!;
     await deleteProductProductId(retired.id, { client: f.verifier.client });
     await page.reload();
     await expect(
-      page.getByText('Esta contagem contém produtos que precisam de revisão.', { exact: true }),
+      page.getByText('Produto desativado nesta contagem', { exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Salvar', exact: true })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Conferir', exact: true })).toBeDisabled();
+    await expect(
+      page.getByText('Esta contagem contém produtos que precisam de revisão.', { exact: true }),
+    ).toHaveCount(0);
+    await expect(page.getByText('Produto AA W05: Desativado', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Fechamento · Produto AA W05', { exact: true })).toBeEditable();
     const current = (await getSessionSessionIdReview(session.id, { client: f.verifier.client }))
       .data;
-    expect(current.items.some((row) => row.productId === retired.id)).toBe(true);
+    const row = current.items.find((item) => item.productId === retired.id)!;
+    expect(row.isProductActive).toBe(false);
+    expect(row.isEditable).toBe(true);
   });
 });
 

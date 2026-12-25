@@ -103,6 +103,11 @@ public class UpsertTimeEntryUseCase(
             .GetActiveByIdAndBranchIdAsNoTracking(request.OperatorId, branchUser.BranchId)
             ?? throw new NotFoundException(ResourcesErrorMessages.TIMEENTRY_OPERATOR_NOT_FOUND);
 
+        // Every writer of this employee day waits here, so the day read below already includes any concurrent write
+        // that committed first; a write without If-Match is then never refused as stale (§6.7).
+        if (await coordination.TryLockEmployeeDay(request.OperatorId, request.Date, ct) is false)
+            throw new ConflictException(ResourcesErrorMessages.TIMEENTRY_COORDINATION_BUSY);
+
         var utcNow = branchClock.UtcNow();
         var existing = await timeEntriesRepository
             .GetByBranchIdOperatorIdAndDate(branchUser.BranchId, request.OperatorId, request.Date);

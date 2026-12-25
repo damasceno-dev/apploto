@@ -17,7 +17,8 @@ public static class GetCurrentBranchSummaryMapper
             {
                 Branch = branch.ToBranchSummaryResponse(role),
                 BranchLocalDate = branchLocalDate,
-                BranchLocalDateTime = branchLocalDateTime
+                BranchLocalDateTime = branchLocalDateTime,
+                TimeZone = server.Application.Services.Transactions.BranchClock.TimeZoneId
             };
         }
     }

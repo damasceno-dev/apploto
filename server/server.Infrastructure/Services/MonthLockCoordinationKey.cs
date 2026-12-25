@@ -17,4 +17,12 @@ public static class MonthLockCoordinationKey
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(source));
         return BinaryPrimitives.ReadInt64BigEndian(hash.AsSpan(0, sizeof(long)));
     }
+
+    /// <summary>Advisory key serializing the writers of one employee's time-entry day in one branch.</summary>
+    public static long ComputeEmployeeDay(Guid branchId, Guid operatorId, DateTime date)
+    {
+        var source = $"timeentry-day:{branchId:N}:{operatorId:N}:{date:yyyy-MM-dd}";
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(source));
+        return BinaryPrimitives.ReadInt64BigEndian(hash.AsSpan(0, sizeof(long)));
+    }
 }

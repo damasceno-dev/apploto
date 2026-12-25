@@ -109,6 +109,6 @@ public sealed class OperateBranchUseCase(
         OwnerInvitationId = record.OwnerInvitationId, OwnerEmail = record.OwnerInvitation.Email,
         OwnerInvitationStatus = record.OwnerInvitation.Status == InvitationStatus.Pending && record.OwnerInvitation.ExpiresAt <= now
             ? InvitationStatus.Expired : record.OwnerInvitation.Status,
-        DeliveryStatus = record.OwnerInvitation.DeliveryStatus, ExpiresAt = record.OwnerInvitation.ExpiresAt
+        DeliveryStatus = record.OwnerInvitation.DeliveryStatus, ExpiresAt = record.OwnerInvitation.ExpiresAt, CreatedAt = record.CreatedAt
     };
 }

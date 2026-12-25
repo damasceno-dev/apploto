@@ -49,10 +49,32 @@ export function countDraft(review: ResponseDailyCloseReviewJson): CountDraft {
     notes: review.notes ?? '',
   };
 }
+type ReviewRow = ResponseDailyCloseReviewJson['items'][number];
+
+/** A product deactivated after this close saved its count (gap AA): still correctable, never cleared. */
+export function isDeactivatedRow(row: ReviewRow): boolean {
+  return !row.isCashVarianceProduct && row.isProductActive === false;
+}
+
+/** A deactivated row left blank: the server would keep the old count, so the save is held instead. */
+export function blankDeactivatedRows(
+  draft: CountDraft,
+  review: ResponseDailyCloseReviewJson,
+): ReviewRow[] {
+  return review.items.filter(
+    (row) => isDeactivatedRow(row) && !(draft.values[row.productId]?.text ?? '').trim(),
+  );
+}
+
+/**
+ * True only for a server that predates gap AA (no `isProductActive` on the review): a saved value of a
+ * product the catalog no longer lists then cannot round-trip, so the whole count stays protected.
+ */
 export function unsupportedCount(
   review: ResponseDailyCloseReviewJson,
   products: readonly ResponseProductJson[] | undefined,
 ): boolean {
+  if (review.items.every((x) => x.isCashVarianceProduct || x.isProductActive != null)) return false;
   if (!products) return true;
   const active = new Set(products.filter((x) => x.active).map((x) => x.id));
   return review.items.some(
@@ -71,7 +93,11 @@ export function countPayload(
   for (const row of review.items.filter((x) => !x.isCashVarianceProduct)) {
     const value = draft.values[row.productId];
     if (!value) return null;
-    if (!value.text.trim()) continue;
+    if (!value.text.trim()) {
+      // Leaving a deactivated product out keeps its saved count on the server; refuse to look like a removal.
+      if (isDeactivatedRow(row)) return null;
+      continue;
+    }
     const result = evaluateMoneyExpression(value.text);
     if (result.status !== 'ok' || (result.expression && !value.accepted)) return null;
     items.push({ productId: row.productId, value: wireFromCents(result.cents) });

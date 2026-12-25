@@ -13,7 +13,7 @@ public sealed class PreviewInvitationUseCase(IOperatorsRepository operators, Inv
         InvitationWorkflow.ValidateToken(request);
         var invitation = await workflow.FindCapability(request.Token);
         workflow.RequirePending(invitation);
-        return new() { BranchName = invitation.Branch.Name, Role = invitation.Role, ExpiresAt = invitation.ExpiresAt,
+        return new() { BranchId = invitation.BranchId, BranchName = invitation.Branch.Name, Role = invitation.Role, ExpiresAt = invitation.ExpiresAt,
             OperatorName = invitation.OperatorId.HasValue
                 ? (await operators.GetActiveByIdAndBranchIdAsNoTracking(invitation.OperatorId.Value, invitation.BranchId))?.Name : null };
     }

@@ -24,6 +24,29 @@ internal class DailyClosesRepository(ServerDbContext dbContext) : IDailyClosesRe
                 ct);
     }
 
+    public async Task<IReadOnlyList<server.Domain.Models.ProductUsageCloseRow>> ListUnapprovedCountingProductAsNoTracking(
+        Guid branchId, Guid productId, CancellationToken ct = default)
+    {
+        return await dbContext.DailyCloseItems
+            .AsNoTracking()
+            .Where(item => item.Active &&
+                           item.ProductId == productId &&
+                           item.DailyClose.Active &&
+                           item.DailyClose.BranchId == branchId &&
+                           item.DailyClose.Status != Domain.Entities.Enums.DailyCloseStatus.Approved)
+            .OrderBy(item => item.DailyClose.Date)
+            .ThenBy(item => item.DailyClose.Account.Name)
+            .ThenBy(item => item.DailyCloseId)
+            .Select(item => new server.Domain.Models.ProductUsageCloseRow(
+                item.DailyCloseId,
+                item.DailyClose.Date,
+                item.DailyClose.AccountId,
+                item.DailyClose.Account.Name,
+                item.DailyClose.Status,
+                item.Value))
+            .ToListAsync(ct);
+    }
+
     public async Task<DailyClose?> GetRootForRevision(Guid id, Guid branchId, CancellationToken ct = default)
     {
         var tracked = dbContext.DailyCloses.Local.FirstOrDefault(dailyClose => dailyClose.Id == id);

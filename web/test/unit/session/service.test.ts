@@ -350,6 +350,7 @@ describe('membership rule at login', () => {
       kind: 'refused',
       status: 429,
       messages: ['Muitas tentativas', 'Muitas tentativas'],
+      code: null,
       retryAfter: '900',
     });
     expect(result.writes).toEqual([]);

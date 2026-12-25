@@ -783,3 +783,55 @@ No budget violations were found; no `web/src` edits were needed.
   - `pnpm --filter @loto/web test:styleguide` fails on base `8375ea9` with a pre-existing SSR `TypeError` (`PayItemKind`) in `web/src/app/styleguide` (excluded from `ci.yml` until fixed in `web/src`).
   - Browser Sentry SDK (`WEB_SENTRY_DSN`) is not wired in `web/src/` yet.
 - **Open external items (owner):** Provision Hostinger VPS, Registro.br domain, Cloudflare DNS, Sentry project, and execute hosted GitHub Actions runs after push.
+
+## Milestone 13 — Contract follow-ups
+
+Spec v70 (2026-12-20), server Milestone 12. Browser project `contracts` (`e2e/contracts.spec.ts`, K01–K16) runs after `account` and in the whole suite.
+
+| # | Criterion | Status | Evidence |
+|---|---|---|---|
+| 13.1 | Close day / Fix & resubmit: deactivated rows marked **Desativado**, correctable until approval, never cleared by a blank field; legacy-only whole-count protection | Done | `count-model.ts`, `session-close.tsx`, `money-expression.tsx`; K01, K02, K03 |
+| 13.2 | Products: the deactivation dialog names the unapproved closes that count the product and waits for that reading | Done | `products.tsx`, `admin-kit.tsx`; K04 |
+| 13.3 | **Cancelar convite** on Membros da filial and Desligar funcionário; lost answer settled by `GET /invitation/{id}` | Done | `invite-dialog.tsx`, `members.tsx`, `offboard.tsx`; K05, K06, K07 |
+| 13.4 | Lost accept/register/Google settled by the preview's `BranchId`; **Abrir** only for that branch | Done | `invitation.tsx`; U12, U25, U26, U31 updated where the id settles the answer; K08, K09 |
+| 13.5 | Decisions read `ErrorCode`, never text (Google proof, onboarding conflict, e-mail mismatch, unusable reset link; guarded-write conflicts carry the code); session BFF passes the code through | Done | `classify.ts`, `guarded-write.ts`, `session-client.ts`, `server/session/service.ts`, `server/bff/session-responses.ts`, `google-entry.tsx`, `platform.tsx`, `reset-password.tsx`; K10 |
+| 13.6 | Plataforma lists onboardings from the server with paging and keeps Consultar por código; device-only list removed and cleared | Done | `platform.tsx`, `platform-store.ts`; K11 |
+| 13.7 | **Registrar turno esquecido** and **Reposicionar turno** (Manager/Admin), from the Fila and the shift's close | Done | `past-shift.tsx`, `branch-offset.ts`, `destinations.ts`; K12, K13, K14 |
+| 13.8 | A Member's tap beside a manager's edit keeps both writes | Done | K15 |
+| 13.9 | Keyboard, 375 px, 200% text, both themes, axe on new/changed screens | Done | K16 |
+| 13.12 | Review round 3: both past-shift forms check the interval's order on resolved instants, never on `hh:mm` text; a record-form end in a repeated hour also takes its first occurrence after the start | Done | `past-shift.tsx` (`orderProblem`); unit: kept 23:40 (01:40Z) → typed 23:20 = 02:20Z, reversed 22:50 stays 00:50Z; K13 (16/02/2019: 23:40 → 23:20 saved as 01:40Z–02:20Z; 22:50 refused on Fim with no request) |
+| 13.11 | Review round 2: a rearrange keeps the exact stored instant of an endpoint left as shown (seconds, repeated-hour occurrence); an edited end in a repeated hour follows the start; the cancel confirmation sends `issueRevision` | Done | `branch-offset.ts` (`wallToUtcCandidates`, `keptOrTypedInstant`; unit: repeated 23:10 kept as 02:10Z, seconds kept, edited end → 02:50Z), `past-shift.tsx`, `invite-dialog.tsx`; K13 (both reviewer cases, persisted UTC asserted), K07 (stale confirmation → server message, new link still previews), K16 (dialog width checked after each size/text/theme with long e-mails; keyboard open, Escape and Manter convite restore focus) |
+| 13.10 | Review round 1: zone-based past-shift conversion; rearrange bound to its form's version; honest recovery after a lost rearrange; field-level errors, focus to the summary on each submit, rem-sized grids (one column at 200% text), full-width compact actions; reissue verified by `GET /invitation/{id}`; a long e-mail wraps in the offboarding list and in every dialog description instead of widening or being clipped (found by the extended sweep and screenshot review) | Done | `offboard.tsx`, `ui/dialog.tsx`, `branch-offset.ts` (unit: present-day, Jan 2018 −02:00, 2018-11-04 gap, 2018-02-17 repeated hour, midnight), `past-shift.tsx`, `invite-dialog.tsx`; K06 (cancel held at the BFF until the accept is in flight), K12 (historical gap date refused on the field, nothing sent), K13 (background refresh keeps the form's `If-Match`), K14 (recovery message, no false successor claim), K16 (200% at 375/900/1440, rearrange by keyboard, returned close, offboarding cancel, layout assertions) |
+
+### Choices
+
+- Branch wall time ↔ UTC for the past-shift commands uses the IANA zone `GET /branch/current` publishes (`timeZone`, v70) with that zone's rules on the chosen date (`Intl`; historical daylight saving included); a skipped wall time is refused on its field; no zone → nothing is sent.
+- The rearrange form keeps the version it was filled from; a lost rearrange answer read back confirms the interval only and says the chain effects are unverified (links to the Fila of both dates).
+- The custodian list offers active operators (`GET /operator`); the API also accepts inactive ones.
+- A cancelled invitation reads `Expired` with `CancelledAt`; the screen labels it **Cancelado**.
+
+### Real checks
+
+- 2026-12-24: shared, web and mobile typecheck, lint and format:check pass; unit tests `@loto/api` 109, `@loto/core` 325, web 472, mobile 96 (mobile after `generate:auth` regenerated `src/data/auth-policy.generated.ts` from the new OpenAPI document); `LOTO_API_BASE_URL=http://127.0.0.1:59999 pnpm --filter @loto/web build` passes.
+- Browser, fresh stack built from the final source (2026-12-24), focused runs with `--no-deps`: regressions 46/46, operations 42/42, time 14/14, admin 18/18, account 31/31, contracts 16/16 (K01–K16); none skipped or flaky. Screenshots of every new or changed screen (375/900/1440 px, 200% text, both themes) reviewed against the blueprints; they stay outside Git.
+- Review round 1 (2026-12-24/25): web typecheck, lint, format:check, unit 473, build pass; `@loto/api` 109, `@loto/core` 325, mobile Jest 1575 (45 suites), `export:check` and `generate:check` pass. Fresh stack rebuilt from the final source: contracts 16/16, regressions 46/46, operations 42/42, time 14/14, admin 18/18, account 31/31; none skipped or flaky. The first run of the extended K13/K16 failed on two test defects (a non-bubbling `visibilitychange`; typeahead before the options loaded), then found a real overflow in Desligar step 2 at 375 px/200%; screenshot review found the dialog description clipping a long e-mail; both fixed and the whole set rerun.
+- Review round 3 (2026-12-25): web unit 476 (branch-offset 7), typecheck, lint, format:check, build pass; design docs valid. Fresh stack from the final source: contracts 16/16 (K13 with the 16/02/2019 crossing and reversed cases), regressions 46/46, operations 42/42, time 14/14, admin 18/18, account 31/31 on the first run; none skipped or flaky. Server, shared and mobile code unchanged this round.
+- Review round 2 (2026-12-25): web typecheck, lint, format:check, unit 475, build pass; `@loto/api` 109 (header-site pin 216 → 218 for the cancel body), mobile typecheck, lint and Jest 1575 after `generate:auth`; `export:check`/`generate:check` pass. Fresh stack from the final source: contracts 16/16, regressions 46/46, operations 42/42, time 14/14, admin 18/18, account 31/31 on the first run; none skipped or flaky.
+- Existing tests updated to v70 behaviour: W05 (deactivated row stays correctable; manifest step renamed), `writes.spec` (stale result carries `code`), A13 (Cancelar convite copy), U12/U25/U26/U31 (lost answers settled by branch id); A01 waits for Hoje's reads before recording.
+
+### Mobile changes (next lane)
+
+1. Close day / Fix & resubmit: read `isProductActive`/`isEditable` on review items; mark deactivated rows, keep them editable while `isEditable`, never send a deactivated row blank; drop the whole-count block when the server sends `isProductActive`.
+2. Opening proposal / start: show deactivated proposal items (`isProductActive = false`) for acknowledgment and include them in the acknowledged items.
+3. Products: before deactivating, read `GET /product/{id}/usage` and name the unapproved closes.
+4. Invitations: **Cancelar convite** (`POST /invitation/{id}/cancel` with `{ issueRevision }` of the invitation shown) on members and offboarding; settle a lost answer with `GET /invitation/{id}`; show **Cancelado** when `cancelledAt` is set; hide Reenviar for cancelled invitations.
+5. Invitation journey: after a lost accept/register/Google answer, match memberships by `preview.branchId` (`src/account/*`).
+6. Replace message-text decisions with `ApiError.errorCode`: `mobile/src/account/forms.tsx` (`apiMessage`), `mobile/src/account/google.tsx` (`GOOGLE_LINK_PROOF_REQUIRED`), `mobile/src/account/password.tsx` (`SECURITY_TOKEN_INVALID`); review the bare-409 decisions in `mobile/src/ledger/detail.tsx`, `mobile/src/admin/common.tsx` and `mobile/src/data/failures.ts` against the codes.
+7. Platform list is Web-only today; if mobile shows Plataforma, use `GET /platform/onboarding`.
+8. Time entry: no change needed; a tap without `If-Match` is no longer refused as stale (`TIMEENTRY_COORDINATION_BUSY` is retryable).
+9. Update the native label oracle only if a future enum value is added (none in v70).
+
+### Open items
+
+- None for v70: the independent review accepted the work and the design reconciliation on 2026-12-25; both design markers are v70.
+- Codex lane gap: none required; `web/src/server/session/backend.ts` already returns the `ApiError`, whose new `errorCode` the session service reads.

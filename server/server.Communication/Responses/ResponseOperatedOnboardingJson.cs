@@ -12,4 +12,6 @@ public sealed class ResponseOperatedOnboardingJson
     public InvitationStatus OwnerInvitationStatus { get; init; }
     public MailDeliveryStatus DeliveryStatus { get; init; }
     public DateTime ExpiresAt { get; init; }
+    /// <summary>When the onboarding was created (UTC).</summary>
+    public DateTime CreatedAt { get; init; }
 }

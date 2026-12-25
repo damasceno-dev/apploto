@@ -11,4 +11,7 @@ namespace WebApi.Test.Infrastructure;
 internal class TestResponseErrorJson
 {
     public List<string> ErrorMessages { get; set; } = [];
+
+    /// <summary>The optional stable refusal code (§6.15), as written on the wire.</summary>
+    public string? ErrorCode { get; set; }
 }

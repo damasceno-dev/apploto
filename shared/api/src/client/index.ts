@@ -14,6 +14,7 @@ export {
   ApiConfigurationError,
   ApiError,
   isApiConfigurationError,
+  hasApiErrorCode,
   isApiError,
   isOutcomeUncertain,
   type ApiErrorBody,

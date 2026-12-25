@@ -40,7 +40,8 @@ public sealed class M8AccountSecurityOpenApiContractTest(ServerWebApplicationFac
         using var document = await Load();
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
         schemas.GetProperty("ResponseInvitationPreviewJson").GetProperty("properties").EnumerateObject().Select(p => p.Name).Order()
-            .ShouldBe(["branchName", "expiresAt", "operatorName", "role"]);
+            // branchId (v70) identifies the invited branch so a lost accept is settled by id; it grants nothing.
+            .ShouldBe(["branchId", "branchName", "expiresAt", "operatorName", "role"]);
         var own = schemas.GetProperty("ResponseOwnOperatorLinkRequestJson");
         own.TryGetProperty("required", out var required).ShouldBeFalse();
         own.GetProperty("properties").TryGetProperty("request", out _).ShouldBeTrue();

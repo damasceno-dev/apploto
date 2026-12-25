@@ -74,6 +74,7 @@ internal static class GetDailyCloseReviewMapper
                     .Select(product =>
                     {
                         var isCashVarianceProduct = product.Id == cashVarianceProductId;
+                        var hasSavedCount = closingValuesByProductId.ContainsKey(product.Id);
 
                         return new ResponseDailyCloseReviewItemJson
                         {
@@ -91,7 +92,13 @@ internal static class GetDailyCloseReviewMapper
                                 : closingValuesByProductId.TryGetValue(product.Id, out var closingValue)
                                     ? closingValue
                                     : null,
-                            IsCashVarianceProduct = isCashVarianceProduct
+                            IsCashVarianceProduct = isCashVarianceProduct,
+                            IsProductActive = product.Active,
+                            // Gap AA: a deactivated product is editable only through the count this close already
+                            // saved for it, and only while the close itself accepts a count save.
+                            IsEditable = allowedActions.CanSaveCount &&
+                                         isCashVarianceProduct is false &&
+                                         (product.Active || hasSavedCount)
                         };
                     })
                     .ToList()

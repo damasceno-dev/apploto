@@ -2268,6 +2268,12 @@ namespace server.Infrastructure.Migrations
                     b.Property<Guid>("BranchId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CancelledByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2281,6 +2287,9 @@ namespace server.Infrastructure.Migrations
 
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("IssueRevision")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("IssuedByUserId")
                         .HasColumnType("uuid");
@@ -2306,6 +2315,8 @@ namespace server.Infrastructure.Migrations
 
                     b.HasIndex("AcceptedByUserId");
 
+                    b.HasIndex("CancelledByUserId");
+
                     b.HasIndex("IssuedByUserId");
 
                     b.HasIndex("OperatorId");
@@ -2317,7 +2328,12 @@ namespace server.Infrastructure.Migrations
                         .IsUnique()
                         .HasFilter("\"Active\" = TRUE AND \"Status\" = 0");
 
-                    b.ToTable("Invitations", (string)null);
+                    b.ToTable("Invitations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Invitations_Cancellation", "(\"CancelledAt\" IS NULL) = (\"CancelledByUserId\" IS NULL) AND (\"CancelledAt\" IS NULL OR \"Status\" = 3)");
+
+                            t.HasCheckConstraint("CK_Invitations_IssueRevision", "\"IssueRevision\" >= 1");
+                        });
                 });
 
             modelBuilder.Entity("server.Domain.Entities.LoginThrottle", b =>
@@ -5318,6 +5334,11 @@ namespace server.Infrastructure.Migrations
                         .HasForeignKey("BranchId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("server.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("CancelledByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("server.Domain.Entities.User", null)
                         .WithMany()

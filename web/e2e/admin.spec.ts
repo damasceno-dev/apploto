@@ -71,6 +71,8 @@ test('[A01] every administration route by menu and direct link; a Member is refu
     await expect(page.getByRole('heading', { name: 'Passo 1 de 4 · Funcionário' })).toBeVisible();
   }
   await productLogin(page, f, f.operator, '/turno/hoje');
+  // Hoje's own reads (its lock date among them) must land before the admin routes are recorded.
+  await page.waitForLoadState('networkidle');
   const reads: string[] = [];
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname;

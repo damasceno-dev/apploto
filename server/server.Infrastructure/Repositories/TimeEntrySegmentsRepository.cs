@@ -45,4 +45,13 @@ internal class TimeEntrySegmentsRepository(ServerDbContext dbContext) : ITimeEnt
                 s.TimeEntry.BranchId == branchId &&
                 s.Active);
     }
+
+    public Task<server.Domain.Models.TimeEntryDayKey?> GetActiveDayKeyByIdAndBranchIdAsNoTracking(Guid segmentId, Guid branchId)
+    {
+        return dbContext.TimeEntrySegments
+            .AsNoTracking()
+            .Where(s => s.Id == segmentId && s.TimeEntry.BranchId == branchId && s.Active)
+            .Select(s => new server.Domain.Models.TimeEntryDayKey(s.TimeEntry.OperatorId, s.TimeEntry.Date))
+            .FirstOrDefaultAsync();
+    }
 }

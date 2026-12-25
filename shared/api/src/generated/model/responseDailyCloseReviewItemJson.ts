@@ -14,4 +14,8 @@ export interface ResponseDailyCloseReviewItemJson {
   /** @nullable */
   closingValue?: number | null;
   isCashVarianceProduct: boolean;
+  /** @nullable */
+  isProductActive?: boolean | null;
+  /** @nullable */
+  isEditable?: boolean | null;
 }

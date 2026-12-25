@@ -11,6 +11,7 @@ public interface IOnboardingRepository
     Task<(IReadOnlyList<OperatorLinkRequest> Items, int Total)> ListRequests(Guid branchId, OperatorLinkRequestStatus? status, int page, int pageSize);
     Task<int> PendingRequestCount(Guid branchId, CancellationToken ct = default);
     Task<Invitation?> GetInvitation(Guid id, Guid branchId);
+    Task<Invitation?> GetInvitationAsNoTracking(Guid id, Guid branchId);
     Task<Invitation?> GetInvitationByHash(string hash);
     Task<Invitation?> GetPendingInvitation(Guid branchId, string email);
     Task AddInvitation(Invitation invitation);
