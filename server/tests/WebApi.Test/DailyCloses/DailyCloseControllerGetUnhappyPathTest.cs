@@ -28,7 +28,7 @@ public class DailyCloseControllerGetUnhappyPathTest(ServerWebApplicationFactory 
         var (_, branchA, _, tokenA) = await factory.SeedFullBranchContextAsync("DcGetXBranchAttacker", Role.Manager);
         var branchB = await factory.SeedBranchForOtherContextAsync("DcGetXBranchVictim");
         var account = await factory.SeedAccountAsync(branchB.Id, AccountType.Terminal);
-        var victimClose = await factory.SeedDailyCloseAsync(branchB.Id, account.Id, date: DateTime.Today);
+        var victimClose = await factory.SeedDailyCloseAsync(branchB.Id, account.Id, date: factory.BranchToday());
 
         var httpResponse = await _client.GetAuthAsync($"/session/{victimClose.Id}", tokenA);
 
@@ -43,7 +43,7 @@ public class DailyCloseControllerGetUnhappyPathTest(ServerWebApplicationFactory 
         var (_, branch, _, token) = await factory.SeedFullBranchContextAsync("DcGetMemberNoOp", Role.Member);
         // No operator seeded for this user — member has no linked operator.
         var account = await factory.SeedAccountAsync(branch.Id, AccountType.Terminal);
-        var dailyClose = await factory.SeedDailyCloseAsync(branch.Id, account.Id, date: DateTime.Today);
+        var dailyClose = await factory.SeedDailyCloseAsync(branch.Id, account.Id, date: factory.BranchToday());
 
         var httpResponse = await _client.GetAuthAsync($"/session/{dailyClose.Id}", token);
 
@@ -59,7 +59,7 @@ public class DailyCloseControllerGetUnhappyPathTest(ServerWebApplicationFactory 
         await factory.SeedOperatorAsync(branch.Id, userId: user.Id);
         // Operator has no OperatorAccount link to this account.
         var account = await factory.SeedAccountAsync(branch.Id, AccountType.Terminal);
-        var dailyClose = await factory.SeedDailyCloseAsync(branch.Id, account.Id, date: DateTime.Today);
+        var dailyClose = await factory.SeedDailyCloseAsync(branch.Id, account.Id, date: factory.BranchToday());
 
         var httpResponse = await _client.GetAuthAsync($"/session/{dailyClose.Id}", token);
 

@@ -33,7 +33,7 @@ public class ReportControllerOpenChequeAgingHappyPathTest(ServerWebApplicationFa
         var client = await factory.SeedClientAsync(branch.Id, "ClientPlan");
 
         // baseDue must be > today for FirstDueDateIsInFuture validation to pass
-        var baseDue = DateTime.Today.AddDays(30);
+        var baseDue = factory.BranchToday().AddDays(30);
         // asOfDate is 50 days after row 3's due date so row3 falls in Days31To60
         var asOfDate = baseDue.AddMonths(2).AddDays(50);
 

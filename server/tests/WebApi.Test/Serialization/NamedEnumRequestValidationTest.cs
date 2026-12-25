@@ -49,7 +49,7 @@ public sealed class NamedEnumRequestValidationTest(ServerWebApplicationFactory f
         var request = new
         {
             operatorId = Guid.NewGuid(),
-            date = DateTime.Today,
+            date = factory.BranchToday(),
             status = (int)TimeEntryStatus.Present,
             action = 999,
             segments = Array.Empty<object>()

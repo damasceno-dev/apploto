@@ -94,7 +94,7 @@ public sealed class InvitationEdgeCasesHttpTest(ServerWebApplicationFactory fact
         var (invite, token) = await factory.Invite(_client, admin, user.Email);
         using var declined = await _client.PostAsJsonAsync("/invitation/decline", new { token });
         declined.StatusCode.ShouldBe(HttpStatusCode.NoContent);
-        await factory.UpdateDb(db => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"Invitations\" SET \"ExpiresAt\" = now() - interval '1 second' WHERE \"Id\" = {invite.Id}"));
+        await factory.UpdateDb(db => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"Invitations\" SET \"ExpiresAt\" = {DateTime.UtcNow.AddSeconds(-1)} WHERE \"Id\" = {invite.Id}"));
         using var expired = await _client.PostAsJsonAsync("/invitation/decline", new { token });
         expired.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         using var reissue = await _client.PostAuthAsync($"/invitation/{invite.Id}/reissue", admin);

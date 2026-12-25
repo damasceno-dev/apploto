@@ -20,6 +20,7 @@ public class ReportControllerOpenChequeStandaloneTest(ServerWebApplicationFactor
     [Fact]
     public async Task OpenChequeAging_ShouldListStandaloneCheques_BesidePlans_AcrossThreePages_WithWholeFilterTotals()
     {
+        using var clock = factory.FreezeUtc(new DateTime(2026, 12, 20, 0, 44, 0, DateTimeKind.Utc));
         var (user, branch, _, token) = await factory.SeedFullBranchContextAsync("OCAStandalone", Role.Manager);
         var op = await factory.SeedOperatorAsync(branch.Id, userId: user.Id);
         var terminal = await factory.SeedAccountAsync(branch.Id, AccountType.Terminal, "T1");
@@ -33,7 +34,7 @@ public class ReportControllerOpenChequeStandaloneTest(ServerWebApplicationFactor
             SettlementRule.OperatorEnteredCheque);
         var cardType = await factory.SeedTransactionTypeAsync(saidas.Id, "Cartão de Crédito",
             SettlementRule.TwoBusinessDays, settlementInstrument: SettlementInstrument.CreditCard);
-        var today = DateTime.Today;
+        var today = factory.BranchToday();
 
         Task<server.Domain.Entities.Transaction> Row(Guid typeId, Guid accountId, DateTime due, decimal value,
             DateTime? paidAt = null, TransactionStatus status = TransactionStatus.Active, Guid? origin = null, Guid? id = null) =>
@@ -98,6 +99,7 @@ public class ReportControllerOpenChequeStandaloneTest(ServerWebApplicationFactor
     [Fact]
     public async Task OpenChequeAging_ShouldKeepAPostedStandaloneCheque_WhenItsTypeIsDeclassified_AndNeverShowAnotherBranchs()
     {
+        using var clock = factory.FreezeUtc(new DateTime(2026, 12, 20, 0, 44, 0, DateTimeKind.Utc));
         var (user, branch, _, token) = await factory.SeedFullBranchContextAsync("OCAStandaloneDeclassify");
         var (otherUser, otherBranch, _, _) = await factory.SeedFullBranchContextAsync("OCAStandaloneOther");
         var op = await factory.SeedOperatorAsync(branch.Id, userId: user.Id);
@@ -111,9 +113,9 @@ public class ReportControllerOpenChequeStandaloneTest(ServerWebApplicationFactor
         var otherChequeType = await factory.SeedTransactionTypeAsync(otherSaidas.Id, "Depósito Cheque",
             SettlementRule.OperatorEnteredCheque, settlementInstrument: SettlementInstrument.Cheque);
         await factory.SeedTransactionAsync(branch.Id, terminal.Id, chequeType.Id, saidas.Id, Direction.Out, op.Id, user.Id,
-            value: 50m, dueDate: DateTime.Today.AddDays(5));
+            value: 50m, dueDate: factory.BranchToday().AddDays(5));
         await factory.SeedTransactionAsync(otherBranch.Id, otherTerminal.Id, otherChequeType.Id, otherSaidas.Id, Direction.Out,
-            otherOp.Id, otherUser.Id, value: 999m, dueDate: DateTime.Today.AddDays(5));
+            otherOp.Id, otherUser.Id, value: 999m, dueDate: factory.BranchToday().AddDays(5));
 
         var before = await (await _client.GetAuthAsync("/report/cheques/open-aging?Page=1&PageSize=10", token))
             .ReadContentAsync<ResponseOpenChequeAgingJson>();
@@ -136,7 +138,7 @@ public class ReportControllerOpenChequeStandaloneTest(ServerWebApplicationFactor
 
         // A cheque recorded after the change is no longer one.
         await factory.SeedTransactionAsync(branch.Id, terminal.Id, chequeType.Id, saidas.Id, Direction.Out, op.Id, user.Id,
-            value: 70m, dueDate: DateTime.Today.AddDays(5));
+            value: 70m, dueDate: factory.BranchToday().AddDays(5));
         var later = await (await _client.GetAuthAsync("/report/cheques/open-aging?Page=1&PageSize=10", token))
             .ReadContentAsync<ResponseOpenChequeAgingJson>();
         later.OutstandingTotal.ShouldBe(50m);

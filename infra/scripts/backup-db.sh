@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 # Encrypted PostgreSQL backup with local retention, optional S3/R2 upload, and optional heartbeat alert.
 # Usage:
@@ -78,7 +79,8 @@ mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
 
 timestamp="$(date -u +"%Y%m%dT%H%M%SZ")"
-backup_filename="${PREFIX}_${SERVER_DB_NAME}_${timestamp}.sql.gz.enc"
+# Multiple safety copies can be requested within the same second.
+backup_filename="${PREFIX}_${SERVER_DB_NAME}_${timestamp}_$$.sql.gz.enc"
 backup_path="${BACKUP_DIR}/${backup_filename}"
 tmp_path="${backup_path}.tmp.$$"
 pgpass_file=""
@@ -132,7 +134,9 @@ if [[ ! -s "$tmp_path" ]]; then
 fi
 
 chmod 600 "$tmp_path"
-mv "$tmp_path" "$backup_path"
+# Never replace a recovery point on a name collision.
+ln "$tmp_path" "$backup_path"
+rm "$tmp_path"
 
 if command -v sha256sum >/dev/null 2>&1; then
   sha256sum "$backup_path" > "${backup_path}.sha256"

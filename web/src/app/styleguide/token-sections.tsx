@@ -3,6 +3,7 @@
 import type { CSSProperties } from 'react';
 import {
   asCents,
+  enumLabels,
   formatSignedBrl,
   formatSignedDuration,
   generatedMovementMarker,
@@ -100,7 +101,9 @@ function tokenLabel(group: string, value: string): string {
   return labels?.[value] ?? signedExamples[group]?.[value] ?? value;
 }
 
-const textDomains = new Set(['direction', 'cash-variance', 'fiado-balance', 'hour-balance']);
+function isBadgeGroup(group: string): group is Exclude<keyof typeof domainLabels, 'direction'> {
+  return group !== 'direction' && Object.hasOwn(domainLabels, group);
+}
 
 export function TokenSections() {
   return (
@@ -162,7 +165,7 @@ export function TokenSections() {
                       const label = tokenLabel(group, value);
                       if (group === 'generated-movement')
                         return <GeneratedMarker key={value}>{label}</GeneratedMarker>;
-                      if (textDomains.has(group)) {
+                      if (group === 'direction' || domain.enumName === null) {
                         return (
                           <DomainText
                             key={value}
@@ -174,8 +177,27 @@ export function TokenSections() {
                           </DomainText>
                         );
                       }
+                      // Design can introduce swatches before the product badge supports a group.
+                      if (!isBadgeGroup(group)) {
+                        const labels: Readonly<Record<string, string>> =
+                          enumLabels[domain.enumName];
+                        return (
+                          <span
+                            key={value}
+                            data-domain={group}
+                            data-value={value}
+                            className="rounded-badge px-inset-badge-x type-badge"
+                            style={{
+                              color: `var(--loto-dom-${group}-${value}-fg)`,
+                              backgroundColor: `var(--loto-dom-${group}-${value}-bg)`,
+                            }}
+                          >
+                            {labels[value] ?? value}
+                          </span>
+                        );
+                      }
                       return (
-                        <StatusBadge key={value} domain={group as 'aging-bucket'} value={value}>
+                        <StatusBadge key={value} domain={group} value={value}>
                           {label}
                         </StatusBadge>
                       );

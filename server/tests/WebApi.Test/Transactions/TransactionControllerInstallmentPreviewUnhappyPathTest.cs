@@ -35,7 +35,7 @@ public class TransactionControllerInstallmentPreviewUnhappyPathTest(ServerWebApp
         var (accountId, transactionTypeId, token) =
             await SeedPreviewInstallmentContextAsync("TxnPreview400Count", SettlementRule.OperatorEnteredCheque);
 
-        var dueDate = DateTime.Today.AddDays(30);
+        var dueDate = factory.BranchToday().AddDays(30);
         var request = new RequestCreateTransactionInstallmentJsonBuilder()
             .WithTransactionTypeId(transactionTypeId)
             .WithAccountId(accountId)
@@ -80,11 +80,11 @@ public class TransactionControllerInstallmentPreviewUnhappyPathTest(ServerWebApp
         var (accountId, transactionTypeId, token) =
             await SeedPreviewInstallmentContextAsync("TxnPreview400Past", SettlementRule.OperatorEnteredCheque);
 
-        var pastDate = DateTime.Today.AddDays(-1);
+        var pastDate = factory.BranchToday().AddDays(-1);
         var request = new RequestCreateTransactionInstallmentJsonBuilder()
             .WithTransactionTypeId(transactionTypeId)
             .WithAccountId(accountId)
-            .WithDate(DateTime.Today.AddDays(-5))
+            .WithDate(factory.BranchToday().AddDays(-5))
             .WithValue(200m)
             .WithInstallments(
             [

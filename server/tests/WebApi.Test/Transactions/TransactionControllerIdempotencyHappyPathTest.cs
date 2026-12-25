@@ -288,7 +288,7 @@ public sealed class TransactionControllerIdempotencyHappyPathTest(ServerWebAppli
         var category = await factory.SeedCategoryAsync(branch.Id, $"{label} Category", Direction.In);
         var transactionType = await factory.SeedTransactionTypeAsync(category.Id, settlementRule: SettlementRule.SameDay);
         var request = new RequestCreateTransactionJsonBuilder()
-            .WithDate(DateTime.Today)
+            .WithDate(factory.BranchToday())
             .WithValue(123.45m)
             .WithAccountId(account.Id)
             .WithTransactionTypeId(transactionType.Id)
@@ -305,9 +305,9 @@ public sealed class TransactionControllerIdempotencyHappyPathTest(ServerWebAppli
         var transactionType = await factory.SeedTransactionTypeAsync(
             category.Id,
             settlementRule: SettlementRule.OperatorEnteredCheque);
-        var firstDueDate = DateTime.Today.AddDays(30);
+        var firstDueDate = factory.BranchToday().AddDays(30);
         var request = new RequestCreateTransactionInstallmentJsonBuilder()
-            .WithDate(DateTime.Today)
+            .WithDate(factory.BranchToday())
             .WithValue(300m)
             .WithAccountId(account.Id)
             .WithTransactionTypeId(transactionType.Id)

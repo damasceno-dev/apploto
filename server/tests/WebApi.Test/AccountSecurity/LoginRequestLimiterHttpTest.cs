@@ -110,6 +110,27 @@ public sealed class LoginRequestLimiterHttpTest(ServerWebApplicationFactory fact
         chained.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
+    [Theory]
+    [InlineData("198.51.100.9")]
+    [InlineData("2001:db8:1::1")]
+    public async Task TrustedChain_ShouldStopAtVisitor_AndFallBackToPeerWhenMissing(string visitor)
+    {
+        const string web = "10.20.0.2";
+        const string edge = "10.20.0.3";
+        await using var host = Host(out _, new Dictionary<string, string?>
+        {
+            ["ForwardedHeaders:KnownProxies:0"] = web,
+            ["ForwardedHeaders:KnownProxies:1"] = edge,
+        });
+        using var client = host.CreateClient();
+        await Spend(client, visitor);
+        using var forged = await Login(client, string.Empty, web, forwardedFor: $"{PeerB}, {visitor}, {edge}");
+        forged.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        await Spend(client, web);
+        using var missing = await Login(client, string.Empty, web);
+        missing.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+    }
+
     [Fact]
     public async Task APasswordReset_ShouldClearThePersistentBudgets_ButNotTheNetworksRequestLimit()
     {

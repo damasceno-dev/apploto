@@ -120,8 +120,8 @@ public class TimeEntryControllerDeactivateHappyPathTest(ServerWebApplicationFact
         recreated.Active.ShouldBeTrue();
     }
 
-    private static DateTime TodayUnspecified()
+    private DateTime TodayUnspecified()
     {
-        return DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Unspecified);
+        return DateTime.SpecifyKind(factory.BranchToday(), DateTimeKind.Unspecified);
     }
 }

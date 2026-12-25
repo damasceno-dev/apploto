@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 # Release deployment script:
 # 1. Pins the currently running api/web immutable image IDs (survives mutable tag reuse like :prod).
@@ -81,6 +82,10 @@ TARGET_API_IMAGE="${API_IMAGE_OVERRIDE:-${LOTO_API_IMAGE:-loto-api:local}}"
 TARGET_WEB_IMAGE="${WEB_IMAGE_OVERRIDE:-${LOTO_WEB_IMAGE:-loto-web:local}}"
 
 state_file="${STATE_DIR}/last-release.env"
+if [[ -f "$STATE_DIR/rollback.pending" ]]; then
+  echo "Interrupted rollback. Resume rollback.sh with the same arguments before deploying." >&2
+  exit 1
+fi
 prior_status=""
 prior_prev_api=""
 prior_prev_web=""
@@ -92,7 +97,15 @@ if [[ -f "$state_file" ]]; then
   prior_pre_backup="$(awk -F= '$1=="PRE_MIGRATION_BACKUP"{print $2}' "$state_file" || true)"
 fi
 
-release_ts="$(date -u +"%Y%m%dT%H%M%SZ")"
+if [[ "$prior_status" == rolled_back && ( -z "$API_IMAGE_OVERRIDE" || -z "$WEB_IMAGE_OVERRIDE" ) ]]; then
+  echo "Rollback is pinned. To upgrade specify --api-image and --web-image explicitly." >&2
+  exit 1
+fi
+release_ts="$(date -u +"%Y%m%dT%H%M%SZ")-$$"
+if [[ "$prior_status" == in_progress && ! -s "$prior_pre_backup" ]]; then
+  echo "Missing original backup. Restore $prior_pre_backup and its checksum from archive before retrying." >&2
+  exit 1
+fi
 prev_api_image=""
 prev_web_image=""
 
@@ -135,6 +148,28 @@ if [[ "$pg_ready" != "true" ]]; then
   exit 1
 fi
 
+# Preserve project, image and state overrides in recovery instructions.
+phase=stopping
+deploy_exit() {
+  local rc=$?
+  if (( rc != 0 )); then
+    if [[ "$phase" == stopping && "$prior_status" != in_progress ]]; then
+      docker compose "${compose_args[@]}" start api web >&2 || true
+    fi
+    printf 'Deploy failed during %s. Correct the error, then resume: ' "$phase" >&2
+    printf '%q ' "$0" "$ENV_FILE" --state-dir "$STATE_DIR" --compose-file "$COMPOSE_FILE" --compose-project "$COMPOSE_PROJECT" --api-image "$TARGET_API_IMAGE" --web-image "$TARGET_WEB_IMAGE" >&2
+    printf '\n' >&2
+    if [[ "$phase" != stopping && -n "$prev_api_image" && -n "$prev_web_image" ]]; then
+      echo "To return to the pre-migration data after preserving later writes:" >&2
+      printf '%q ' "$SCRIPT_DIR/rollback.sh" "$ENV_FILE" --state-dir "$STATE_DIR" --compose-file "$COMPOSE_FILE" --compose-project "$COMPOSE_PROJECT" --confirm-rollback >&2
+      printf '\n' >&2
+    fi
+  fi
+}
+trap deploy_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+
 # Stop api and web before backup and migration so no writes occur between backup and migration.
 echo "[deploy] Stopping api and web before backup and migration..."
 docker compose "${compose_args[@]}" stop api web
@@ -150,19 +185,14 @@ else
   fi
   if ! pre_migration_backup="$("$SCRIPT_DIR/backup-db.sh" "${backup_args[@]}")"; then
     echo "[deploy] ERROR: Pre-migration backup failed before any migration ran." >&2
-    if [[ -n "$prev_api_image" && -n "$prev_web_image" ]]; then
-      echo "[deploy] Restarting previous release (${prev_api_image}, ${prev_web_image}) so the site does not stay down..." >&2
-      LOTO_API_IMAGE="$prev_api_image" \
-      LOTO_WEB_IMAGE="$prev_web_image" \
-        docker compose "${compose_args[@]}" up -d --no-build api web caddy >&2 || true
-    fi
     exit 1
   fi
   echo "[deploy] Pre-migration backup saved at: ${pre_migration_backup}"
 fi
 
 # Persist rollback state with DEPLOY_STATUS=in_progress before mutating database or services.
-cat > "$state_file" <<EOF
+state_tmp="$(mktemp "${state_file}.XXXXXX")"
+cat > "$state_tmp" <<EOF
 DEPLOY_STATUS=in_progress
 PREVIOUS_API_IMAGE=${prev_api_image}
 PREVIOUS_WEB_IMAGE=${prev_web_image}
@@ -171,20 +201,21 @@ CURRENT_WEB_IMAGE=${TARGET_WEB_IMAGE}
 PRE_MIGRATION_BACKUP=${pre_migration_backup}
 DEPLOYED_AT_UTC=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 EOF
-chmod 600 "$state_file"
+mv "$state_tmp" "$state_file"
 
+phase=migration
 echo "[deploy] Applying EF Core migrations via ${TARGET_API_IMAGE} (/app/efbundle)..."
 # efbundle reads ConnectionStrings__DefaultConnection from container environment (no password in CLI args).
 LOTO_API_IMAGE="$TARGET_API_IMAGE" \
 LOTO_WEB_IMAGE="$TARGET_WEB_IMAGE" \
-  docker compose "${compose_args[@]}" run --rm --no-deps \
-    --entrypoint /app/efbundle \
-    api
+  docker compose "${compose_args[@]}" run --rm --no-deps api /app/efbundle
 
+phase=startup
+"$SCRIPT_DIR/pin-images.sh" "$ENV_FILE" "$TARGET_API_IMAGE" "$TARGET_WEB_IMAGE"
 echo "[deploy] Starting release (api=${TARGET_API_IMAGE}, web=${TARGET_WEB_IMAGE})..."
 LOTO_API_IMAGE="$TARGET_API_IMAGE" \
 LOTO_WEB_IMAGE="$TARGET_WEB_IMAGE" \
-  docker compose "${compose_args[@]}" up -d --no-build api web caddy
+  docker compose "${compose_args[@]}" up -d --wait --wait-timeout 150 --no-build api web caddy
 
 echo "[deploy] Verifying API readiness inside container..."
 ready="false"
@@ -197,12 +228,12 @@ for _ in $(seq 1 30); do
 done
 
 if [[ "$ready" != "true" ]]; then
-  echo "[deploy] ERROR: API did not become ready in time. Run rollback with:" >&2
-  echo "  $SCRIPT_DIR/rollback.sh $ENV_FILE --state-dir $STATE_DIR --confirm-rollback" >&2
+  echo "[deploy] ERROR: API did not become ready in time." >&2
   exit 1
 fi
 
-cat > "$state_file" <<EOF
+state_tmp="$(mktemp "${state_file}.XXXXXX")"
+cat > "$state_tmp" <<EOF
 DEPLOY_STATUS=succeeded
 PREVIOUS_API_IMAGE=${prev_api_image}
 PREVIOUS_WEB_IMAGE=${prev_web_image}
@@ -211,6 +242,6 @@ CURRENT_WEB_IMAGE=${TARGET_WEB_IMAGE}
 PRE_MIGRATION_BACKUP=${pre_migration_backup}
 DEPLOYED_AT_UTC=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 EOF
-chmod 600 "$state_file"
+mv "$state_tmp" "$state_file"
 
 echo "[deploy] Release is live and healthy."

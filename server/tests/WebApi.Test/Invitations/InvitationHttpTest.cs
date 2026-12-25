@@ -128,7 +128,7 @@ public sealed class InvitationHttpTest(ServerWebApplicationFactory factory)
         oldPreview.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         using var oldAccept = await Register(old);
         oldAccept.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        await factory.UpdateDb(db => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"Invitations\" SET \"ExpiresAt\" = now() - interval '1 second' WHERE \"Id\" = {invite.Id}"));
+        await factory.UpdateDb(db => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"Invitations\" SET \"ExpiresAt\" = {DateTime.UtcNow.AddSeconds(-1)} WHERE \"Id\" = {invite.Id}"));
         using var list = await _client.GetAuthAsync("/invitation?status=Expired", admin);
         (await list.ReadContentAsync<ResponseListInvitationsJson>()).Items.Single().Status.ShouldBe(InvitationStatus.Expired);
         using var expired = await Register(current);

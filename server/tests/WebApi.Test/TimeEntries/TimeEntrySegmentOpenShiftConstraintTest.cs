@@ -136,8 +136,8 @@ public class TimeEntrySegmentOpenShiftConstraintTest(ServerWebApplicationFactory
         await Should.NotThrowAsync(() => dbContext.SaveChangesAsync());
     }
 
-    private static DateTime TodayUnspecified()
+    private DateTime TodayUnspecified()
     {
-        return DateTime.SpecifyKind(DateTime.Today, DateTimeKind.Unspecified);
+        return DateTime.SpecifyKind(factory.BranchToday(), DateTimeKind.Unspecified);
     }
 }

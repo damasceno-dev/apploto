@@ -52,14 +52,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install Playwright Chromium
-        run: pnpm --filter @loto/web exec playwright install --with-deps chromium
+      - name: Install Google Chrome
+        run: pnpm --filter @loto/web exec playwright install --with-deps chrome
 
       - name: Start owned E2E stack (disposable PostgreSQL & Mailpit)
         id: stack
         run: |
           output="$(pnpm --filter @loto/web e2e:stack start)"
-          echo "$output"
           state_path="$(echo "$output" | awk -F': ' '/Private fixture state:/ {print $2}')"
           if [[ -z "$state_path" || ! -f "$state_path" ]]; then
             echo "Failed to capture private fixture state path." >&2

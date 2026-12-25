@@ -35,6 +35,14 @@ internal static class FrozenClockExtensions
 {
     extension(ServerWebApplicationFactory factory)
     {
+        public DateTime BranchToday()
+        {
+            var state = factory.Services.GetService(typeof(FrozenClockState)) as FrozenClockState
+                ?? throw new InvalidOperationException("The test host has no FrozenClockState registration.");
+            var clock = new FrozenBranchClock(state);
+            return clock.LocalBusinessDate(clock.UtcNow());
+        }
+
         /// <summary>Freezes the host clock at a branch-local wall time (America/Sao_Paulo) until the scope is disposed.</summary>
         public FrozenClockScope FreezeBranchLocalTime(DateTime branchLocal)
         {

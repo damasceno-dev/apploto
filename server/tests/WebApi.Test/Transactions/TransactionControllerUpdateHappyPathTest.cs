@@ -25,7 +25,7 @@ public class TransactionControllerUpdateHappyPathTest(ServerWebApplicationFactor
         var transactionType = await factory.SeedTransactionTypeAsync(category.Id);
         var originalClient = await factory.SeedClientAsync(branch.Id, "Original Client");
         var updatedClient = await factory.SeedClientAsync(branch.Id, "Updated Client");
-        var transactionDate = DateTime.UtcNow.Date;
+        var transactionDate = factory.BranchToday();
         var originalPaidAt = transactionDate.AddDays(1).AddHours(9);
         var transaction = await factory.SeedTransactionAsync(
             branchId: branch.Id,
@@ -94,7 +94,7 @@ public class TransactionControllerUpdateHappyPathTest(ServerWebApplicationFactor
         var transactionType = await factory.SeedTransactionTypeAsync(category.Id);
         var originalClient = await factory.SeedClientAsync(branch.Id, "Regression Old Client");
         var updatedClient = await factory.SeedClientAsync(branch.Id, "Regression New Client");
-        var transactionDate = DateTime.UtcNow.Date.AddDays(-2);
+        var transactionDate = factory.BranchToday().AddDays(-2);
         var createdAt = Utc(2025, 4, 12, 11);
         var transaction = await factory.SeedTransactionAsync(
             branchId: branch.Id,

@@ -399,7 +399,7 @@ internal static class TestSeeder
             Guid? sessionId = null,
             bool legacyUnsessioned = false)
         {
-            var transactionDate = date ?? DateTime.Today;
+            var transactionDate = date ?? factory.BranchToday();
             var boundSessionId = legacyUnsessioned
                 ? null
                 : sessionId ?? await factory.ResolveSeedSessionIdAsync(branchId, accountId, transactionDate.Date);
@@ -652,7 +652,7 @@ internal static class TestSeeder
         {
             using var scope = factory.Services.CreateScope();
             var dbContext = scope.ServiceProvider.GetRequiredService<ServerDbContext>();
-            var sessionDate = (date ?? DateTime.Today).Date;
+            var sessionDate = (date ?? factory.BranchToday()).Date;
 
             // A cashbox row seeded before its close created an uncounted placeholder session for that day; the
             // explicit close takes over the placeholder's identity so those rows stay bound to it.

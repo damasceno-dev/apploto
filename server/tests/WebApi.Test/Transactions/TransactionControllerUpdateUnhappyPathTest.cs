@@ -29,7 +29,7 @@ public class TransactionControllerUpdateUnhappyPathTest(ServerWebApplicationFact
             direction: category.DefaultDirection,
             recordedByOperatorId: callerOperator.Id,
             createdByUserId: user.Id,
-            date: DateTime.UtcNow.Date);
+            date: factory.BranchToday());
         var request = new RequestUpdateTransactionJsonBuilder()
             .WithDueDate(transaction.Date.AddDays(1))
             .Build();
@@ -61,7 +61,7 @@ public class TransactionControllerUpdateUnhappyPathTest(ServerWebApplicationFact
             direction: category.DefaultDirection,
             recordedByOperatorId: callerOperator.Id,
             createdByUserId: user.Id,
-            date: DateTime.UtcNow.Date.AddDays(-2));
+            date: factory.BranchToday().AddDays(-2));
         var request = new RequestUpdateTransactionJsonBuilder()
             .WithDueDate(transaction.Date.AddDays(2))
             .Build();
@@ -89,7 +89,7 @@ public class TransactionControllerUpdateUnhappyPathTest(ServerWebApplicationFact
             direction: category.DefaultDirection,
             recordedByOperatorId: recordedByOperator.Id,
             createdByUserId: user.Id,
-            date: DateTime.UtcNow.Date);
+            date: factory.BranchToday());
         var request = new RequestUpdateTransactionJsonBuilder()
             .WithDueDate(transaction.Date.AddDays(1))
             .Build();
@@ -119,7 +119,7 @@ public class TransactionControllerUpdateUnhappyPathTest(ServerWebApplicationFact
             direction: category.DefaultDirection,
             recordedByOperatorId: recordedByOperator.Id,
             createdByUserId: user.Id,
-            date: DateTime.UtcNow.Date);
+            date: factory.BranchToday());
         var request = new RequestUpdateTransactionJsonBuilder()
             .WithDueDate(transaction.Date.AddDays(1))
             .Build();
@@ -139,7 +139,7 @@ public class TransactionControllerUpdateUnhappyPathTest(ServerWebApplicationFact
         var account = await factory.SeedAccountAsync(branch.Id, AccountType.Terminal);
         var category = await factory.SeedCategoryAsync(branch.Id, "Saídas", Direction.Out);
         var transactionType = await factory.SeedTransactionTypeAsync(category.Id);
-        var transactionDate = DateTime.UtcNow.Date.AddDays(-1);
+        var transactionDate = factory.BranchToday().AddDays(-1);
         var transaction = await factory.SeedTransactionAsync(
             branchId: branch.Id,
             accountId: account.Id,
@@ -177,7 +177,7 @@ public class TransactionControllerUpdateUnhappyPathTest(ServerWebApplicationFact
             direction: category.DefaultDirection,
             recordedByOperatorId: operatorContext.Id,
             createdByUserId: user.Id,
-            date: DateTime.UtcNow.Date,
+            date: factory.BranchToday(),
             status: TransactionStatus.Cancelled);
         var request = new RequestUpdateTransactionJsonBuilder()
             .WithDueDate(transaction.Date.AddDays(1))
@@ -206,7 +206,7 @@ public class TransactionControllerUpdateUnhappyPathTest(ServerWebApplicationFact
             category.DefaultDirection,
             operatorContext.Id,
             user.Id,
-            date: DateTime.Today);
+            date: factory.BranchToday());
         var firstRequest = new RequestUpdateTransactionJsonBuilder()
             .WithDescription("first write")
             .WithDueDate(transaction.Date.AddDays(1))
@@ -252,7 +252,7 @@ public class TransactionControllerUpdateUnhappyPathTest(ServerWebApplicationFact
             direction: category.DefaultDirection,
             recordedByOperatorId: operatorContext.Id,
             createdByUserId: user.Id,
-            date: DateTime.UtcNow.Date,
+            date: factory.BranchToday(),
             clientId: client.Id);
         var request = new RequestUpdateTransactionJsonBuilder()
             .WithDueDate(transaction.Date.AddDays(1))
@@ -287,7 +287,7 @@ public class TransactionControllerUpdateUnhappyPathTest(ServerWebApplicationFact
             direction: victimCategory.DefaultDirection,
             recordedByOperatorId: victimOperator.Id,
             createdByUserId: victimUser.Id,
-            date: DateTime.UtcNow.Date);
+            date: factory.BranchToday());
         var request = new RequestUpdateTransactionJsonBuilder()
             .WithDueDate(victimTransaction.Date.AddDays(1))
             .Build();

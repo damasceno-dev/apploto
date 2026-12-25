@@ -37,6 +37,9 @@ RUN dotnet ef migrations bundle \
     --configuration Release \
     --output /app/publish/efbundle
 
+COPY server/server.Cli/ server/server.Cli/
+RUN dotnet publish server/server.Cli/server.Cli.csproj -c Release -o /app/cli
+
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
@@ -46,6 +49,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build --chown=app:app /app/publish ./
+COPY --from=build --chown=app:app /app/cli ./cli
+COPY --chmod=755 infra/scripts/bootstrap-platform.sh /app/bootstrap-platform
 
 ENV ASPNETCORE_HTTP_PORTS=8080 \
     DOTNET_EnableDiagnostics=0

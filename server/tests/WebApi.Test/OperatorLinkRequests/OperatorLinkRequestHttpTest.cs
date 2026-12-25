@@ -103,7 +103,7 @@ public sealed class OperatorLinkRequestHttpTest(ServerWebApplicationFactory fact
         var (_, _, _, other) = await factory.SeedFullBranchContextAsync("M8OtherBranch");
         using var otherResolve = await _client.PostAuthAsync($"/operator-link-request/{request.Id}/resolve", other);
         otherResolve.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        foreach (var day in new[] { DateTime.Today.AddDays(-1), DateTime.Today, DateTime.Today.AddDays(1) })
+        foreach (var day in new[] { factory.BranchToday().AddDays(-1), factory.BranchToday(), factory.BranchToday().AddDays(1) })
         {
             using var queue = await _client.GetAuthAsync($"/report/manager-queue?date={day:yyyy-MM-dd}", adminToken);
             queue.StatusCode.ShouldBe(HttpStatusCode.OK);
