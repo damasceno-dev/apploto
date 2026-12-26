@@ -14,7 +14,8 @@ public static partial class SensitiveDataRedactor
         if (string.IsNullOrEmpty(input))
             return string.Empty;
 
-        var redacted = input;
+        // OAuth state is a random capability. Keep ordinary state names in structured diagnostics.
+        var redacted = SecretStateRegex().Replace(input, "$1[REDACTED]");
         redacted = BearerOrBasicTokenRegex().Replace(redacted, "$1 [REDACTED_TOKEN]");
         redacted = JwtRegex().Replace(redacted, "[REDACTED_TOKEN]");
         redacted = JsonSecretFieldRegex().Replace(redacted, "\"$1\":\"[REDACTED]\"");
@@ -31,6 +32,9 @@ public static partial class SensitiveDataRedactor
             match => IsValidCpf(match.Value) ? "[REDACTED_CPF]" : match.Value);
         return redacted;
     }
+
+    [GeneratedRegex("""(\bstate"?\s*[:=]\s*"?)(?![A-Za-z]{1,32}(?=["\s&,;}\]]|$))[^"\s&,;}\]]+""", RegexOptions.IgnoreCase)]
+    private static partial Regex SecretStateRegex();
 
     private static bool IsValidCpf(string digits)
     {
@@ -73,17 +77,17 @@ public static partial class SensitiveDataRedactor
 
     // Matches JSON string values including escaped quotes (\") and backslashes (\\) so tails never leak.
     [GeneratedRegex(
-        @"""(password|currentPassword|newPassword|confirmPassword|senha|token|accessToken|refreshToken|idToken|capability|capabilityToken|resetToken|invitationToken|cookie|set-cookie|authorization|signingKey|signing_key|client_secret|clientSecret|api_key|apiKey|secret)""\s*:\s*""(?:[^""\\]|\\.)*""",
+        @"""(password|currentPassword|newPassword|confirmPassword|senha|receipt|nonce|challengeId|token|accessToken|refreshToken|idToken|capability|capabilityToken|resetToken|invitationToken|cookie|set-cookie|authorization|signingKey|signing_key|client_secret|clientSecret|api_key|apiKey|secret)""\s*:\s*""(?:[^""\\]|\\.)*""",
         RegexOptions.IgnoreCase)]
     private static partial Regex JsonSecretFieldRegex();
 
     [GeneratedRegex(
-        @"\b(password|currentPassword|newPassword|confirmPassword|senha|token|access_token|refresh_token|refreshToken|accessToken|capability|capabilityToken|resetToken|invitationToken|cookie|authorization|signingKey|signing_key|client_secret|clientSecret|api_key|apiKey|secret|__Host-loto-[a-z0-9-]+)\s*=\s*[^\s&;,\]\}""']+",
+        @"\b(password|currentPassword|newPassword|confirmPassword|senha|receipt|nonce|challengeId|token|idToken|access_token|refresh_token|refreshToken|accessToken|capability|capabilityToken|resetToken|invitationToken|cookie|authorization|signingKey|signing_key|client_secret|clientSecret|api_key|apiKey|secret|__Host-loto-[a-z0-9-]+)\s*=\s*[^\s&;,\]\}""']+",
         RegexOptions.IgnoreCase)]
     private static partial Regex KeyValueSecretRegex();
 
     [GeneratedRegex(
-        @"\b(password|currentPassword|newPassword|confirmPassword|senha|token|access_token|refresh_token|refreshToken|accessToken|capability|capabilityToken|resetToken|invitationToken|signingKey|signing_key|client_secret|clientSecret|api_key|apiKey|secret)\s*:\s*[^\s,;\]\}""']+",
+        @"\b(password|currentPassword|newPassword|confirmPassword|senha|receipt|nonce|challengeId|token|idToken|access_token|refresh_token|refreshToken|accessToken|capability|capabilityToken|resetToken|invitationToken|signingKey|signing_key|client_secret|clientSecret|api_key|apiKey|secret)\s*:\s*[^\s,;\]\}""']+",
         RegexOptions.IgnoreCase)]
     private static partial Regex ColonSecretRegex();
 

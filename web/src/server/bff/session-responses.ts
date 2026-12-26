@@ -36,7 +36,11 @@ export function commandResponse(
         cookies.meta,
         error.code === null
           ? { errorMessages: error.messages }
-          : { errorMessages: error.messages, errorCode: error.code },
+          : {
+              errorMessages: error.messages,
+              errorCode: error.code,
+              resolutionBranchId: error.resolutionBranchId,
+            },
         result.writes,
         error.status,
         error.retryAfter === null ? {} : { 'retry-after': error.retryAfter },

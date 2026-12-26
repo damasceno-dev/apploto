@@ -420,7 +420,7 @@ Inputs read: tokens and their README (all eight files), the 25-spec component in
 ### Phase 7 — Finish and acceptance
 
 - [x] **7.1** Complete all in-scope implementation and concise restart documentation.
-- [ ] **7.2** Obtain the owning independent reviewer's M3 prerequisite disposition and M4 acceptance after corrections. Implementer checks do not satisfy this gate.
+- [ ] **7.2** Obtain the owning independent reviewer's M3 prerequisite disposition and M4 acceptance after corrections. Implementer checks do not satisfy this gate. M3 prerequisite accepted 2026-10-28. No M4 disposition is recorded.
 
 **Current status (2026-10-28):** Implementation is present for Phases 1–6 and 7.1; M4 independent acceptance remains pending at 7.2. Base commit remains `main` at `7b6473ce7a2054ac69b1e12eb56d48b12834bc8d`; the M4 worktree is uncommitted, with no branch/worktree changes or commits.
 
@@ -836,3 +836,13 @@ Spec v70 (2026-12-20), server Milestone 12. Browser project `contracts` (`e2e/co
 
 - None for v70: the independent review accepted the work and the design reconciliation on 2026-12-25; both design markers are v70.
 - Codex lane gap: none required; `web/src/server/session/backend.ts` already returns the `ApiError`, whose new `errorCode` the session service reads.
+
+## Milestone 14 — Account deletion and privacy
+
+- [x] Privacy P01–P08 passed with PostgreSQL, Mailpit and the signed Google fixture. Both proof modes, two tabs, scoped multi-branch Admin resolution, uncertain-operation block, receipt-only recovery with local cleanup, Members, Operators, queue and statement UI, and same-address re-entry.
+- [x] P09–P11 passed. Public links, configured and absent associations, keyboard, axe and visual comparison of nine views at 375, 900 and 1440 px, both themes and 100%/200% text.
+- [x] P03 and P06 also scan refusal and unknown-result states with axe at all three widths, both themes and both text sizes. Account storage tests cover migration, conflicts, platform submission and late saves.
+- [x] CI supplies the four public contact settings to its bundle and smoke fixture. Compose forwards them to Docker build arguments and the web service. Local CI bundle and image builds passed. Both public pages served all four fixture values. The bundle and container startup refused missing contacts, and the image build refused a missing support address. Actionlint and ShellCheck passed.
+- [x] Configured production build, missing-setting rejection, configuration tests and Caddy validation passed. Caddy runtime returned both association files as JSON over HTTPS and excluded a synthetic query token from the upstream-failure log. Web tooling 34/34, unit 492/492, gallery 31/31, typecheck, lint and format passed.
+- [x] Account deletion and privacy independently accepted against v72. Privacy P01–P11 passed.
+- [ ] Owner and lawyer approval of public wording and retention, production signing and real-device association checks.

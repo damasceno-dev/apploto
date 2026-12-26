@@ -1147,4 +1147,8 @@
   <data name="INVITATION_CANCELLED" xml:space="preserve"><value>Este convite foi cancelado. Envie um novo convite, se ainda for preciso.</value></data>
   <data name="INVITATION_CHANGED" xml:space="preserve"><value>O convite foi reenviado depois que você o leu, com um novo link. Confira o convite antes de tentar de novo.</value></data>
   <data name="INVITATION_NOT_PENDING" xml:space="preserve"><value>Só um convite pendente pode ser cancelado.</value></data>
+  <data name="DELETE_LAST_PLATFORM_OPERATOR" xml:space="preserve"><value>Você é a única pessoa que opera a plataforma. Peça ao suporte que habilite outra pessoa antes de excluir sua conta.</value></data>
+  <data name="DELETE_LAST_ADMIN" xml:space="preserve"><value>Você é a única pessoa com perfil Admin em uma filial. Em Membros, promova outra pessoa a Admin e tente de novo.</value></data>
+  <data name="DELETE_CUSTODY" xml:space="preserve"><value>Você tem um caixa aberto. Em Meu turno, finalize o turno ou conclua a passagem de caixa.</value></data>
+  <data name="DELETE_HANDOVER" xml:space="preserve"><value>Há uma passagem de caixa pendente. Em Meu turno, conclua a passagem ou peça a quem ofereceu que retire a oferta.</value></data>
 </root>

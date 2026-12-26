@@ -7,6 +7,10 @@ if (!['dev', 'build', 'start'].includes(mode)) throw new Error('Expected dev, bu
 nextEnv.loadEnvConfig(process.cwd(), mode === 'dev');
 // The launcher runs with the server condition; this exact module also guards Server Components.
 await import('../src/config/server-env.ts');
+const { companyDetails } = await import('../src/config/company.ts');
+companyDetails(process.env, mode !== 'dev');
+const { associations } = await import('../src/config/app-links.ts');
+associations(process.env);
 const require = createRequire(import.meta.url);
 const child = spawn(process.execPath, [require.resolve('next/dist/bin/next'), mode, ...args], {
   stdio: 'inherit',

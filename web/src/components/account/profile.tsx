@@ -1,5 +1,6 @@
 'use client';
 
+import { PublicLinks } from '@/components/account/public-links';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ResponseUserProfileJson, getUserProfile } from '@loto/api';
@@ -212,6 +213,12 @@ export function Profile() {
           </>
         )}
       </section>
+      <PublicLinks current="conta" />
+      <div>
+        <ButtonLink href={'/conta/excluir' as never} variant="danger">
+          Excluir conta
+        </ButtonLink>
+      </div>
     </div>
   );
 }

@@ -501,6 +501,7 @@ export const forwardedOperations = [
     authTier: 'branch',
     headers: ['If-Match'],
   },
+  { method: 'POST', path: '/user/deletion-receipt', authTier: 'anonymous', headers: [] },
   { method: 'POST', path: '/user/forgot-password', authTier: 'anonymous', headers: [] },
   { method: 'GET', path: '/user/profile', authTier: 'identity', headers: [] },
   { method: 'POST', path: '/user/reset-password', authTier: 'anonymous', headers: [] },
@@ -515,5 +516,6 @@ export const bffOwnedOperations = [
   'POST /user/google/sign-in',
   'POST /invitation/register',
   'POST /user/change-password',
+  'POST /user/delete-account',
   'PUT /user/profile',
 ] as const;

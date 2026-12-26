@@ -507,6 +507,8 @@ export const operations = [
     headers: ['If-Match'],
   },
   { method: 'POST', path: '/user/change-password', authTier: 'identity', headers: [] },
+  { method: 'POST', path: '/user/delete-account', authTier: 'identity', headers: [] },
+  { method: 'POST', path: '/user/deletion-receipt', authTier: 'anonymous', headers: [] },
   { method: 'POST', path: '/user/forgot-password', authTier: 'anonymous', headers: [] },
   { method: 'POST', path: '/user/google/challenge', authTier: 'anonymous', headers: [] },
   { method: 'POST', path: '/user/google/sign-in', authTier: 'anonymous', headers: [] },

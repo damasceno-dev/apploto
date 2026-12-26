@@ -1,4 +1,13 @@
 {
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "[?].*$" ""
+				request>headers>Referer delete
+			}
+		}
+	}
 	http_port 8080
 	https_port 8443
 	admin off
@@ -15,11 +24,23 @@
 
 	encode zstd gzip
 
+	# Proxy errors include the original request URI, even after a rewrite.
+	# Filter the structured error log before writing it to stderr (global options).
 	# Health endpoints forwarded directly to the API for uptime probes.
 	handle /health/* {
 		reverse_proxy api:8080 {
 			header_up X-Forwarded-For {remote_host}
 			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	@associations path /.well-known/apple-app-site-association /.well-known/assetlinks.json
+	handle @associations {
+		rewrite * {path}?
+		reverse_proxy web:3000 {
+			header_up -Cookie
+			header_up -Authorization
+			header_up -Referer
 		}
 	}
 

@@ -1,6 +1,7 @@
 import {
   ApiError,
   type RequestChangePasswordJson,
+  type RequestDeleteAccountJson,
   type RequestGoogleSignInJson,
   type RequestRegisterInvitationJson,
   type RequestUpdateProfileJson,
@@ -94,6 +95,7 @@ export class FakeBackend implements AuthBackend {
     });
   googleSignInHandler: Handler<[RequestGoogleSignInJson], ResponseUserLoginJson>;
   registerHandler: Handler<[RequestRegisterInvitationJson], ResponseUserLoginJson>;
+  deleteAccountHandler: Handler<[string, RequestDeleteAccountJson], void> = () => ok(undefined);
   changePasswordHandler: Handler<[string, RequestChangePasswordJson], void> = () => ok(undefined);
   profileName = 'Pessoa perfil';
   profileHandler: Handler<[string], ResponseUserProfileJson> = () => ok(this.profileOf());
@@ -194,6 +196,10 @@ export class FakeBackend implements AuthBackend {
   async registerInvitation(body: RequestRegisterInvitationJson) {
     this.record('registerInvitation', [body]);
     return this.registerHandler(body);
+  }
+  async deleteAccount(identityToken: string, body: RequestDeleteAccountJson) {
+    this.record('deleteAccount', [identityToken, body]);
+    return this.deleteAccountHandler(identityToken, body);
   }
   async changePassword(identityToken: string, body: RequestChangePasswordJson) {
     this.record('changePassword', [identityToken, body]);

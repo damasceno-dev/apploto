@@ -1,6 +1,7 @@
 using server.Application.Services.Security;
 using server.Application.UseCases.Platform.OperateBranch;
 using server.Communication.Responses;
+using server.Domain.Entities;
 using server.Domain.Entities.Enums;
 using server.Domain.Interfaces;
 using server.Exceptions;
@@ -27,6 +28,8 @@ public sealed class ReissueOwnerInvitationUseCase(IAuthenticationService authent
                 ?? throw new NotFoundException(ResourcesErrorMessages.ONBOARDING_NOT_FOUND);
             if (invite.Status == InvitationStatus.Accepted)
                 throw new ConflictException(ResourcesErrorMessages.INVITATION_ALREADY_ACCEPTED);
+            if (invite.Email == Invitation.ErasedRecipient)
+                throw new ConflictException(ResourcesErrorMessages.INVITATION_TARGET_UNAVAILABLE);
             if (invite.CancelledAt is not null)
                 throw new ConflictException(ResourcesErrorMessages.INVITATION_CANCELLED);
             if (invite.Role != Role.Admin || invite.OperatorId.HasValue)

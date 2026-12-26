@@ -79,7 +79,8 @@ public sealed class M8AccountSecurityOpenApiContractTest(ServerWebApplicationFac
 
         // Forgot-password never answers 429: its suppressed request is the same empty 202.
         refusals.Order(StringComparer.Ordinal).ShouldBe(["POST /invitation/decline", "POST /invitation/preview",
-            "POST /invitation/register", "POST /user/google/challenge", "POST /user/google/sign-in", "POST /user/login",
+            "POST /invitation/register", "POST /user/change-password", "POST /user/delete-account",
+            "POST /user/deletion-receipt", "POST /user/google/challenge", "POST /user/google/sign-in", "POST /user/login",
             "POST /user/reset-password"]);
     }
 

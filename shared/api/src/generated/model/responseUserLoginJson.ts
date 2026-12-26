@@ -7,6 +7,8 @@
 import type { ResponseTokenJson } from './responseTokenJson';
 
 export interface ResponseUserLoginJson {
+  /** @nullable */
+  legacyDeviceOwner?: boolean | null;
   userId: string;
   name: string;
   email: string;

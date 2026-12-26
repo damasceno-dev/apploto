@@ -1,4 +1,4 @@
-import { partitionKey, type StoragePartition } from '../storage/partition';
+import { retiredPartition, partitionKey, type StoragePartition } from '../storage/partition';
 import { assertDeviceSafe } from '../storage/privacy';
 
 export const operationNamespace = 'loto:op:v1';
@@ -141,7 +141,7 @@ export function storeOperation(
   record: OperationRecord,
 ): boolean {
   const key = partitionKey(operationNamespace, partition, context);
-  if (storage === null) return false;
+  if (storage === null || retiredPartition(partition)) return false;
   try {
     storage.setItem(key, JSON.stringify(record));
     return true;

@@ -25,7 +25,7 @@ scheme IdentityBearer http bearer
 ## enums
 enum AccountType string: Terminal, BankAccount, Tab, Safe
 enum AgingBucket string: Current, Days0To30, Days31To60, Days61To90, Days91Plus
-enum ApiErrorCode string: DAILYCLOSE_STALE_WRITE, TRANSACTION_STALE_WRITE, TRANSACTION_PLAN_STALE_WRITE, SETTING_STALE_WRITE, SESSION_STALE_WRITE, SESSION_HANDOVER_STALE, SESSION_CONFIRMATION_STALE, OPENING_DISCREPANCY_STALE, OPENING_COUNT_STALE, CHEQUE_STALE_VERSION, TRANSACTION_TYPE_RECLASSIFY_STALE, PEOPLE_STALE, GOLIVE_IMPORT_STALE, TIMEENTRY_STALE_WRITE, TRANSACTION_DATE_LOCKED, DAILYCLOSE_LOCK_DATE_VIOLATION, TIMEENTRY_DATE_LOCKED, SESSION_LOCKED_SUCCESSOR, OPENING_DISCREPANCY_LOCKED, SETTLEMENT_POSTED_ON_LOCKED, TRANSACTION_TYPE_RECLASSIFY_LOCKED_PERIOD, PEOPLE_PERIOD_LOCKED, SECURITY_COORDINATION_BUSY, SETTING_LOCK_MONTH_COORDINATION_BUSY, DAILYCLOSE_LEDGER_COORDINATION_BUSY, ACCOUNT_PAIRING_COORDINATION_BUSY, IDEMPOTENCY_COORDINATION_BUSY, TIMEENTRY_COORDINATION_BUSY, IDEMPOTENCY_KEY_PAYLOAD_CONFLICT, DAILYCLOSE_NOT_EDITABLE, DAILYCLOSE_ITEM_PRODUCT_NOT_FOUND, SECURITY_TOKEN_INVALID, GOOGLE_LINK_PROOF_REQUIRED, ONBOARDING_REQUEST_CONFLICT, INVITATION_MEMBERSHIP_EXISTS, INVITATION_EMAIL_MISMATCH, INVITATION_ALREADY_ACCEPTED, INVITATION_CANCELLED, INVITATION_CHANGED, INVITATION_NOT_PENDING
+enum ApiErrorCode string: DAILYCLOSE_STALE_WRITE, TRANSACTION_STALE_WRITE, TRANSACTION_PLAN_STALE_WRITE, SETTING_STALE_WRITE, SESSION_STALE_WRITE, SESSION_HANDOVER_STALE, SESSION_CONFIRMATION_STALE, OPENING_DISCREPANCY_STALE, OPENING_COUNT_STALE, CHEQUE_STALE_VERSION, TRANSACTION_TYPE_RECLASSIFY_STALE, PEOPLE_STALE, GOLIVE_IMPORT_STALE, TIMEENTRY_STALE_WRITE, TRANSACTION_DATE_LOCKED, DAILYCLOSE_LOCK_DATE_VIOLATION, TIMEENTRY_DATE_LOCKED, SESSION_LOCKED_SUCCESSOR, OPENING_DISCREPANCY_LOCKED, SETTLEMENT_POSTED_ON_LOCKED, TRANSACTION_TYPE_RECLASSIFY_LOCKED_PERIOD, PEOPLE_PERIOD_LOCKED, SECURITY_COORDINATION_BUSY, SETTING_LOCK_MONTH_COORDINATION_BUSY, DAILYCLOSE_LEDGER_COORDINATION_BUSY, ACCOUNT_PAIRING_COORDINATION_BUSY, IDEMPOTENCY_COORDINATION_BUSY, TIMEENTRY_COORDINATION_BUSY, IDEMPOTENCY_KEY_PAYLOAD_CONFLICT, DAILYCLOSE_NOT_EDITABLE, DAILYCLOSE_ITEM_PRODUCT_NOT_FOUND, SECURITY_TOKEN_INVALID, GOOGLE_LINK_PROOF_REQUIRED, ONBOARDING_REQUEST_CONFLICT, INVITATION_MEMBERSHIP_EXISTS, INVITATION_EMAIL_MISMATCH, INVITATION_ALREADY_ACCEPTED, INVITATION_CANCELLED, INVITATION_CHANGED, INVITATION_NOT_PENDING, INVITATION_TARGET_UNAVAILABLE, DELETE_HANDOVER, DELETE_CUSTODY, DELETE_LAST_ADMIN, DELETE_LAST_PLATFORM_OPERATOR
 enum BankMovementKind string: SafeCollection, CaixaPrizeReimbursement, BankFee
 enum BankReceiptSourceKind string: ChequeDeposit, ProviderSettlement, SafeCollection, CaixaPrizeReimbursement, BankFee, ChequeReturn
 enum BankReceiptStatus string: Pending, Confirmed
@@ -404,6 +404,14 @@ schema RequestDeclarePastSessionJson
   endedAt required string
   reason optional string?
   startedAt required string
+
+schema RequestDeleteAccountJson
+  currentPassword optional string?
+  google optional RequestGoogleSignInJson?
+  receipt required string
+
+schema RequestDeletionReceiptJson
+  receipt required string
 
 schema RequestFinalizeInstallmentPlanJson
   confirmMixedPlan optional boolean
@@ -1441,6 +1449,9 @@ schema ResponseDailyLedgerJson
   totalOut required number
   totalPages required integer
 
+schema ResponseDeletionReceiptJson
+  confirmed required boolean
+
 schema ResponseEditTransactionPreviewJson
   impact required ResponseTransactionImpactJson
   transactionId required string
@@ -1510,6 +1521,7 @@ schema ResponseEmployeeStatementJson
 schema ResponseErrorJson
   errorCode optional enum:ApiErrorCode?
   errorMessages required string[]?
+  resolutionBranchId optional string?
 
 schema ResponseFiadoAgingItemJson
   accountId required string
@@ -1787,6 +1799,7 @@ schema ResponseInvitationJson
   id required string
   issueRevision optional integer?
   operatorId optional string?
+  recipientErased optional boolean?
   role required enum:Role
   status required enum:InvitationStatus
 
@@ -2472,6 +2485,7 @@ schema ResponseOperatedOnboardingJson
   ownerEmail required string
   ownerInvitationId required string
   ownerInvitationStatus required enum:InvitationStatus
+  recipientErased optional boolean?
   requestId required string
 
 schema ResponseOperatorAccountJson
@@ -3119,6 +3133,7 @@ schema ResponseUpdateBranchUserRoleJson
 
 schema ResponseUserLoginJson
   email required string
+  legacyDeviceOwner optional boolean?
   name required string
   responseToken required ResponseTokenJson
   userId required string
@@ -5202,6 +5217,25 @@ operation POST /user/change-password
   response 401 ResponseErrorJson
   response 403 ResponseErrorJson
   response 409 ResponseErrorJson
+  response 429 ResponseErrorJson headers=Retry-After
+
+operation POST /user/delete-account
+  security IdentityBearer[]
+  body required RequestDeleteAccountJson
+  response 204 (no content)
+  response 400 ResponseErrorJson
+  response 401 ResponseErrorJson
+  response 403 ResponseErrorJson
+  response 409 ResponseErrorJson
+  response 429 ResponseErrorJson headers=Retry-After
+  response 503 ResponseErrorJson
+
+operation POST /user/deletion-receipt
+  security none
+  body required RequestDeletionReceiptJson
+  response 200 ResponseDeletionReceiptJson
+  response 400 ResponseErrorJson
+  response 429 ResponseErrorJson headers=Retry-After
 
 operation POST /user/forgot-password
   security none

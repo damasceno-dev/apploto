@@ -2040,6 +2040,10 @@ namespace server.Exceptions {
         public static string TIMEENTRY_COORDINATION_BUSY => ResourceManager.GetString("TIMEENTRY_COORDINATION_BUSY", resourceCulture)!;
         public static string INVITATION_CANCELLED => ResourceManager.GetString("INVITATION_CANCELLED", resourceCulture)!;
         public static string INVITATION_CHANGED => ResourceManager.GetString("INVITATION_CHANGED", resourceCulture)!;
+        public static string DELETE_LAST_PLATFORM_OPERATOR => ResourceManager.GetString("DELETE_LAST_PLATFORM_OPERATOR", resourceCulture)!;
+        public static string DELETE_LAST_ADMIN => ResourceManager.GetString("DELETE_LAST_ADMIN", resourceCulture)!;
+        public static string DELETE_CUSTODY => ResourceManager.GetString("DELETE_CUSTODY", resourceCulture)!;
+        public static string DELETE_HANDOVER => ResourceManager.GetString("DELETE_HANDOVER", resourceCulture)!;
         public static string INVITATION_NOT_PENDING => ResourceManager.GetString("INVITATION_NOT_PENDING", resourceCulture)!;
     }
 }

@@ -1,7 +1,7 @@
 # Lotero — Screen Catalog (semantic)
 
 <!--
-Synced against loto-specs: v70
+Synced against loto-specs: v72
 -->
 
 > **v70 reconciliation (2026-12-20; independently accepted 2026-12-25):** Reconciled against the v70 contracts and Web M13: gap **AA** (deactivated products in a close: review `IsProductActive`/`IsEditable`, guarded save, opening proposal `IsProductActive`, `GET /product/{id}/usage`), **AC** (`POST /invitation/{id}/cancel`, `GET /invitation/{id}`, cancelled = `Expired` + `CancelledAt`), **AB** (`GET /platform/onboarding`), the preview's `BranchId`, the optional `ErrorCode`, the two new past-shift entries (**Registrar turno esquecido**, **Reposicionar turno**) and the time-entry writer serialization. AA, AB and AC are resolved for Web; Mobile adopts them in its next lane.
@@ -378,7 +378,17 @@ All **currently-cataloged** screens have semantic entries, ordered by area exact
 - **States** — *loading* · *ready* · *saving* · *saved* (**Nome atualizado**) · *validation error* · *error* (verbatim) · *coordination busy* (409 `SECURITY_COORDINATION_BUSY`, keep input, retry).
 - **Navigation** — from the Session menu; returns to the screen that opened the menu.
 
+## Delete account
+
+**v72 · Web M14, mobile pending.** [DTO] Identity only, including people without memberships. GET /user/profile supplies HasPassword. POST /user/delete-account takes Receipt and CurrentPassword or Google with a fresh challenge. Confirm explicitly. A 204 ends every session. [DTO] Anonymous POST /user/deletion-receipt confirms a lost response only when Confirmed is true. Do not resend. Show 429 and all messages verbatim. DELETE_LAST_ADMIN leads to the blocking branch’s Membros, DELETE_HANDOVER and DELETE_CUSTODY to Meu turno and DELETE_LAST_PLATFORM_OPERATOR to Suporte. [Derived] The old user is Conta excluída wherever login names are shown. The employee name stays. Partition retained input by UserId as well as address and branch.
+
+[Web] Public Excluir conta (`/excluir-conta`), Privacidade (`/privacidade`) and Suporte (`/suporte`) explain the consequences and route to the gated command (`/conta/excluir`) or configured contact. The web session resumes that destination after sign-in. A new user UUID never inherits the previous local data for the same e-mail. Owner and lawyer approval pending.
+
+[Web] DELETE_LAST_ADMIN supplies ResolutionBranchId. Open /f/{ResolutionBranchId}/gestao/membros even when another branch is selected. Migrate email-only records only for LegacyDeviceOwner. Block unresolved operations, warn about drafts across branches and other devices, then clear this account’s local records only after 204 or a confirmed receipt.
+
 ## Change password
+
+[DTO] Wrong current passwords and failed deletion proofs use the same limits as sign-in with independent counters. They do not block sign-in. On 429 show the server message and respect Retry-After without automatic replay.
 
 - **Purpose** — replace the account password after confirming the current one.
 - **Primary job** — change it once, correctly, knowing every device will sign in again.
@@ -429,6 +439,8 @@ All **currently-cataloged** screens have semantic entries, ordered by area exact
 - **Navigation** — e-mail link only. Register or Google completion → Branch picker / session (a single branch opens automatically). Accept → a branch session for the returned `BranchId` → that role's home. Decline, cancel and unusable → Login.
 
 ## Plataforma — Nova lotérica
+
+[DTO] When RecipientErased is true, show **Conta excluída** in place of the destination, disable resend and display INVITATION_TARGET_UNAVAILABLE verbatim if a stale view attempts reissue.
 
 - **Purpose** — let the Lotero team create a lotérica — default seeds, optional initial structure and the owner's Admin invitation — and follow that owner invitation until it is accepted.
 - **Primary job** — create one lotérica correctly once, then make sure its owner can get in.
@@ -1034,6 +1046,8 @@ All **currently-cataloged** screens have semantic entries, ordered by area exact
 - **Navigation** — Gestão admin navigation; conceptually paired with Monthly reconciliation's lock action.
 
 ## Branch members (admin)
+
+[DTO] When RecipientErased is true, show **Conta excluída** in place of the destination, disable resend and display INVITATION_TARGET_UNAVAILABLE verbatim if a stale view attempts reissue.
 
 - **Purpose** — who can log into this branch, and as what role; who has been invited and whether the invitation is still usable.
 - **Primary job** — invite a person by e-mail and role, whether or not they have an account, and keep the access list correct.

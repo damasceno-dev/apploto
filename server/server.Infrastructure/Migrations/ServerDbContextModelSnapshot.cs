@@ -4401,6 +4401,9 @@ namespace server.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("DeletionReceiptHash")
+                        .HasColumnType("text");
+
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -4413,6 +4416,9 @@ namespace server.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
+
+                    b.Property<bool>("LegacyDeviceOwner")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Name")
                         .IsRequired()

@@ -49,13 +49,13 @@ public sealed class OperationSecurityOpenApiContractTest(ServerWebApplicationFac
         operations.Where(operation => operation.Tier == TokenTierName.Anonymous).Select(operation => operation.Key)
             .Order(StringComparer.Ordinal)
             .ShouldBe(["POST /invitation/decline", "POST /invitation/preview", "POST /invitation/register",
-                "POST /user/forgot-password", "POST /user/google/challenge", "POST /user/google/sign-in", "POST /user/login", "POST /user/renew-token", "POST /user/reset-password"]);
+                "POST /user/deletion-receipt", "POST /user/forgot-password", "POST /user/google/challenge", "POST /user/google/sign-in", "POST /user/login", "POST /user/renew-token", "POST /user/reset-password"]);
         operations.Where(operation => operation.Tier == TokenTierName.Identity).Select(operation => operation.Key)
             .Order(StringComparer.Ordinal)
             .ShouldBe(["GET /branch/my-branches", "GET /platform/onboarding", "GET /platform/onboarding/{requestId}", "GET /user/profile",
                 "POST /branch/session", "POST /invitation/accept", "POST /platform/onboarding",
                 "POST /platform/onboarding/{requestId}/reissue-owner-invitation", "POST /user/change-password",
-                "POST /user/logout", "PUT /user/profile"]);
+                "POST /user/delete-account", "POST /user/logout", "PUT /user/profile"]);
         operations.Where(operation => operation.RequiresPlatform).Select(operation => operation.Key).Order(StringComparer.Ordinal)
             .ShouldBe(["GET /platform/onboarding", "GET /platform/onboarding/{requestId}", "POST /platform/onboarding",
                 "POST /platform/onboarding/{requestId}/reissue-owner-invitation"]);

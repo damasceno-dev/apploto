@@ -47,7 +47,8 @@ public sealed class AccountSecurityUseCaseTest
         ctx.User.Password.ShouldBe(original);
         await ctx.Security.DidNotReceive().RevokeAllRefreshTokens(ctx.User.Id);
         await ctx.LoginThrottles.DidNotReceive().RemoveAccount(Arg.Any<string>());
-        await ctx.Work.DidNotReceive().Commit();
+        await ctx.LoginThrottles.Received(2).Add(Arg.Any<LoginThrottle>());
+        await ctx.Work.Received(1).Commit();
     }
 
     [Fact]
@@ -148,7 +149,9 @@ public sealed class AccountSecurityUseCaseTest
         var loginThrottles = new LoginThrottleRepositoryBuilder().Build();
         var updater = new AccountPasswordUpdater(security, loginThrottles, password);
         return new(user, users, security, loginThrottles, coordination, scope, work, mail,
-            new ChangeUserPasswordUseCase(auth, security, coordination, work, password, updater),
+            new ChangeUserPasswordUseCase(auth, security, coordination, work, password, updater,
+                new LoginAttemptGuard(loginThrottles, Substitute.For<IClientNetworkProvider>(),
+                    new LoginProtectionOptions(60, 5, 10, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10)), clock)),
             new LogoutUserUseCase(auth, security, coordination, work),
             new ForgotUserPasswordUseCase(users, security, coordination, work, clock, options, mail),
             new ResetUserPasswordUseCase(users, security, coordination, work, clock, updater));

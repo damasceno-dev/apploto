@@ -53,10 +53,11 @@ public sealed class InvitationCancellationMigrationTest : IAsyncLifetime
         await using (var pre = CreateContext())
         {
             await pre.GetService<IMigrator>().MigrateAsync(PreviousMigration);
-            // Only Invitations changes in this migration, so the branch and issuer use the unchanged entities.
-            pre.AddRange(
-                new Branch { Id = branchId, Name = "Filial convites" },
-                new User { Id = issuerId, Name = "Gerente", Email = "gerente-upgrade@example.invalid", Password = "x" });
+            pre.Add(new Branch { Id = branchId, Name = "Filial convites" });
+            await pre.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "Users" ("Id", "Name", "Email", "Password", "CreatedAt", "Active")
+                VALUES ({issuerId}, 'Gerente', 'gerente-upgrade@example.invalid', 'x', now(), true)
+                """);
             await pre.SaveChangesAsync();
             foreach (var (id, status, email) in new[]
                      {
@@ -79,6 +80,11 @@ public sealed class InvitationCancellationMigrationTest : IAsyncLifetime
 
         await using var post = CreateContext();
         post.Database.HasPendingModelChanges().ShouldBeFalse();
+        var existing = await post.Users.SingleAsync(x => x.Id == issuerId);
+        existing.DeletionReceiptHash.ShouldBeNull();
+        existing.Email.ShouldBe("gerente-upgrade@example.invalid");
+        existing.Active.ShouldBeTrue();
+        existing.LegacyDeviceOwner.ShouldBeTrue();
         var invitations = await post.Invitations.AsNoTracking().Where(i => i.BranchId == branchId).ToListAsync();
         invitations.Single(i => i.Id == pendingId).Status.ShouldBe(InvitationStatus.Pending);
         invitations.Single(i => i.Id == acceptedId).Status.ShouldBe(InvitationStatus.Accepted);

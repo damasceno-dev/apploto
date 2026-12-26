@@ -37,6 +37,7 @@ export interface ApiErrorDetails {
   readonly status?: number;
   readonly headers?: Headers;
   readonly errorMessages?: readonly string[];
+  readonly resolutionBranchId?: string;
   readonly errorCode?: string | null;
   readonly body?: ApiErrorBody;
   readonly rawBody?: string;
@@ -60,6 +61,7 @@ export class ApiError extends Error {
    * The server's stable refusal code (spec §6.15) when the body carried one, verbatim; null otherwise. A code the
    * generated `ApiErrorCode` does not know yet is kept as written, so callers compare against known values only.
    */
+  readonly resolutionBranchId: string | undefined;
   readonly errorCode: string | null;
   readonly body: ApiErrorBody;
   readonly rawBody: string | undefined;
@@ -77,6 +79,7 @@ export class ApiError extends Error {
     this.status = details.status;
     this.headers = details.headers;
     this.errorMessages = Object.freeze([...(details.errorMessages ?? [])]);
+    this.resolutionBranchId = details.resolutionBranchId;
     this.errorCode = details.errorCode ?? null;
     this.body = details.body ?? 'none';
     this.rawBody = details.rawBody;
@@ -139,6 +142,7 @@ export function readErrorBody(text: string): {
   body: ApiErrorBody;
   errorMessages: readonly string[];
   errorCode: string | null;
+  resolutionBranchId?: string;
 } {
   if (text.length === 0) return { body: 'none', errorMessages: [], errorCode: null };
   let parsed: unknown;
@@ -152,6 +156,7 @@ export function readErrorBody(text: string): {
   const code: unknown = (parsed as { errorCode?: unknown }).errorCode;
   return {
     body: 'error-json',
+    ...(parsed.resolutionBranchId ? { resolutionBranchId: parsed.resolutionBranchId } : {}),
     errorMessages: parsed.errorMessages ?? [],
     errorCode: typeof code === 'string' && code.length > 0 ? code : null,
   };

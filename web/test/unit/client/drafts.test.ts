@@ -92,7 +92,7 @@ describe('device drafts', () => {
     expect(() => saveDraft(storage, ana, 'a?token=1', {})).toThrow(RangeError);
   });
 
-  it('derives a partition only for an authorized branch session, from the returned e-mail', async () => {
+  it('derives a partition only for an authorized branch session, from the returned UUID and e-mail', async () => {
     expect(await partitionFor(anonymousSnapshot)).toBeNull();
     expect(
       await partitionFor({
@@ -107,8 +107,18 @@ describe('device drafts', () => {
       user: { userId: 'u', name: 'A', email: 'ana@example.invalid' },
       branch: { id: 'b1', name: 'B', role: 'Member' },
     });
-    expect(partition).toEqual({ userKey: await sha256Hex('ana@example.invalid'), branchId: 'b1' });
+    expect(partition).toEqual({
+      userKey: await sha256Hex('u\nana@example.invalid'),
+      branchId: 'b1',
+    });
     expect(partition?.userKey).not.toContain('ana');
+    const replacement = await partitionFor({
+      ...anonymousSnapshot,
+      state: 'branch',
+      user: { userId: 'new', name: 'A', email: 'ana@example.invalid' },
+      branch: { id: 'b1', name: 'B', role: 'Member' },
+    });
+    expect(replacement?.userKey).not.toEqual(partition?.userKey);
   });
 });
 

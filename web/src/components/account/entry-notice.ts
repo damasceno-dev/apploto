@@ -3,6 +3,9 @@
 export const entryNoticeKey = 'loto-entry-notice';
 
 export const entryNotices = Object.freeze({
+  'account-cleanup':
+    'Conta excluída. Não foi possível remover os dados locais. Limpe os dados deste site no navegador.',
+  'account-deleted': 'Conta excluída. Todos os acessos foram encerrados.',
   'password-changed': 'Senha alterada. Entre novamente com a nova senha.',
   'password-defined': 'Senha definida. Entre com a nova senha.',
   'password-unconfirmed':

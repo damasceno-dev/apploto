@@ -34,7 +34,8 @@ public sealed class M8SecurityMigrationTest : IAsyncLifetime
         await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO \"Users\" (\"Id\", \"Name\", \"Email\", \"Password\", \"CreatedAt\", \"Active\") VALUES ({userId}, 'Legacy', '\u00A0LEGACY@EXAMPLE.INVALID\u202F', 'legacy-hash', now(), TRUE)");
         await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO \"RefreshTokens\" (\"Id\", \"UserId\", \"Value\", \"CreatedAt\", \"Active\") VALUES ({refreshId}, {userId}, 'legacy-refresh', now(), TRUE)");
         await db.GetService<IMigrator>().MigrateAsync("20261018165353_M8OperatedOnboardingAndGoogleIdentity");
-        var migratedUser = await db.Users.SingleAsync(u => u.Id == userId);
+        var migratedUser = await db.Users.Where(u => u.Id == userId)
+            .Select(u => new { u.Email, u.IsPlatformOperator, u.EmailVerifiedAt }).SingleAsync();
         migratedUser.Email.ShouldBe("legacy@example.invalid");
         migratedUser.IsPlatformOperator.ShouldBeFalse();
         migratedUser.EmailVerifiedAt.ShouldBeNull();

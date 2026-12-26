@@ -8,6 +8,8 @@ import type { ApiErrorCode } from './apiErrorCode';
 
 export interface ResponseErrorJson {
   /** @nullable */
+  resolutionBranchId?: string | null;
+  /** @nullable */
   errorMessages: string[] | null;
   errorCode?: null | ApiErrorCode;
 }

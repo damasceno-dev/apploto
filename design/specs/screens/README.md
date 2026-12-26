@@ -14,6 +14,7 @@ Blueprints are grouped by coherent feature rather than one file per screen, beca
 | Branch picker / session | [shell-and-identity.md](shell-and-identity.md#branch-picker--session) | Web/Mobile M4 | Ready |
 | Session menu | [shell-and-identity.md](shell-and-identity.md#session-menu) | Web/Mobile M4 (account items: M11) | Ready |
 | Profile | [shell-and-identity.md](shell-and-identity.md#profile) | Web/Mobile M11 | Ready |
+| Delete account | [shell-and-identity.md](shell-and-identity.md#delete-account) | Web M14, mobile next | Ready — v72 accepted |
 | Change password | [shell-and-identity.md](shell-and-identity.md#change-password) | Web/Mobile M11 | Ready |
 | Forgot password | [shell-and-identity.md](shell-and-identity.md#forgot-password) | Web/Mobile M11 | Ready |
 | Reset password | [shell-and-identity.md](shell-and-identity.md#reset-password) | Web/Mobile M11 | Ready |
