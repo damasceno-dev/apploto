@@ -147,6 +147,25 @@ internal class TransactionConfiguration : IEntityTypeConfiguration<Transaction>
 
         builder.HasIndex(t => new { t.BranchId, t.Status });
         builder.HasIndex(t => new { t.BranchId, t.RecordedByOperatorId, t.Date });
+
+        // Partial indexes for unsessioned cashbox checks (opening-proposal / monthly-reconciliation)
+        // and fiado client ledger/aging queries without scanning sessioned cashbox rows.
+        builder.HasIndex(
+                t => new { t.BranchId, t.AccountId, t.Date },
+                "IX_Transactions_BranchId_AccountId_Date_Unsessioned")
+            .HasFilter("\"Active\" = true AND \"SessionId\" IS NULL");
+
+        builder.HasIndex(
+                t => new { t.BranchId, t.AccountId, t.Date },
+                "IX_Transactions_BranchId_AccountId_Date_Fiado")
+            .HasFilter("\"Active\" = true AND \"Status\" = 1 AND \"ClientId\" IS NOT NULL");
+
+        // Tiny partial index covering only legacy unclassified cheque-plan rows so open-cheque aging
+        // never scans the entire branch looking for pre-M9.7 unclassified plans.
+        builder.HasIndex(
+                t => new { t.BranchId, t.Date },
+                "IX_Transactions_BranchId_LegacyChequePlan")
+            .HasFilter("\"Active\" = true AND \"Status\" = 1 AND \"OriginTransactionId\" IS NOT NULL AND (\"PostedSettlementInstrument\" IS NULL OR \"PostedSettlementInstrument\" = 0)");
     }
 
     private static void ConfigureDatabaseOwned<TProperty>(PropertyBuilder<TProperty> property)

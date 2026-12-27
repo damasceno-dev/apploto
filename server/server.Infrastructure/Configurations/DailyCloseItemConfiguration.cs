@@ -27,5 +27,9 @@ internal class DailyCloseItemConfiguration : IEntityTypeConfiguration<DailyClose
             .IsUnique()
             .HasDatabaseName("IX_DailyCloseItems_DailyCloseId_ProductId")
             .HasFilter("\"Active\" = true");
+
+        // Unfiltered FK index so Include(dc => dc.Items) avoids scanning all DailyCloseItems rows.
+        builder.HasIndex(dailyCloseItem => dailyCloseItem.DailyCloseId)
+            .HasDatabaseName("IX_DailyCloseItems_DailyCloseId");
     }
 }

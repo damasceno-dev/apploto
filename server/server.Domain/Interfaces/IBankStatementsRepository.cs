@@ -18,6 +18,7 @@ public interface IBankStatementsRepository
     Task AddProposal(BankMatchProposal proposal, CancellationToken ct);
     Task<BankMatchProposal?> GetProposalAsNoTracking(Guid id, Guid branchId, CancellationToken ct);
     Task<bool> LineMatched(Guid lineId, CancellationToken ct);
+    Task<HashSet<Guid>> ListMatchedLineIds(IReadOnlyCollection<Guid> lineIds, CancellationToken ct);
     Task<bool> ReceiptMatched(Guid receiptId, CancellationToken ct);
     Task<BankReceipt?> GetReceipt(Guid id, Guid branchId, CancellationToken ct);
     Task AddMatch(BankStatementMatch match, CancellationToken ct);

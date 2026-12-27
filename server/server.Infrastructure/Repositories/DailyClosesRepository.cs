@@ -265,14 +265,17 @@ internal class DailyClosesRepository(ServerDbContext dbContext) : IDailyClosesRe
     public async Task<IReadOnlyList<DailyClose>> ListByBranchIdAndYearMonthAsNoTracking(
         Guid branchId, int year, int month, CancellationToken ct = default)
     {
+        var monthStart = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Unspecified);
+        var nextMonthStart = monthStart.AddMonths(1);
+
         return await dbContext.DailyCloses
             .AsNoTracking()
             .Include(dailyClose => dailyClose.Account)
             .Where(dailyClose =>
                 dailyClose.BranchId == branchId &&
                 dailyClose.Active &&
-                dailyClose.Date.Year == year &&
-                dailyClose.Date.Month == month)
+                dailyClose.Date >= monthStart &&
+                dailyClose.Date < nextMonthStart)
             .OrderBy(dailyClose => dailyClose.Date)
             .ThenBy(dailyClose => dailyClose.Account.Name)
             .ToListAsync(ct);

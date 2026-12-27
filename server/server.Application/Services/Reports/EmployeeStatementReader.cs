@@ -95,7 +95,7 @@ public class EmployeeStatementReader(
                 HistoryComplete = s.HistoryComplete
             }).ToList(),
             Differences = difference,
-            SpecialDraws = await specialDraws.Read(branchId, person.Id, from, to, cutoff, ct),
+            SpecialDraws = await specialDraws.Read(branchId, person.Id, from, to, cutoff, ct, basis),
             Attendance = periodAttendance,
             HourBank = await hours.Read(branchId, person, from, to, cutoff, localNow, page, pageSize, ct, periodAttendance),
             Commission = EmployeeCommissionCalculator.Calculate(operatorId, from, to, cutoff,

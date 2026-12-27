@@ -1213,6 +1213,9 @@ namespace server.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("DailyCloseId")
+                        .HasDatabaseName("IX_DailyCloseItems_DailyCloseId");
+
                     b.HasIndex("ProductId");
 
                     b.HasIndex("DailyCloseId", "ProductId")
@@ -4237,6 +4240,15 @@ namespace server.Infrastructure.Migrations
                     b.HasIndex("BranchId", "RecordedByOperatorId", "Date");
 
                     b.HasIndex("BranchId", "AccountId", "Direction", "Date");
+
+                    b.HasIndex(new[] { "BranchId", "AccountId", "Date" }, "IX_Transactions_BranchId_AccountId_Date_Fiado")
+                        .HasFilter("\"Active\" = true AND \"Status\" = 1 AND \"ClientId\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "BranchId", "AccountId", "Date" }, "IX_Transactions_BranchId_AccountId_Date_Unsessioned")
+                        .HasFilter("\"Active\" = true AND \"SessionId\" IS NULL");
+
+                    b.HasIndex(new[] { "BranchId", "Date" }, "IX_Transactions_BranchId_LegacyChequePlan")
+                        .HasFilter("\"Active\" = true AND \"Status\" = 1 AND \"OriginTransactionId\" IS NOT NULL AND (\"PostedSettlementInstrument\" IS NULL OR \"PostedSettlementInstrument\" = 0)");
 
                     b.ToTable("Transactions", null, t =>
                         {

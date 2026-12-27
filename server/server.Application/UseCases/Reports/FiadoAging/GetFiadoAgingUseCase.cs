@@ -31,14 +31,13 @@ public class GetFiadoAgingUseCase(
             branchUser.BranchId, request.AccountId, request.ClientId, asOfDate,
             request.Page, request.PageSize);
 
-        var totalCount = await transactionsRepository.CountFiadoOpenSalesByBranchIdAsNoTracking(
-            branchUser.BranchId, request.AccountId, request.ClientId, asOfDate);
-
-        var totalPages = totalCount == 0 ? 0 : (int)Math.Ceiling((double)totalCount / request.PageSize);
-
         // M11 Phase 3.2: whole-set totals from the same netting projection and filters, independent of the page.
+        // TotalCount is the sum of per-due-date RowCounts, avoiding a redundant third FIFO netting CTE scan.
         var totals = await transactionsRepository.GetFiadoAgingTotalsByBranchIdAsNoTracking(
             branchUser.BranchId, request.AccountId, request.ClientId, asOfDate);
+
+        var totalCount = totals.ByDueDate.Sum(row => row.RowCount);
+        var totalPages = totalCount == 0 ? 0 : (int)Math.Ceiling((double)totalCount / request.PageSize);
 
         return new ResponseFiadoAgingJson
         {

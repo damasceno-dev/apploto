@@ -14,6 +14,7 @@ public interface IOperatorsRepository
     /// </summary>
     Task<Operator?> GetByIdAndBranchIdAsNoTracking(Guid id, Guid branchId, CancellationToken ct = default);
     Task<IReadOnlyList<Operator>> ListActiveByBranchId(Guid branchId, CancellationToken ct = default);
+    Task<IReadOnlyList<Operator>> ListByBranchIdAsNoTracking(Guid branchId, CancellationToken ct = default);
     Task<Operator?> GetActiveLinkedByUserIdAndBranchIdAsNoTracking(Guid userId, Guid branchId, CancellationToken ct = default);
     Task<IReadOnlyList<Operator>> ListByUserIdAndBranchId(Guid userId, Guid branchId, CancellationToken ct = default);
     Task<bool> ExistsActiveLinkedByUserIdAndBranchId(Guid userId,Guid branchId,Guid? exceptOperatorId = null);

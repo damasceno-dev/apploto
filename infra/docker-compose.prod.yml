@@ -9,9 +9,33 @@ x-log: &bounded-log
 services:
   postgres:
     mem_limit: 2g
+    shm_size: 256m
     logging: *bounded-log
     image: postgres:16-alpine
     restart: unless-stopped
+    # Tuned for Hostinger KVM 2 (2 vCPU, 8 GB RAM, NVMe SSD) from Part 5 capacity measurements:
+    # 512MB shared_buffers fits ~2x the 3-shop 2-year DB in RAM; 16MB work_mem eliminates disk sorts;
+    # max_connections=60 pairs with API Maximum Pool Size=40 leaving 20 slots for backup/migrate/CLI.
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=512MB"
+      - "-c"
+      - "effective_cache_size=3GB"
+      - "-c"
+      - "work_mem=16MB"
+      - "-c"
+      - "maintenance_work_mem=256MB"
+      - "-c"
+      - "max_connections=60"
+      - "-c"
+      - "checkpoint_completion_target=0.9"
+      - "-c"
+      - "wal_buffers=16MB"
+      - "-c"
+      - "random_page_cost=1.1"
+      - "-c"
+      - "effective_io_concurrency=200"
     secrets: [db_password]
     environment:
       POSTGRES_DB: ${SERVER_DB_NAME:?SERVER_DB_NAME is required}
@@ -47,6 +71,7 @@ services:
     environment:
       SERVER_DB_NAME: ${SERVER_DB_NAME}
       SERVER_DB_USERNAME: ${SERVER_DB_USERNAME}
+      SERVER_DB_MAX_POOL_SIZE: ${SERVER_DB_MAX_POOL_SIZE:-40}
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       ASPNETCORE_HTTP_PORTS: "8080"
       Token__ExpirationTimeInMinutes: ${SERVER_TOKEN_EXPIRATION_MINUTES:-60}

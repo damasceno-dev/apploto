@@ -1,0 +1,24 @@
+# Local capacity benchmark & demo override for infra/docker-compose.prod.yml.
+# Enforces the planned Hostinger KVM 2 server envelope (2 CPUs, 8 GB total host RAM)
+# and publishes loopback-only API and PostgreSQL ports for local CapacityTool runs.
+# Usage:
+#   docker compose --env-file <env> -p <project> \
+#     -f infra/docker-compose.prod.yml -f infra/docker-compose.capacity.yml up -d
+services:
+  postgres:
+    cpus: "0.85"
+    ports:
+      - "127.0.0.1:${LOTO_CAPACITY_PG_PORT:-15432}:5432"
+
+  api:
+    cpus: "0.85"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${LOTO_CAPACITY_API_PORT:-18080}:8080"
+
+  web:
+    cpus: "0.20"
+
+  caddy:
+    cpus: "0.10"

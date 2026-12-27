@@ -36,6 +36,19 @@ internal class BankStatementsRepository(ServerDbContext db) : IBankStatementsRep
     public Task<BankMatchProposal?> GetProposalAsNoTracking(Guid id, Guid branchId, CancellationToken ct) =>
         db.BankMatchProposals.AsNoTracking().Include(p => p.Line).SingleOrDefaultAsync(p => p.Id == id && p.BranchId == branchId, ct);
     public Task<bool> LineMatched(Guid lineId, CancellationToken ct) => db.BankStatementMatches.AnyAsync(m => m.LineId == lineId, ct);
+    public async Task<HashSet<Guid>> ListMatchedLineIds(IReadOnlyCollection<Guid> lineIds, CancellationToken ct)
+    {
+        if (lineIds.Count == 0)
+            return [];
+
+        var matched = await db.BankStatementMatches
+            .AsNoTracking()
+            .Where(m => lineIds.Contains(m.LineId))
+            .Select(m => m.LineId)
+            .ToListAsync(ct);
+
+        return matched.ToHashSet();
+    }
     public Task<bool> ReceiptMatched(Guid receiptId, CancellationToken ct) => db.BankStatementMatches.AnyAsync(m => m.ReceiptId == receiptId, ct);
     public Task<BankReceipt?> GetReceipt(Guid id, Guid branchId, CancellationToken ct) => db.BankReceipts.SingleOrDefaultAsync(r => r.Id == id && r.BranchId == branchId, ct);
     public async Task AddMatch(BankStatementMatch match, CancellationToken ct) => await db.BankStatementMatches.AddAsync(match, ct);
