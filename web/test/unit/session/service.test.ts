@@ -9,6 +9,7 @@ import {
 import {
   branchTokenFromCookies,
   changePassword,
+  deleteAccount,
   syncProfile,
   ensureCredentials,
   fenceWrites,
@@ -783,4 +784,49 @@ describe('account commands (Web M11)', () => {
     const read = await syncProfile(context(), cookies, null);
     expect(read.writes.some((write) => write.name === cookieNames.meta)).toBe(false);
   });
+});
+
+describe('account deletion', () => {
+  const proof = {
+    receipt: '674faa4f-61bc-4a3f-859a-b9aaa65c1d1e',
+    currentPassword: 'test-only-proof',
+  };
+  it.each(['confirmed', 'lost', 'refused'] as const)(
+    'sends proof once, %s reply',
+    async (outcome) => {
+      const { clock, backend, context } = setup();
+      const cookies = sessionCookies({
+        identity: jwt('id', clock.ms + 3_600_000),
+        refresh: 'refresh-ana',
+        meta: meta(),
+        slots: [
+          slot(B1, jwt('b1', clock.ms + 3_600_000)),
+          slot(B2, jwt('b2', clock.ms + 3_600_000)),
+        ],
+      });
+      if (outcome === 'lost')
+        backend.deleteAccountHandler = () => fail(networkError('POST', '/user/delete-account'));
+      if (outcome === 'refused')
+        backend.deleteAccountHandler = () =>
+          fail(httpError('POST', '/user/delete-account', 409, ['Resolva a passagem.']));
+      const result = await deleteAccount(context(), cookies, proof);
+      expect(backend.count('deleteAccount')).toBe(1);
+      expect(backend.count('renew')).toBe(0);
+      expect(JSON.stringify(result)).not.toContain(proof.currentPassword);
+      expect(JSON.stringify(result)).not.toContain(proof.receipt);
+      if (outcome === 'confirmed') {
+        expect(result.snapshot?.state).toBe('anonymous');
+        expect(applyWrites(cookies, result.writes).slots.size).toBe(0);
+        expect(written(result.writes, cookieNames.refresh)).toBeNull();
+      } else {
+        expect(result.snapshot).toBeNull();
+        expect(result.writes).toEqual([]);
+        expect(result.error).toMatchObject(
+          outcome === 'lost'
+            ? { kind: 'unconfirmed' }
+            : { kind: 'refused', status: 409, messages: ['Resolva a passagem.'] },
+        );
+      }
+    },
+  );
 });

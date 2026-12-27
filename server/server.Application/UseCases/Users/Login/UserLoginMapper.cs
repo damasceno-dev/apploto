@@ -10,7 +10,8 @@ public static class UserLoginMapper
         return new ResponseUserLoginJson
         {
             UserId = user.Id,
-                Name = user.Name,
+            LegacyDeviceOwner = user.LegacyDeviceOwner,
+            Name = user.Name,
             Email = user.Email,
             ResponseToken = new ResponseTokenJson
             {

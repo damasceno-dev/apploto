@@ -8,6 +8,8 @@ import type { InvitationStatus } from './invitationStatus';
 import type { MailDeliveryStatus } from './mailDeliveryStatus';
 
 export interface ResponseOperatedOnboardingJson {
+  /** @nullable */
+  recipientErased?: boolean | null;
   requestId: string;
   branchId: string;
   branchName: string;

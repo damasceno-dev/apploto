@@ -61,6 +61,7 @@ export type SessionState =
   | 'branch';
 
 export interface SessionUser {
+  readonly legacyDeviceOwner?: boolean;
   readonly userId: string;
   readonly name: string;
   /** Exactly as returned by the successful login: the device-input partition key (catalog). */

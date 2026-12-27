@@ -1,10 +1,11 @@
 'use client';
+import { unresolvedRecord } from '@/client/storage/account-records';
 import { useState, useRef } from 'react';
 import { useGetUserProfile } from '@loto/api/queries';
 import { roleLabels } from '@loto/core';
 import { useSession, beforeGateEvent } from '@/client/session/session-provider';
 import { useScopedApiClient } from '@/client/query/scoped-query-provider';
-import { sha256Hex, deviceStorage } from '@/client/storage/partition';
+import { principalKey, deviceStorage } from '@/client/storage/partition';
 import { navigationKey } from '@/lib/navigation-state';
 import { sessionCopy } from '@/lib/session-copy';
 import { Menu, MenuLink, MenuItem } from '@/components/ui/menu';
@@ -45,7 +46,7 @@ export function AccountMenu({
     window.dispatchEvent(new Event(beforeGateEvent));
     try {
       if (!confirmed && session.snapshot.user) {
-        const hash = await sha256Hex(session.snapshot.user.email);
+        const hash = await principalKey(session.snapshot.user.userId, session.snapshot.user.email);
         const storage = deviceStorage();
         const keys = storage
           ? Array.from({ length: storage.length }, (_, index) => storage.key(index))
@@ -55,22 +56,9 @@ export function AccountMenu({
         );
         const retained =
           operationKeys.length > 0 || keys.some((key) => key?.startsWith(`loto:draft:v1:${hash}:`));
-        const unresolved = operationKeys.some((key) => {
-          try {
-            const value = JSON.parse(storage!.getItem(key) ?? 'null') as {
-              status?: string;
-              dispatches?: number;
-              everUncertain?: boolean;
-            } | null;
-            return (
-              value?.status === 'uncertain' ||
-              value?.everUncertain === true ||
-              (value?.status === 'pending' && (value.dispatches ?? 0) > 0)
-            );
-          } catch {
-            return false;
-          }
-        });
+        const unresolved = keys.some(
+          (key) => key?.includes(':' + hash + ':') && storage && unresolvedRecord(storage, key),
+        );
         setUnconfirmedOperation(unresolved);
         if (retained) {
           setConfirm(true);

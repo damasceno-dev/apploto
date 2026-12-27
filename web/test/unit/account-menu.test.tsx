@@ -17,7 +17,7 @@ vi.mock('@/client/session/session-provider', () => ({
 }));
 vi.mock('@/client/query/scoped-query-provider', () => ({ useScopedApiClient: () => ({}) }));
 vi.mock('@/client/storage/partition', () => ({
-  sha256Hex: async () => 'hash',
+  principalKey: async () => 'hash',
   deviceStorage: () => localStorage,
 }));
 vi.mock('@loto/api/queries', () => ({

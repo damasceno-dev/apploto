@@ -174,6 +174,7 @@ export function InviteDialog({
 
 /** Whether this person may resend `invitation` (role matrix; an accepted one is final). */
 export const canReissue = (actor: Role, invitation: ResponseInvitationJson) =>
+  !invitation.recipientErased &&
   invitation.status !== 'Accepted' &&
   invitation.cancelledAt == null &&
   assignableRoles(actor).includes(invitation.role);

@@ -8,13 +8,15 @@ namespace server.Infrastructure.Services;
 internal sealed class RecoveryMailQueue(ISecurityMailSender sender, ILogger<RecoveryMailQueue> logger)
     : BackgroundService, IRecoveryMailQueue
 {
-    private readonly Channel<(string Recipient, string Body)> _channel = Channel.CreateBounded<(string, string)>(
+    private readonly Channel<(string Recipient, string Subject, string Body)> _channel = Channel.CreateBounded<(string, string, string)>(
         new BoundedChannelOptions(100) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
 
-    public bool TryEnqueue(string recipient, string body)
+    public bool TryEnqueueDeletion(string recipient, string body) => Queue(recipient, "Conta excluída no Lotero", body);
+    public bool TryEnqueue(string recipient, string body) => Queue(recipient, "Redefinir senha", body);
+    private bool Queue(string recipient, string subject, string body)
     {
-        var accepted = _channel.Writer.TryWrite((recipient, body));
-        if (!accepted) logger.LogWarning("Recovery mail queue full; a new request is required after cooldown.");
+        var accepted = _channel.Writer.TryWrite((recipient, subject, body));
+        if (!accepted) logger.LogWarning("Security mail queue full.");
         return accepted;
     }
 
@@ -24,8 +26,8 @@ internal sealed class RecoveryMailQueue(ISecurityMailSender sender, ILogger<Reco
         {
             await foreach (var message in _channel.Reader.ReadAllAsync(stoppingToken))
             {
-                var sent = await sender.Send(message.Recipient, "Redefinir senha", message.Body, stoppingToken);
-                if (!sent) logger.LogWarning("Recovery SMTP attempt failed; a new request is required after cooldown.");
+                var sent = await sender.Send(message.Recipient, message.Subject, message.Body, stoppingToken);
+                if (!sent) logger.LogWarning("Security SMTP attempt failed.");
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }

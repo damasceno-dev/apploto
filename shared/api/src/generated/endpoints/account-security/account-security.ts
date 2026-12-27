@@ -6,10 +6,13 @@
  */
 import type {
   RequestChangePasswordJson,
+  RequestDeleteAccountJson,
+  RequestDeletionReceiptJson,
   RequestForgotPasswordJson,
   RequestLogoutJson,
   RequestResetPasswordJson,
   RequestUpdateProfileJson,
+  ResponseDeletionReceiptJson,
   ResponseErrorJson,
   ResponseUserProfileJson,
 } from '../../model';
@@ -292,6 +295,21 @@ export type postUserChangePasswordResponse409TextJson = {
   status: 409;
 };
 
+export type postUserChangePasswordResponse429TextPlain = {
+  data: ResponseErrorJson;
+  status: 429;
+};
+
+export type postUserChangePasswordResponse429ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 429;
+};
+
+export type postUserChangePasswordResponse429TextJson = {
+  data: ResponseErrorJson;
+  status: 429;
+};
+
 export type postUserChangePasswordResponseSuccess = postUserChangePasswordResponse204 & {
   headers: Headers;
 };
@@ -308,6 +326,9 @@ export type postUserChangePasswordResponseError = (
   | postUserChangePasswordResponse409TextPlain
   | postUserChangePasswordResponse409ApplicationJson
   | postUserChangePasswordResponse409TextJson
+  | postUserChangePasswordResponse429TextPlain
+  | postUserChangePasswordResponse429ApplicationJson
+  | postUserChangePasswordResponse429TextJson
 ) & {
   headers: Headers;
 };
@@ -345,6 +366,262 @@ export const postUserChangePassword = async (
     headers: { 'Content-Type': 'application/json' },
     callerHeaders: options?.headers,
     body: JSON.stringify(requestChangePasswordJson),
+  });
+};
+
+export type postUserDeleteAccountResponse204 = {
+  data: void;
+  status: 204;
+};
+
+export type postUserDeleteAccountResponse400TextPlain = {
+  data: ResponseErrorJson;
+  status: 400;
+};
+
+export type postUserDeleteAccountResponse400ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 400;
+};
+
+export type postUserDeleteAccountResponse400TextJson = {
+  data: ResponseErrorJson;
+  status: 400;
+};
+
+export type postUserDeleteAccountResponse401TextPlain = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type postUserDeleteAccountResponse401ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type postUserDeleteAccountResponse401TextJson = {
+  data: ResponseErrorJson;
+  status: 401;
+};
+
+export type postUserDeleteAccountResponse403TextPlain = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type postUserDeleteAccountResponse403ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type postUserDeleteAccountResponse403TextJson = {
+  data: ResponseErrorJson;
+  status: 403;
+};
+
+export type postUserDeleteAccountResponse409TextPlain = {
+  data: ResponseErrorJson;
+  status: 409;
+};
+
+export type postUserDeleteAccountResponse409ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 409;
+};
+
+export type postUserDeleteAccountResponse409TextJson = {
+  data: ResponseErrorJson;
+  status: 409;
+};
+
+export type postUserDeleteAccountResponse429TextPlain = {
+  data: ResponseErrorJson;
+  status: 429;
+};
+
+export type postUserDeleteAccountResponse429ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 429;
+};
+
+export type postUserDeleteAccountResponse429TextJson = {
+  data: ResponseErrorJson;
+  status: 429;
+};
+
+export type postUserDeleteAccountResponse503TextPlain = {
+  data: ResponseErrorJson;
+  status: 503;
+};
+
+export type postUserDeleteAccountResponse503ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 503;
+};
+
+export type postUserDeleteAccountResponse503TextJson = {
+  data: ResponseErrorJson;
+  status: 503;
+};
+
+export type postUserDeleteAccountResponseSuccess = postUserDeleteAccountResponse204 & {
+  headers: Headers;
+};
+export type postUserDeleteAccountResponseError = (
+  | postUserDeleteAccountResponse400TextPlain
+  | postUserDeleteAccountResponse400ApplicationJson
+  | postUserDeleteAccountResponse400TextJson
+  | postUserDeleteAccountResponse401TextPlain
+  | postUserDeleteAccountResponse401ApplicationJson
+  | postUserDeleteAccountResponse401TextJson
+  | postUserDeleteAccountResponse403TextPlain
+  | postUserDeleteAccountResponse403ApplicationJson
+  | postUserDeleteAccountResponse403TextJson
+  | postUserDeleteAccountResponse409TextPlain
+  | postUserDeleteAccountResponse409ApplicationJson
+  | postUserDeleteAccountResponse409TextJson
+  | postUserDeleteAccountResponse429TextPlain
+  | postUserDeleteAccountResponse429ApplicationJson
+  | postUserDeleteAccountResponse429TextJson
+  | postUserDeleteAccountResponse503TextPlain
+  | postUserDeleteAccountResponse503ApplicationJson
+  | postUserDeleteAccountResponse503TextJson
+) & {
+  headers: Headers;
+};
+
+export const getPostUserDeleteAccountUrl = () => {
+  return `/user/delete-account`;
+};
+
+export const postUserDeleteAccount = async (
+  requestDeleteAccountJson: RequestDeleteAccountJson,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<postUserDeleteAccountResponseSuccess> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<postUserDeleteAccountResponseSuccess>(getPostUserDeleteAccountUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    callerHeaders: options?.headers,
+    body: JSON.stringify(requestDeleteAccountJson),
+  });
+};
+
+export type postUserDeletionReceiptResponse200TextPlain = {
+  data: ResponseDeletionReceiptJson;
+  status: 200;
+};
+
+export type postUserDeletionReceiptResponse200ApplicationJson = {
+  data: ResponseDeletionReceiptJson;
+  status: 200;
+};
+
+export type postUserDeletionReceiptResponse200TextJson = {
+  data: ResponseDeletionReceiptJson;
+  status: 200;
+};
+
+export type postUserDeletionReceiptResponse400TextPlain = {
+  data: ResponseErrorJson;
+  status: 400;
+};
+
+export type postUserDeletionReceiptResponse400ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 400;
+};
+
+export type postUserDeletionReceiptResponse400TextJson = {
+  data: ResponseErrorJson;
+  status: 400;
+};
+
+export type postUserDeletionReceiptResponse429TextPlain = {
+  data: ResponseErrorJson;
+  status: 429;
+};
+
+export type postUserDeletionReceiptResponse429ApplicationJson = {
+  data: ResponseErrorJson;
+  status: 429;
+};
+
+export type postUserDeletionReceiptResponse429TextJson = {
+  data: ResponseErrorJson;
+  status: 429;
+};
+
+export type postUserDeletionReceiptResponseSuccess = (
+  | postUserDeletionReceiptResponse200TextPlain
+  | postUserDeletionReceiptResponse200ApplicationJson
+  | postUserDeletionReceiptResponse200TextJson
+) & {
+  headers: Headers;
+};
+export type postUserDeletionReceiptResponseError = (
+  | postUserDeletionReceiptResponse400TextPlain
+  | postUserDeletionReceiptResponse400ApplicationJson
+  | postUserDeletionReceiptResponse400TextJson
+  | postUserDeletionReceiptResponse429TextPlain
+  | postUserDeletionReceiptResponse429ApplicationJson
+  | postUserDeletionReceiptResponse429TextJson
+) & {
+  headers: Headers;
+};
+
+export const getPostUserDeletionReceiptUrl = () => {
+  return `/user/deletion-receipt`;
+};
+
+export const postUserDeletionReceipt = async (
+  requestDeletionReceiptJson: RequestDeletionReceiptJson,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<postUserDeletionReceiptResponseSuccess> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<postUserDeletionReceiptResponseSuccess>(getPostUserDeletionReceiptUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    callerHeaders: options?.headers,
+    body: JSON.stringify(requestDeletionReceiptJson),
   });
 };
 

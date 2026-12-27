@@ -3,7 +3,7 @@
 Sync group: loto-backend-docs
 Canonical source: docs/loto-specs.md
 Coverage: Entities, keys, relationships, and cardinality only.
-Spec revision: v70
+Spec revision: v72
 -->
 <html lang="en">
 <head>
@@ -368,6 +368,8 @@ Spec revision: v70
     '    string email\n' +
     '    string password\n' +
     '    boolean isPlatformOperator\n' +
+    '    bool legacyDeviceOwner "v72 existing browser records only"\n' +
+    '    string deletionReceiptHash "nullable v71, inactive user retains history"\n' +
     '    datetime emailVerifiedAt "nullable UTC"\n' +
     '  }\n' +
     '\n' +

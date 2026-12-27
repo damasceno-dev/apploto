@@ -9,6 +9,8 @@ import type { MailDeliveryStatus } from './mailDeliveryStatus';
 import type { Role } from './role';
 
 export interface ResponseInvitationJson {
+  /** @nullable */
+  recipientErased?: boolean | null;
   id: string;
   email: string;
   role: Role;

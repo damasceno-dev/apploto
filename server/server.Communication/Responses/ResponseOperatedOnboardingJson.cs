@@ -4,6 +4,7 @@ namespace server.Communication.Responses;
 
 public sealed class ResponseOperatedOnboardingJson
 {
+    public bool? RecipientErased { get; init; }
     public Guid RequestId { get; init; }
     public Guid BranchId { get; init; }
     public string BranchName { get; init; } = string.Empty;

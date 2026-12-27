@@ -98,13 +98,13 @@ function FailureNotice({ failure }: { readonly failure: MutationFailure }) {
  */
 export function Platform() {
   const { snapshot } = useSession();
-  const email = snapshot.user?.email ?? null;
+  const { userId, email } = snapshot.user ?? {};
   const [partition, setPartition] = useState<StoragePartition | null>(null);
   const [view, setView] = useState<View>({ kind: 'home' });
   useEffect(() => {
-    if (email === null) return;
+    if (!userId || !email) return;
     let live = true;
-    void platformPartition(email).then((value) => {
+    void platformPartition(userId, email).then((value) => {
       if (!live) return;
       setPartition(value);
       // A submission still awaiting a definite answer reopens its wizard.
@@ -113,7 +113,7 @@ export function Platform() {
     return () => {
       live = false;
     };
-  }, [email]);
+  }, [userId, email]);
   if (partition === null) return null;
   const go = (next: View) => {
     setView(next);
@@ -832,7 +832,9 @@ function Result({
   const [failure, setFailure] = useState<MutationFailure | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const erased = onboarding.recipientErased === true;
   const reissuable =
+    !erased &&
     onboarding.ownerInvitationStatus !== 'Accepted' &&
     (onboarding.deliveryStatus === 'Failed' ||
       onboarding.ownerInvitationStatus === 'Expired' ||
@@ -922,6 +924,8 @@ function Result({
       </Card>
       {onboarding.ownerInvitationStatus === 'Accepted' ? (
         <Notice kind="success" title="O responsável já aceitou o convite." />
+      ) : erased ? (
+        <Notice kind="warning" title="Conta excluída. Este convite não pode ser reenviado." />
       ) : onboarding.deliveryStatus === 'Failed' ? (
         <Notice kind="warning" title="O servidor de e-mail não aceitou o convite. Reenvie." />
       ) : null}

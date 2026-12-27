@@ -44,7 +44,7 @@ describe('committed generated output', () => {
   it('keeps no lossy merge and separates every one in both outputs', () => {
     expect(count('getHeaders(options?.headers)')).toBe(0);
     // M9.8 added 28 sites; M10 adds 14 (seven writes in raw and query outputs); v70 adds 2 (the
-    // cancel-invitation body, raw and query).
-    expect(count('callerHeaders: options?.headers')).toBe(218);
+    // cancel-invitation body, raw and query). v71 adds 4 (deletion and receipt in both outputs).
+    expect(count('callerHeaders: options?.headers')).toBe(222);
   });
 });

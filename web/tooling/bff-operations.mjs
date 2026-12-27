@@ -23,6 +23,7 @@ export const bffOwned = [
   'POST /user/google/sign-in',
   'POST /invitation/register',
   'POST /user/change-password',
+  'POST /user/delete-account',
   'PUT /user/profile',
 ];
 

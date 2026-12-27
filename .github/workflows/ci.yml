@@ -142,6 +142,10 @@ jobs:
       - name: Build web production bundle
         env:
           LOTO_API_BASE_URL: http://127.0.0.1:59999
+          LOTO_COMPANY_NAME: "Lotero CI"
+          LOTO_COMPANY_CNPJ: "00.000.000/0001-00"
+          LOTO_COMPANY_ADDRESS: "Rua de Testes, 1"
+          LOTO_SUPPORT_EMAIL: "suporte@example.invalid"
         run: pnpm --filter @loto/web build
 
   mobile:
@@ -203,6 +207,10 @@ jobs:
           ASPNETCORE_ENVIRONMENT=Production
           LOTO_RELEASE_TAG=$GITHUB_SHA
           LOTO_WEB_ORIGIN=https://localhost:18443
+          LOTO_COMPANY_NAME="Lotero CI"
+          LOTO_COMPANY_CNPJ="00.000.000/0001-00"
+          LOTO_COMPANY_ADDRESS="Rua de Testes, 1"
+          LOTO_SUPPORT_EMAIL="suporte@example.invalid"
           CADDY_HTTPS_PORT=18443
           SERVER_DB_NAME=loto_ci
           SERVER_DB_USERNAME=loto_ci

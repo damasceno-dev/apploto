@@ -2,7 +2,7 @@ import type { SessionSnapshot } from '@/lib/bff-protocol';
 
 /**
  * The device-storage partition for durable input and operation records (catalog: Durable scoped
- * input): the exact e-mail returned by a successful login — hashed, so the address itself is not a
+ * input): the account UUID and exact e-mail returned by a successful login — hashed, so the address itself is not a
  * storage key — plus the branch id. It exists only for an authorized branch session, so input is
  * never readable before authentication succeeds or under another account or branch.
  */
@@ -14,7 +14,15 @@ export interface StoragePartition {
 export async function partitionFor(snapshot: SessionSnapshot): Promise<StoragePartition | null> {
   if (snapshot.state !== 'branch' || snapshot.user === null || snapshot.branch === null)
     return null;
-  return { userKey: await sha256Hex(snapshot.user.email), branchId: snapshot.branch.id };
+  return {
+    userKey: await principalKey(snapshot.user.userId, snapshot.user.email),
+    branchId: snapshot.branch.id,
+  };
+}
+
+// An address may be invited again. Never adopt an old email-only partition.
+export function principalKey(userId: string, email: string) {
+  return sha256Hex(userId + '\n' + email);
 }
 
 export async function sha256Hex(value: string): Promise<string> {
@@ -33,6 +41,16 @@ export function deviceStorage(): Storage | null {
   } catch {
     return null;
   }
+}
+
+// A peer can flush debounced input while leaving a revoked session. Keep the
+// guard in memory for this document only, never a permanent list of identities.
+const deletedPartitions = new Set<string>();
+export function retirePartition(hash: string) {
+  if (/^[a-f0-9]{64}$/.test(hash)) deletedPartitions.add(hash);
+}
+export function retiredPartition(partition: StoragePartition) {
+  return deletedPartitions.has(partition.userKey);
 }
 
 const contextPattern = /^[A-Za-z0-9][A-Za-z0-9:/._-]{0,199}$/;

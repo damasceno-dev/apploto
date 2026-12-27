@@ -151,3 +151,17 @@ Static here: regions, order, tokens, states, focus and returns. Real-UI work for
 ### Go-live entry — M10
 
 Gestão → Cadastros → **Implantação da filial** opens `/f/{branchId}/gestao/implantacao` through the existing Manager/Admin destination gate. Direct entry returns to Manager Work Queue; this route does not grant an operator identity. The [Go-live blueprint](go-live.md#go-live) owns its input, confirmation and recovery states.
+
+## Delete account
+
+**Minha conta** ends with links to **Privacidade**, **Suporte** and an outlined **Excluir conta**. Entrar links to the public information after the first-access hint. Each destination uses the identity sheet, brand strip and theme control. One column at form width, ruled sections and wrapping actions keep the same reading order at compact widths and enlarged text.
+
+On **/conta/excluir**, focus **Excluir conta**. Explain which login data disappears, who retains the employee record and why the financial history stays. Show the signed-in address. Follow the profile read with **Senha atual** or a fresh Google proof. **Continuar** leads to an inline final decision with **Cancelar** and a solid danger **Excluir definitivamente**. Move focus to the decision. Clear proof on cancellation or submission. A refusal uses the verbatim error Notice with the resolution link. An uncertain answer offers **Verificar o resultado** only. A positive receipt ends the session like a direct success. Entrar announces **Conta excluída**.
+
+[Web] DELETE_LAST_ADMIN supplies ResolutionBranchId. Open /f/{ResolutionBranchId}/gestao/membros even when another branch is selected. Migrate email-only records only for LegacyDeviceOwner. Block unresolved operations, warn about drafts across branches and other devices, then clear this account’s local records only after 204 or a confirmed receipt. Include the local discard warning inside the final decision. Show a blocking Notice with instructions to verify pending operations.
+
+[DTO] Wrong current passwords and failed deletion proofs use the same limits as sign-in with independent counters. They do not block sign-in. On 429 show the server message and respect Retry-After without automatic replay.
+
+[DTO] When RecipientErased is true, show **Conta excluída** in place of the destination, disable resend and display INVITATION_TARGET_UNAVAILABLE verbatim if a stale view attempts reissue.
+
+**/excluir-conta** explains the same consequences and blockers without personal fields. **Acessar minha conta** leads to the gated flow. **/privacidade** groups data, purpose, access, retention, services and contact under headings. **/suporte** offers contact, help with access and data requests. All three provide a path back to Entrar and links among the public pages. Long addresses wrap within the sheet.

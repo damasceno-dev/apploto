@@ -1,4 +1,5 @@
 using server.Application.UseCases.Users.GetProfile;
+using server.Application.UseCases.Users.DeleteAccount;
 using server.Application.UseCases.Users.UpdateProfile;
 using server.Application.UseCases.Users.ChangePassword;
 using server.Application.UseCases.Users.Logout;
@@ -50,11 +51,38 @@ public sealed class AccountSecurityController : ControllerBase
     [ProducesResponseType(typeof(ResponseErrorJson), 401)]
     [ProducesResponseType(typeof(ResponseErrorJson), 403)]
     [ProducesResponseType(typeof(ResponseErrorJson), 409)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 429)]
     public async Task<IActionResult> ChangePassword([FromServices] ChangeUserPasswordUseCase useCase, [FromBody] RequestChangePasswordJson request)
     {
         await useCase.Execute(request);
         return NoContent();
     }
+
+    [HttpPost]
+    [Route("delete-account")]
+    [TokenAuthenticate]
+    [ProducesResponseType(204)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 400)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 401)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 403)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 409)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 429)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 503)]
+    public async Task<IActionResult> DeleteAccount([FromServices] DeleteAccountUseCase useCase, [FromBody] RequestDeleteAccountJson request)
+    {
+        await useCase.Execute(request);
+        return NoContent();
+    }
+
+    [HttpPost]
+    [Route("deletion-receipt")]
+    [AllowAnonymous]
+    [EnableRateLimiting("capability")]
+    [ProducesResponseType(typeof(ResponseDeletionReceiptJson), 200)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 400)]
+    [ProducesResponseType(typeof(ResponseErrorJson), 429)]
+    public async Task<IActionResult> Receipt([FromServices] ReadDeletionReceiptUseCase useCase, [FromBody] RequestDeletionReceiptJson request) =>
+        Ok(await useCase.Execute(request));
 
     [HttpPost]
     [Route("logout")]

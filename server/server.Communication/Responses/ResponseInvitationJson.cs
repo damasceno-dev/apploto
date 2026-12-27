@@ -4,6 +4,7 @@ namespace server.Communication.Responses;
 
 public class ResponseInvitationJson
 {
+    public bool? RecipientErased { get; init; }
     public Guid Id { get; init; }
     public string Email { get; init; } = string.Empty;
     public Role Role { get; init; }

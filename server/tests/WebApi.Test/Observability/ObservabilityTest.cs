@@ -19,6 +19,21 @@ namespace WebApi.Test.Observability;
 [Collection(ServerApiCollection.Name)]
 public sealed class ObservabilityTest(ServerWebApplicationFactory factory)
 {
+    [Theory]
+    [InlineData("receipt")]
+    [InlineData("idToken")]
+    [InlineData("challengeId")]
+    [InlineData("state")]
+    [InlineData("nonce")]
+    [InlineData("token")]
+    public void AccountProofNeverAppearsInDiagnostics(string key)
+    {
+        var sample = $$$"""{"{{{key}}}":"test-proof"} {{{key}}}=test-proof {{{key}}}: test-proof""";
+        SensitiveDataRedactor.Redact("""{"state":"Offered"} state=Reconciled""").ShouldBe("""{"state":"Offered"} state=Reconciled""");
+        SensitiveDataRedactor.Redact("state=" + new string('a', 43)).ShouldNotContain(new string('a', 43));
+        SensitiveDataRedactor.Redact(sample).ShouldNotContain("test-proof");
+    }
+
     [Fact]
     public async Task HealthLive_ShouldReturn200Healthy_WithRequestIdHeader()
     {

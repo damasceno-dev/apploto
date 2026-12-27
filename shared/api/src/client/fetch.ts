@@ -112,13 +112,14 @@ export async function apiFetch<T>(url: string, init: ApiFetchInit = {}): Promise
   }
 
   if (!response.ok) {
-    const { body, errorMessages, errorCode } = readErrorBody(text);
+    const { body, errorMessages, errorCode, resolutionBranchId } = readErrorBody(text);
     throw fail('http', true, {
       status: response.status,
       headers: response.headers,
       body,
       errorMessages,
       errorCode,
+      ...(resolutionBranchId ? { resolutionBranchId } : {}),
       rawBody: body === 'error-json' || text.length === 0 ? undefined : text,
     });
   }

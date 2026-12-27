@@ -1,4 +1,9 @@
-import { partitionKey, partitionPrefix, type StoragePartition } from '../storage/partition';
+import {
+  retiredPartition,
+  partitionKey,
+  partitionPrefix,
+  type StoragePartition,
+} from '../storage/partition';
 import { assertDeviceSafe, DevicePrivacyError } from '../storage/privacy';
 
 export const draftNamespace = 'loto:draft:v1';
@@ -35,7 +40,7 @@ export function saveDraft(
     throw error;
   }
   const key = partitionKey(draftNamespace, partition, context);
-  if (storage === null) return { ok: false, reason: 'unavailable' };
+  if (storage === null || retiredPartition(partition)) return { ok: false, reason: 'unavailable' };
   try {
     const record: StoredDraft = { v: 1, data };
     storage.setItem(key, JSON.stringify(record));

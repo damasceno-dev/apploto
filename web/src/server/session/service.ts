@@ -4,6 +4,7 @@ import type {
   ApiError,
   AuthTier,
   RequestChangePasswordJson,
+  RequestDeleteAccountJson,
   RequestGoogleSignInJson,
   RequestRegisterInvitationJson,
   RequestUserLoginJson,
@@ -377,7 +378,12 @@ async function chooseOrOpen(
     };
   }
   if (listed.branches.length === 0) {
-    return { snapshot: { ...snapshotOf(meta, 'no-memberships'), branches: [] }, writes: [] };
+    const resume =
+      resumableIntent(context, cookies, meta, null) === '/conta/excluir' ? '/conta/excluir' : null;
+    return {
+      snapshot: { ...snapshotOf(meta, 'no-memberships'), branches: [], resume },
+      writes: resume ? [{ name: cookieNames.intent, value: null }] : [],
+    };
   }
   const only = listed.branches.length === 1 ? listed.branches[0] : undefined;
   if (only === undefined) {
@@ -407,6 +413,7 @@ export type CommandError =
       readonly status: number;
       readonly messages: readonly string[];
       /** The server's stable refusal code (spec §6.15), passed through like the messages. */
+      readonly resolutionBranchId?: string;
       readonly code: string | null;
       readonly retryAfter: string | null;
     }
@@ -474,6 +481,18 @@ export async function changePassword(
   return endSession(context, cookies);
 }
 
+export async function deleteAccount(
+  context: SessionContext,
+  cookies: SessionCookies,
+  body: RequestDeleteAccountJson,
+): Promise<SessionCommandResult> {
+  const sent = await withIdentity(context, cookies, 'write', (token) =>
+    context.backend.deleteAccount(token, body),
+  );
+  if (!sent.ok) return { snapshot: null, writes: sent.writes, error: sent.error };
+  return endSession(context, cookies);
+}
+
 export interface ProfileResult {
   readonly profile: ResponseUserProfileJson | null;
   /** The identity view after the name the server holds is written to the session. */
@@ -497,7 +516,12 @@ export async function syncProfile(
   );
   if (!sent.ok) return { profile: null, snapshot: null, writes: sent.writes, error: sent.error };
   if (meta === null) return { profile: sent.data, snapshot: null, writes: sent.writes };
-  const user = { userId: meta.user.userId, name: sent.data.name, email: sent.data.email };
+  const user = {
+    ...meta.user,
+    userId: meta.user.userId,
+    name: sent.data.name,
+    email: sent.data.email,
+  };
   const unchanged = user.name === meta.user.name && user.email === meta.user.email;
   const next: SessionMeta = unchanged ? meta : { ...meta, user };
   return {
@@ -592,7 +616,14 @@ async function startIdentity(
     v: 2,
     sid: newId(),
     scope: newId(),
-    user: { userId: result.data.userId, name: result.data.name, email: result.data.email },
+    user: {
+      ...(typeof result.data.legacyDeviceOwner === 'boolean'
+        ? { legacyDeviceOwner: result.data.legacyDeviceOwner }
+        : {}),
+      userId: result.data.userId,
+      name: result.data.name,
+      email: result.data.email,
+    },
   };
   const { token, refreshToken } = result.data.responseToken;
   const writes: CookieWrite[] = [
@@ -818,6 +849,7 @@ function refusal(error: ApiError): CommandError {
     status: error.status,
     messages: error.errorMessages,
     code: error.errorCode,
+    ...(error.resolutionBranchId ? { resolutionBranchId: error.resolutionBranchId } : {}),
     retryAfter: error.headers?.get('Retry-After') ?? null,
   };
 }

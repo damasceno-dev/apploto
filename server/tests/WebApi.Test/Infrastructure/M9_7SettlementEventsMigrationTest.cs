@@ -132,7 +132,11 @@ public sealed class M9_7SettlementEventsMigrationTest : IAsyncLifetime
         var client = new Client { Name = "Cliente", Phone = "11999999999", BranchId = branch.Id };
         var saidas = new Category { BranchId = branch.Id, Name = "Saídas", DefaultDirection = Direction.Out };
         var system = new Category { BranchId = branch.Id, Name = "Movimentos automáticos de fiado (saída)", DefaultDirection = Direction.Out };
-        db.AddRange(branch, user, op, bank, tab, client, saidas, system);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "Users" ("Id", "Name", "Email", "Password", "CreatedAt", "Active")
+            VALUES ({user.Id}, {user.Name}, {user.Email}, {user.Password}, now(), true)
+            """);
+        db.AddRange(branch, op, bank, tab, client, saidas, system);
         await db.SaveChangesAsync();
 
         var chequeType = Guid.NewGuid();
