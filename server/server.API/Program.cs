@@ -39,6 +39,7 @@ app.UseHttpsRedirection();
 app.UseRouting();
 app.UseRateLimiter();
 app.UseAuthorization();
+app.UseMiddleware<server.Filters.AccountCommandFence>();
 
 app.MapObservabilityHealthEndpoints();
 app.MapControllers();

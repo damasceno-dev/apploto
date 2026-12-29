@@ -1213,6 +1213,9 @@ namespace server.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("DailyCloseId")
+                        .HasDatabaseName("IX_DailyCloseItems_DailyCloseId");
+
                     b.HasIndex("ProductId");
 
                     b.HasIndex("DailyCloseId", "ProductId")
@@ -4238,6 +4241,15 @@ namespace server.Infrastructure.Migrations
 
                     b.HasIndex("BranchId", "AccountId", "Direction", "Date");
 
+                    b.HasIndex(new[] { "BranchId", "AccountId", "Date" }, "IX_Transactions_BranchId_AccountId_Date_Fiado")
+                        .HasFilter("\"Active\" = true AND \"Status\" = 1 AND \"ClientId\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "BranchId", "AccountId", "Date" }, "IX_Transactions_BranchId_AccountId_Date_Unsessioned")
+                        .HasFilter("\"Active\" = true AND \"SessionId\" IS NULL");
+
+                    b.HasIndex(new[] { "BranchId", "Date" }, "IX_Transactions_BranchId_LegacyChequePlan")
+                        .HasFilter("\"Active\" = true AND \"Status\" = 1 AND \"OriginTransactionId\" IS NOT NULL AND (\"PostedSettlementInstrument\" IS NULL OR \"PostedSettlementInstrument\" = 0)");
+
                     b.ToTable("Transactions", null, t =>
                         {
                             t.HasCheckConstraint("CK_Transactions_ActiveIsClassified", "\"Status\" <> 1 OR \"ClassificationRevision\" >= 1");
@@ -4401,6 +4413,9 @@ namespace server.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("DeletionReceiptHash")
+                        .HasColumnType("text");
+
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -4413,6 +4428,9 @@ namespace server.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
+
+                    b.Property<bool>("LegacyDeviceOwner")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Name")
                         .IsRequired()

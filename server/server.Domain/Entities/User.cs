@@ -2,6 +2,8 @@ namespace server.Domain.Entities;
 
 public class User : EntityBase
 {
+    public bool LegacyDeviceOwner { get; init; }
+    public string? DeletionReceiptHash { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Email { get; init; } = string.Empty;
     public string Password { get; set; } = string.Empty;

@@ -186,6 +186,7 @@ public static class InfraDependencyInjection
         services.AddSingleton(new AccountPairingCoordinationOptions(
             TimeSpan.FromSeconds(accountPairingLockTimeoutSeconds)));
         services.AddScoped<ISecurityCoordination, SecurityCoordination>();
+        services.AddScoped<IAccountDeletionRepository, AccountDeletionRepository>();
         services.AddScoped<IAccountSecurityRepository, AccountSecurityRepository>();
         services.AddScoped<ILoginThrottleRepository, LoginThrottleRepository>();
         services.AddScoped<IOnboardingRepository, OnboardingRepository>();

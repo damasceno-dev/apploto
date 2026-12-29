@@ -4,6 +4,7 @@ namespace server.Domain.Entities;
 
 public class Invitation : EntityBase
 {
+    public const string ErasedRecipient = "Conta excluída";
     public Guid BranchId { get; init; }
     public Branch Branch { get; init; } = null!;
     public string Email { get; init; } = string.Empty;

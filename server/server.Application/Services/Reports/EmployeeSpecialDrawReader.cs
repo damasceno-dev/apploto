@@ -16,13 +16,14 @@ public class EmployeeSpecialDrawReader(IEmployeeRecordsRepository records, IEmpl
         DateTime from,
         DateTime to,
         DateTime cutoff,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<EmployeeCommissionBasisSource>? preloadedBasis = null)
     {
         to = to < cutoff ? to : cutoff;
         var everyAllocation = await records.List<SpecialDrawAllocation>(branch, ct);
         var allAllocations = everyAllocation.Where(r => r.PostedOn <= to).ToList();
         var periodEffectIds = allAllocations.Where(a => a.PostedOn >= from).Select(a => a.SessionFieldEffectId).Distinct().ToArray();
-        var postedBasis = await sources.CommissionBasis(branch, person, from, to, ct);
+        var postedBasis = preloadedBasis ?? await sources.CommissionBasis(branch, person, from, to, ct);
         if (postedBasis.Count > 10000) throw new ConflictException(ResourcesErrorMessages.PEOPLE_REPORT_TOO_LARGE);
         var present = (await sources.SpecialFees(branch, person, from, to, ct, periodEffectIds, postedBasis.Select(b => b.SessionId).OfType<Guid>().Distinct().ToArray()))
             .ToDictionary(f => f.Id);

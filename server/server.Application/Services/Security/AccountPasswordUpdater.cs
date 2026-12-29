@@ -13,5 +13,6 @@ public sealed class AccountPasswordUpdater(IAccountSecurityRepository security, 
         await security.InvalidateRecovery(user.Id);
         // A new password supersedes every guess at the old one, so the account's login budgets start over.
         await loginThrottles.RemoveAccount(LoginAttemptGuard.AccountKey(user.Email));
+        await loginThrottles.RemoveAccount(LoginAttemptGuard.ProofKey(user.Email));
     }
 }

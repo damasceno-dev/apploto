@@ -21,6 +21,42 @@ namespace WebApi.Test.AccountSecurity;
 public sealed class GoogleSignInHttpTest(ServerWebApplicationFactory factory)
 {
     [Fact]
+    public async Task DeleteAccountRequiresFreshLinkedSubjectAndConsumesProof()
+    {
+        var verifier = new TestGoogleVerifier();
+        await using var host = Host(verifier);
+        using var api = host.CreateClient();
+        var user = await factory.SeedUserAsync();
+        var subject = Guid.NewGuid().ToString("N");
+        await factory.UpdateDb(async db =>
+        {
+            (await db.Users.SingleAsync(x => x.Id == user.Id)).Password = string.Empty;
+            db.GoogleIdentities.Add(new GoogleIdentity
+            {
+                UserId = user.Id, Issuer = "https://accounts.google.com", Subject = subject
+            });
+        });
+        var challenge = await Challenge(api);
+        var signIn = SignIn(challenge, verifier.Accept(user.Email, subject, challenge.Nonce));
+        var signedIn = await api.PostAsJsonAsync("/user/google/sign-in", signIn);
+        var identity = (await signedIn.EnsureSuccessStatusCode().ReadContentAsync<ResponseUserLoginJson>()).ResponseToken.Token;
+        Task<HttpResponseMessage> Delete(RequestGoogleSignInJson proof) =>
+            api.PostAuthAsync("/user/delete-account", new RequestDeleteAccountJson
+                { Receipt = Guid.NewGuid(), Google = proof }, identity);
+        (await Delete(signIn)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var fresh = await Challenge(api);
+        (await Delete(SignIn(fresh, verifier.Accept(user.Email, "different", fresh.Nonce))))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await Delete(SignIn(fresh, verifier.Accept(user.Email, subject, challenge.Nonce))))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await Delete(SignIn(fresh, verifier.Accept(user.Email, subject, fresh.Nonce))))
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await factory.ReadDb(db => db.GoogleIdentities.AnyAsync(x => x.UserId == user.Id))).ShouldBeFalse();
+        (await factory.ReadDb(db => db.GoogleLoginChallenges.SingleAsync(x => x.Id == fresh.ChallengeId)))
+            .ConsumedAt.ShouldNotBeNull();
+    }
+
+    [Fact]
     public async Task ChallengeCreation_ShouldPurgeExpiredRowsWithoutTouchingLiveCapabilities()
     {
         var expired = new GoogleLoginChallenge { StateHash = Guid.NewGuid().ToString("N"),

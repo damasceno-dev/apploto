@@ -15,6 +15,7 @@ internal class FinancialResultRepository(ServerDbContext db) : IFinancialResultR
         // for recolhimento the bank leg is primary. Settlement principal and receipt confirmation are not income.
         var transactions = db.Transactions.AsNoTracking()
             .Where(t => t.BranchId == branchId && t.Active && t.Status == TransactionStatus.Active &&
+                t.Date >= from && t.Date <= to &&
                 t.GenerationKind != TransactionGenerationKind.FiadoSale &&
                 t.GenerationKind != TransactionGenerationKind.FiadoCashRepayment &&
                 t.GenerationKind != TransactionGenerationKind.SafeCashDeposit &&
@@ -38,7 +39,8 @@ internal class FinancialResultRepository(ServerDbContext db) : IFinancialResultR
                 Provenance = t.ClassificationProvenance,
                 SignedAmount = t.Direction == Direction.In ? t.Value : -t.Value
             });
-        var initialFees = db.CardSettlementBatches.AsNoTracking().Where(b => b.BranchId == branchId)
+        var initialFees = db.CardSettlementBatches.AsNoTracking()
+            .Where(b => b.BranchId == branchId && b.BankReceipt.PostedOn >= from && b.BankReceipt.PostedOn <= to)
             .Select(b => new FinancialResultEntry
             {
                 AccountName = b.BankReceipt.BankAccount.Name, AccountActive = b.BankReceipt.BankAccount.Active, OfficialAttemptId = null, SourceHistoryComplete = true,
@@ -47,7 +49,8 @@ internal class FinancialResultRepository(ServerDbContext db) : IFinancialResultR
                 SessionId = null, SourceDate = b.BankReceipt.OccurredOn, PostedOn = b.BankReceipt.PostedOn,
                 SnapshotFinancialClass = b.FeeFinancialClass, ClassificationConflict = false, FinancialClass = b.FeeFinancialClass, Provenance = null, SignedAmount = -b.ConfirmedFee
             });
-        var feeRevisions = db.CardSettlementFeeEvidence.AsNoTracking().Where(e => e.BranchId == branchId)
+        var feeRevisions = db.CardSettlementFeeEvidence.AsNoTracking()
+            .Where(e => e.BranchId == branchId && e.PostedOn >= from && e.PostedOn <= to)
             .Select(e => new FinancialResultEntry
             {
                 AccountName = e.Batch.BankReceipt.BankAccount.Name, AccountActive = e.Batch.BankReceipt.BankAccount.Active, OfficialAttemptId = null, SourceHistoryComplete = true,
@@ -64,7 +67,8 @@ internal class FinancialResultRepository(ServerDbContext db) : IFinancialResultR
         // migrated history without an attempt. The stock/closing total itself is never summed as a result.
         var variances = db.DailyCloseItems.AsNoTracking()
             .Where(i => i.Active && i.ProductId == varianceProductId && i.DailyClose.Active &&
-                i.DailyClose.BranchId == branchId && i.DailyClose.Status != DailyCloseStatus.Draft)
+                i.DailyClose.BranchId == branchId && i.DailyClose.Status != DailyCloseStatus.Draft &&
+                i.DailyClose.Date >= from && i.DailyClose.Date <= to)
             .Select(i => new FinancialResultEntry
             {
                 AccountName = i.DailyClose.Account.Name, AccountActive = i.DailyClose.Account.Active,
@@ -77,6 +81,7 @@ internal class FinancialResultRepository(ServerDbContext db) : IFinancialResultR
         // The subledger's custody/principal movements are internal asset movements, not another sale.
         // No matching receipt or statement row is added again; migrated PaidAt is reconstruction, not new money.
         var eventMovements = db.SettlementEvents.AsNoTracking().Where(e => e.BranchId == branchId && e.Active &&
+            e.PostedOn >= from && e.PostedOn <= to &&
             (e.Kind == SettlementEventKind.CustodyMoved || e.Kind == SettlementEventKind.ChequeDeposited ||
              e.Kind == SettlementEventKind.ChequeReturned || e.Kind == SettlementEventKind.ProviderSettled ||
              e.Kind == SettlementEventKind.ChequeConvertedToFiado))
@@ -103,15 +108,15 @@ internal class FinancialResultRepository(ServerDbContext db) : IFinancialResultR
                 SourceHistoryComplete = x.Event.Provenance == SettlementEventProvenance.Command,
                 SignedAmount = x.Event.Kind == SettlementEventKind.ChequeReturned ? -x.Event.Amount : x.Event.Amount
             });
-        var window = transactions.Concat(initialFees).Concat(feeRevisions).Concat(variances).Concat(eventMovements)
-            .Where(e => e.PostedOn >= from && e.PostedOn <= to);
-        var classificationComplete = !await window.AnyAsync(e => e.FinancialClass == FinancialClass.Unclassified, ct);
-        var query = window.Where(e => financialClass == null || e.FinancialClass == financialClass);
-        var totals = await query.GroupBy(e => e.FinancialClass).Select(g => new FinancialClassTotal(
+        var window = transactions.Concat(initialFees).Concat(feeRevisions).Concat(variances).Concat(eventMovements);
+        var allTotals = await window.GroupBy(e => e.FinancialClass).Select(g => new FinancialClassTotal(
             g.Key, g.Sum(e => e.SignedAmount ?? 0m), g.Sum(e => Math.Abs(e.SignedAmount ?? 0m)),
             g.Count(), g.Count(e => e.SignedAmount == null),
             g.Count(e => e.Provenance == ClassificationProvenance.MigratedFromTypeAtUpgrade))).ToListAsync(ct);
-        var count = await query.CountAsync(ct);
+        var classificationComplete = !allTotals.Any(t => t.FinancialClass == FinancialClass.Unclassified);
+        var totals = financialClass == null ? allTotals : allTotals.Where(t => t.FinancialClass == financialClass).ToList();
+        var count = totals.Sum(t => t.Count);
+        var query = financialClass == null ? window : window.Where(e => e.FinancialClass == financialClass);
         var entries = await query.OrderBy(e => e.PostedOn).ThenBy(e => e.SourceKind).ThenBy(e => e.SourceId)
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
         var unresolved = await db.CardSettlementBatches.AsNoTracking().CountAsync(b => b.BranchId == branchId &&

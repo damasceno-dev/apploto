@@ -119,6 +119,9 @@ internal class TimeEntriesRepository(ServerDbContext dbContext) : ITimeEntriesRe
         DateTime dateTo,
         CancellationToken ct = default)
     {
+        // Order by Date only so PostgreSQL follows IX_TimeEntries_BranchId_Date without an external
+        // work_mem disk sort across joined rows; TimeEntryBalanceProjector groups by OperatorId and
+        // orders operators by OperatorName, OperatorId in memory.
         return await dbContext.TimeEntries
             .AsNoTracking()
             .Include(te => te.Operator)
@@ -128,8 +131,7 @@ internal class TimeEntriesRepository(ServerDbContext dbContext) : ITimeEntriesRe
                 te.Date >= dateFrom &&
                 te.Date <= dateTo &&
                 te.Active)
-            .OrderBy(te => te.Operator.Name)
-            .ThenBy(te => te.Date)
+            .OrderBy(te => te.Date)
             .ToListAsync(ct);
     }
 

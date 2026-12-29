@@ -5,6 +5,7 @@ import {
   isApiError,
   postBranchSession,
   postInvitation,
+  postInvitationAccept,
   postInvitationRegister,
   postPlatformOnboarding,
   postUserLogin,
@@ -102,6 +103,8 @@ export async function teamFixture(
   name: string,
   options: {
     readonly terminals?: number;
+    readonly checkerRole?: 'Member' | 'Admin';
+    readonly secondShop?: { api: () => Promise<ReturnType<typeof tokenClient>> };
     readonly operators?: number;
     /** Names are not unique: pass another fixture's name for two branches that read the same. */
     readonly branchName?: string;
@@ -153,6 +156,17 @@ export async function teamFixture(
     ).data;
   };
   const ownerUser = await register(owner, `Dona ${name}`);
+  if (options.secondShop) {
+    await postInvitation(
+      { email: owner.email, role: 'Member' },
+      { client: await options.secondShop.api() },
+    );
+    const link = await nextLink(state, owner.email, seen);
+    await postInvitationAccept(
+      { token: link.token },
+      { client: tokenClient(state, ownerUser.responseToken.token) },
+    );
+  }
   const ownerBranch = (
     await postBranchSession(
       { branchId: onboarding.branchId },
@@ -160,7 +174,7 @@ export async function teamFixture(
     )
   ).data;
   await postInvitation(
-    { email: checker.email, role: 'Admin' },
+    { email: checker.email, role: options.checkerRole ?? 'Admin' },
     { client: tokenClient(state, ownerBranch.token) },
   );
   const checkerUser = await register(checker, `Conferente ${name}`);
@@ -192,6 +206,8 @@ export async function teamFixture(
     branchName,
     base: `${state.webUrl}/f/${onboarding.branchId}`,
     owner,
+    onboardingId: onboarding.requestId,
+    checker,
     ownerUserId: ownerUser.userId,
     checkerUserId: checkerUser.userId,
     api,

@@ -25,7 +25,8 @@ public class EmployeeHourBankReader(IEmployeeRecordsRepository records, TimeEntr
         int pageSize,
         CancellationToken ct,
         ResponseTimeEntryBalanceOperatorJson? periodAttendance = null,
-        IReadOnlyList<HourBankEntry>? branchEntries = null)
+        IReadOnlyList<HourBankEntry>? branchEntries = null,
+        Func<DateTime, DateTime, ResponseTimeEntryBalanceOperatorJson>? preloadedAttendance = null)
     {
         to = to < cutoff ? to : cutoff;
         var all = (branchEntries ?? await records.List<HourBankEntry>(branchId, ct)).Where(r => r.OperatorId == person.Id && r.PostedOn <= cutoff && r.PostedOn <= to).ToList();
@@ -46,7 +47,9 @@ public class EmployeeHourBankReader(IEmployeeRecordsRepository records, TimeEntr
         var start = opening?.SourceDate ?? from;
         var projection = start >= from && periodAttendance != null
             ? periodAttendance
-            : await attendance.BuildForOperator(branchId, person, start, to, localNow, ct);
+            : preloadedAttendance != null
+                ? preloadedAttendance(start, to)
+                : await attendance.BuildForOperator(branchId, person, start, to, localNow, ct);
         var days = projection.Days.Where(d => d.Date >= start && d.Date <= to).ToList();
         if (days.Count > 10000 || all.Count > 10000) throw new ConflictException(ResourcesErrorMessages.PEOPLE_REPORT_TOO_LARGE);
         result.AttendanceDays = days;

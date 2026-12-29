@@ -9,5 +9,6 @@ public interface ISecurityMailSender
 /// <summary>Bounded, volatile queue: capability plaintext never persists to application storage.</summary>
 public interface IRecoveryMailQueue
 {
+    bool TryEnqueueDeletion(string recipient, string body);
     bool TryEnqueue(string recipient, string body);
 }

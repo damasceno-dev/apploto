@@ -36,7 +36,10 @@ public class ApiExceptionHandler : IApiExceptionHandler
     private static ResponseErrorJson ToResponse(ServerException exception)
     {
         var messages = exception.GetErrorMessages;
-        return new ResponseErrorJson(messages) { ErrorCode = ApiErrorCodeCatalog.Resolve(messages) };
+        return new ResponseErrorJson(messages) {
+            ErrorCode = ApiErrorCodeCatalog.Resolve(messages),
+            ResolutionBranchId = (exception as ConflictException)?.ResolutionBranchId
+        };
     }
 
     private static string GetErrorDetail(Exception exception, HttpContext httpContext)

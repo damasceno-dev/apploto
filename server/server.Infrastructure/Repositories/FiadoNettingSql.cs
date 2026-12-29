@@ -22,7 +22,7 @@ namespace server.Infrastructure.Repositories;
 /// </summary>
 internal static class FiadoNettingSql
 {
-    private static readonly string Ctes = $$"""
+    private static string BuildCtes(bool hasClientFilter) => $$"""
         WITH fiado AS (
             SELECT t."Id", t."ClientId", t."AccountId", t."TransactionTypeId", t."Date", t."DueDate", t."Direction",
                    t."Value", t."Description", t."CreatedAt",
@@ -35,7 +35,7 @@ internal static class FiadoNettingSql
               AND a."Type" = {{(int)AccountType.Tab}}
               AND t."ClientId" IS NOT NULL
               AND t."Date" <= CAST({1} AS date)
-              AND (CAST({2} AS uuid) IS NULL OR t."ClientId" = CAST({2} AS uuid))
+              {{(hasClientFilter ? """AND t."ClientId" = CAST({2} AS uuid)""" : """AND CAST({2} AS uuid) IS NULL""")}}
         ),
         client_in AS (
             SELECT f."ClientId", COALESCE(SUM(f."Value") FILTER (WHERE f."Direction" = {{(short)Direction.In}}), 0) AS "TotalIn"
@@ -69,7 +69,7 @@ internal static class FiadoNettingSql
         params object?[] extra)
     {
         object?[] arguments = [branchId, DateOnly.FromDateTime(asOfDate), clientId, .. extra];
-        return dbContext.Database.SqlQuery<T>(FormattableStringFactory.Create(Ctes + select, arguments));
+        return dbContext.Database.SqlQuery<T>(FormattableStringFactory.Create(BuildCtes(clientId.HasValue) + select, arguments));
     }
 }
 

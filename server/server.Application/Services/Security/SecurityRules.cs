@@ -12,7 +12,7 @@ public static class SecurityRules
 {
     // Input is the canonical value returned by IUsersRepository.NormalizeEmail or persisted User/Invitation.Email.
     public static string EmailKey(string email) => "email:" + email;
-    public static string BranchKey(Guid branchId) => "branch:" + branchId.ToString("N");
+    public static string BranchKey(Guid branchId) => ISecurityCoordination.BranchKey(branchId);
     public static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
     public static string NewToken() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 

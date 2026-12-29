@@ -75,3 +75,15 @@ CI workflows (`.github/workflows/ci.yml` and `.github/workflows/web-e2e.yml`) re
 1. Store a copy of `BACKUP_ENCRYPTION_KEY`, `SERVER_DB_PASSWORD`, and `SERVER_TOKEN_SIGNING_KEY` in the owner's password manager outside the VPS.
 2. Never pass secrets as CLI arguments visible in `ps`: `backup-db.sh` and `restore-db.sh` pass `BACKUP_ENCRYPTION_KEY` via `env:BACKUP_ENCRYPTION_KEY` to `openssl`, use local Unix-socket auth inside `postgres` for Compose commands (and a mode `0600` temp `PGPASSFILE` for direct TCP), and `deploy.sh` runs `/app/efbundle` using `ConnectionStrings__DefaultConnection` from the container environment rather than `--connection` on the CLI.
 3. Never reuse any secret across `Development`, `Staging`, and `Production`.
+
+### Public contact details
+
+Set LOTO_COMPANY_NAME, LOTO_COMPANY_CNPJ, LOTO_COMPANY_ADDRESS and LOTO_SUPPORT_EMAIL for both the web build and the running service. These values are public. The launcher rejects missing values even on loopback and in CI. The pages read runtime configuration. Supply synthetic contacts explicitly in test jobs only.
+
+Compose passes the four values from the environment file to the web build as Docker build arguments and to the web service as runtime settings. Quote values containing spaces so the same file works with the deployment shell scripts. The Dockerfile declares the arguments only in the build stage. CI supplies synthetic values in the web bundle step and its temporary smoke environment file. There are no production defaults. Owner and lawyer approval of the text, details and retention practices is pending.
+
+### App associations
+
+LOTO_APPLE_TEAM_ID is the ten-character uppercase team identifier. LOTO_APPLE_BUNDLE_IDS lists the signed bundles separated by commas. Supply both or leave both empty. LOTO_ANDROID_APPS uses one group per package separated by semicolons. In each group put the package name first, then one or more comma-separated signing certificate SHA-256 fingerprints (32 hexadecimal bytes separated by colons). Keep staging and production separate. These identifiers are public. Do not put keys, login tokens or URLs in these fields.
+
+The HTTPS web origin serves JSON directly under /.well-known/apple-app-site-association and /.well-known/assetlinks.json. Each missing platform returns 404. Android 15 dynamic rules complement the exact /invitation and /reset-password manifest paths needed on older devices. The mail links carry capabilities only in the fragment. Test release signing, entitlement, domain verification and browser fallback on both devices before launch.

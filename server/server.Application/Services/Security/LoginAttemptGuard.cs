@@ -15,6 +15,9 @@ public sealed class LoginAttemptGuard(ILoginThrottleRepository throttles, IClien
     LoginProtectionOptions options, TimeProvider time)
 {
     public static string AccountKey(string email) => SecurityRules.Hash("login-account:" + email);
+    // A stolen session must not be able to lock out password sign-in.
+    public Task<LoginAttempt> AdmitProof(string email) => Admit("proof\0" + email);
+    public static string ProofKey(string email) => AccountKey("proof\0" + email);
     private static string ClientKey(string email, string network) => SecurityRules.Hash("login-client:" + email + "\n" + network);
 
     /// <summary>Throws 429 before any account read or credential check while either budget is blocked.</summary>

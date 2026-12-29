@@ -12,7 +12,8 @@ internal class PersonalDifferencesRepository(ServerDbContext db) : IPersonalDiff
         Guid? operatorId, int page, int pageSize, CancellationToken ct = default)
     {
         var official = db.DailyCloseItems.AsNoTracking().Where(i => i.Active && i.ProductId == varianceProductId &&
-            i.DailyClose.BranchId == branchId && i.DailyClose.Active && i.DailyClose.Status != DailyCloseStatus.Draft)
+            i.DailyClose.BranchId == branchId && i.DailyClose.Active && i.DailyClose.Status != DailyCloseStatus.Draft &&
+            i.DailyClose.Date >= from && i.DailyClose.Date <= to)
             .Select(i => new PersonalDifferenceEntry
             {
                 SourceId = i.DailyCloseId, SourceKind = PersonalDifferenceSourceKind.OfficialSessionVariance, SessionId = i.DailyCloseId,
@@ -20,7 +21,8 @@ internal class PersonalDifferencesRepository(ServerDbContext db) : IPersonalDiff
                 ThresholdShortageContribution = i.DailyClose.CustodianOperatorId != null && i.Value < 0 ? -i.Value : 0m,
                 SourceSignedAmount = i.Value, Shortage = i.DailyClose.CustodianOperatorId != null && i.Value < 0 ? -i.Value : 0m, Overage = i.DailyClose.CustodianOperatorId != null && i.Value > 0 ? i.Value : 0m, ComparisonRevision = null
             });
-        var openings = db.SessionOpeningDiscrepancies.AsNoTracking().Where(d => d.Active && d.BranchId == branchId)
+        var openings = db.SessionOpeningDiscrepancies.AsNoTracking().Where(d => d.Active && d.BranchId == branchId &&
+            d.Session.Date >= from && d.Session.Date <= to)
             .Select(d => new PersonalDifferenceEntry
             {
                 SourceId = d.Id, SourceKind = PersonalDifferenceSourceKind.OpeningDiscrepancy, SessionId = d.SessionId,
@@ -41,7 +43,8 @@ internal class PersonalDifferencesRepository(ServerDbContext db) : IPersonalDiff
                     ? d.CurrentTotalDelta : 0m,
                 ComparisonRevision = d.CurrentRevision
             });
-        var added = db.OpeningDiscrepancyAdjustments.AsNoTracking().Where(a => a.BranchId == branchId && a.OperatorId != null)
+        var added = db.OpeningDiscrepancyAdjustments.AsNoTracking().Where(a => a.BranchId == branchId && a.OperatorId != null &&
+            a.PostedOn >= from && a.PostedOn <= to)
             .Select(a => new PersonalDifferenceEntry
             {
                 SourceId = a.Id, SourceKind = PersonalDifferenceSourceKind.OpeningDiscrepancyAdjustment, SessionId = a.SessionId,
@@ -50,7 +53,8 @@ internal class PersonalDifferencesRepository(ServerDbContext db) : IPersonalDiff
                 SourceSignedAmount = a.SignedAmount, Shortage = a.SignedAmount < 0 ? -a.SignedAmount : 0m,
                 Overage = a.SignedAmount > 0 ? a.SignedAmount : 0m, ComparisonRevision = a.ComparisonRevision
             });
-        var offsets = db.OpeningDiscrepancyAdjustments.AsNoTracking().Where(a => a.BranchId == branchId && a.PreviousOperatorId != null)
+        var offsets = db.OpeningDiscrepancyAdjustments.AsNoTracking().Where(a => a.BranchId == branchId && a.PreviousOperatorId != null &&
+            a.PostedOn >= from && a.PostedOn <= to)
             .Select(a => new PersonalDifferenceEntry
             {
                 SourceId = a.Id, SourceKind = PersonalDifferenceSourceKind.OpeningDiscrepancyAdjustmentOffset, SessionId = a.SessionId,
@@ -67,7 +71,7 @@ internal class PersonalDifferencesRepository(ServerDbContext db) : IPersonalDiff
                 Overage = a.PreviousSignedAmount > 0 ? -a.PreviousSignedAmount : 0m, ComparisonRevision = a.ComparisonRevision
             });
         var query = official.Concat(openings).Concat(added).Concat(offsets)
-            .Where(e => e.PostedOn >= from && e.PostedOn <= to && (operatorId == null || e.OperatorId == operatorId));
+            .Where(e => operatorId == null || e.OperatorId == operatorId);
         var groups = await query.GroupBy(e => e.OperatorId).Select(g => new
         {
             OperatorId = g.Key, Shortage = g.Sum(e => e.Shortage), Overage = g.Sum(e => e.Overage), Count = g.Count(), ThresholdShortageBasis = g.Sum(e => e.ThresholdShortageContribution)
@@ -79,7 +83,7 @@ internal class PersonalDifferencesRepository(ServerDbContext db) : IPersonalDiff
             g.OperatorId is { } id && people.TryGetValue(id, out var person) ? person.Name : null,
             g.OperatorId is { } personId && people.TryGetValue(personId, out var identity) ? identity.Active : null,
             g.Shortage, g.Overage, g.Count, g.ThresholdShortageBasis)).ToList();
-        var count = await query.CountAsync(ct);
+        var count = totals.Sum(t => t.Count);
         var entries = await query.OrderBy(e => e.PostedOn).ThenBy(e => e.SourceKind).ThenBy(e => e.SourceId)
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
         return new PersonalDifferencePage(totals, count, entries);

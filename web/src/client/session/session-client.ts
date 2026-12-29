@@ -1,4 +1,8 @@
-import type { ResponseGoogleChallengeJson, ResponseUserProfileJson } from '@loto/api';
+import type {
+  RequestDeleteAccountJson,
+  ResponseGoogleChallengeJson,
+  ResponseUserProfileJson,
+} from '@loto/api';
 import { validateIntentPath } from '@/lib/route-policy';
 import {
   bffSessionPath,
@@ -16,6 +20,7 @@ export interface SessionCommandFailure {
   readonly status: number;
   readonly errorMessages: readonly string[];
   /** The server's stable refusal code (spec §6.15), or null; decisions read this, never the text. */
+  readonly resolutionBranchId?: string;
   readonly errorCode: string | null;
   readonly retryAfterSeconds: number | null;
   /** The BFF refused it before forwarding (`x-loto-bff-error`), or null. */
@@ -185,6 +190,18 @@ export async function changePassword(
   );
 }
 
+export async function deleteAccount(
+  body: RequestDeleteAccountJson,
+  declared: string | null,
+): Promise<SessionCommandResult> {
+  return send(
+    '/delete-account',
+    { method: 'POST', body: JSON.stringify(body) },
+    declared,
+    readSnapshot,
+  );
+}
+
 export type ProfileResult =
   | {
       readonly ok: true;
@@ -237,11 +254,21 @@ async function readSnapshot(
 
 async function failure(response: Response): Promise<SessionCommandFailure> {
   let errorMessages: readonly string[] = [];
+  let resolutionBranchId: string | undefined;
   let errorCode: string | null = null;
   const text = await response.text();
   if (text.length > 0) {
     try {
-      const parsed = JSON.parse(text) as { errorMessages?: unknown; errorCode?: unknown };
+      const parsed = JSON.parse(text) as {
+        errorMessages?: unknown;
+        errorCode?: unknown;
+        resolutionBranchId?: unknown;
+      };
+      if (
+        typeof parsed.resolutionBranchId === 'string' &&
+        /^[a-f0-9-]{36}$/i.test(parsed.resolutionBranchId)
+      )
+        resolutionBranchId = parsed.resolutionBranchId;
       if (Array.isArray(parsed.errorMessages)) {
         errorMessages = parsed.errorMessages.filter(
           (message): message is string => typeof message === 'string',
@@ -259,6 +286,7 @@ async function failure(response: Response): Promise<SessionCommandFailure> {
     status: response.status,
     errorMessages,
     errorCode,
+    ...(resolutionBranchId ? { resolutionBranchId } : {}),
     retryAfterSeconds: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
     bffError: response.headers.get('x-loto-bff-error'),
   };

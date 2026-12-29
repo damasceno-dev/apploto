@@ -81,36 +81,130 @@ public class GetTimeEntryBalanceSummaryUseCase(
         // Capture the branch-local clock once for the whole report (NOT per row, NOT per
         // operator) so every operator's live-running recompute shares one consistent "now".
         var branchLocalNow = branchClock.LocalBusinessDateTime(branchClock.UtcNow());
+        var includeHourBanks = branchUser.Role is Role.Manager or Role.Admin;
+        var bankHistory = includeHourBanks
+            ? await hourBankReader.LoadHistory(branchUser.BranchId, ct)
+            : null;
 
         // M11 Phase 6: the shared projector is the one computation behind this report, the monthly financial report
-        // and the management overview.
-        var operators = branchWide
-            ? await timeEntryBalanceProjector.BuildBranchWide(branchUser.BranchId, request.DateFrom, request.DateTo, branchLocalNow, ct)
-            : [await timeEntryBalanceProjector.BuildForOperator(branchUser.BranchId, targetOperator!, request.DateFrom, request.DateTo, branchLocalNow, ct)];
-
-        var bankHistory = branchUser.Role is Role.Manager or Role.Admin
-            ? await hourBankReader.LoadHistory(branchUser.BranchId, ct) : null;
+        // and the management overview. For branch-wide Manager/Admin reads, load policies, operators and time entries
+        // once over the envelope covering both the requested window and any hour-bank opening anchor so hour-bank
+        // reconstruction never falls back to N+1 queries per operator.
+        List<ResponseTimeEntryBalanceOperatorJson> operators;
         List<ResponseHourBankJson>? hourBanks = null;
-        if (branchUser.Role is Role.Manager or Role.Admin)
+
+        if (branchWide && includeHourBanks)
         {
+            var cutoff = branchLocalNow.Date;
+            var bankTo = request.DateTo < cutoff ? request.DateTo : cutoff;
+            var windowFrom = request.DateFrom;
+            var windowTo = request.DateTo;
+            if (bankHistory is { Count: > 0 })
+            {
+                foreach (var entry in bankHistory)
+                {
+                    if (entry.Kind == HourBankEntryKind.Opening && entry.PreviousId == null &&
+                        entry.PostedOn <= bankTo && entry.SourceDate <= bankTo && entry.SourceDate < windowFrom)
+                    {
+                        windowFrom = entry.SourceDate;
+                    }
+                }
+            }
+
+            var (policies, entriesByOperator) = await timeEntryBalanceProjector.LoadBranchAttendanceWindow(
+                branchUser.BranchId, windowFrom, windowTo, ct);
+            var activeOperators = await operatorsRepository.ListActiveByBranchId(branchUser.BranchId, ct);
+            var expandedWindow = windowFrom != request.DateFrom || windowTo != request.DateTo;
+
+            // Compute each operator's days ONCE over the loaded envelope, then slice in memory for both
+            // the requested period summary and any hour-bank carry-over window (never runs Calculate twice).
+            var fullSummaries = timeEntryBalanceProjector.BuildBranchWideFromPreloaded(
+                activeOperators, windowFrom, windowTo, entriesByOperator, policies, branchLocalNow,
+                filterToDateRange: false);
+            var fullSummaryById = fullSummaries.ToDictionary(s => s.OperatorId);
+
+            if (!expandedWindow)
+            {
+                operators = fullSummaries;
+            }
+            else
+            {
+                var activeIds = activeOperators.Select(op => op.Id).ToHashSet();
+                operators = fullSummaries
+                    .Select(s => TimeEntryBalanceProjector.SliceOperatorSummary(s, request.DateFrom, request.DateTo))
+                    .Where(s => activeIds.Contains(s.OperatorId) || s.Days.Count > 0)
+                    .ToList();
+            }
+
+            var allBranchOperators = await operatorsRepository.ListByBranchIdAsNoTracking(branchUser.BranchId, ct) ?? [];
+            var operatorsById = allBranchOperators.ToDictionary(op => op.Id);
+            foreach (var activeOp in activeOperators ?? [])
+                operatorsById.TryAdd(activeOp.Id, activeOp);
+
+            async Task<Operator?> ResolveOperator(Guid operatorId)
+            {
+                if (operatorsById.TryGetValue(operatorId, out var found))
+                    return found;
+                var loaded = await operatorsRepository.GetByIdAndBranchIdAsNoTracking(operatorId, branchUser.BranchId, ct);
+                if (loaded is not null)
+                    operatorsById[operatorId] = loaded;
+                return loaded;
+            }
+
+            ResponseTimeEntryBalanceOperatorJson GetOrSliceForHourBank(Operator person, DateTime start, DateTime to)
+            {
+                if (fullSummaryById.TryGetValue(person.Id, out var computed))
+                    return TimeEntryBalanceProjector.SliceOperatorSummary(computed, start, to);
+                var personEntries = entriesByOperator.GetValueOrDefault(person.Id, []);
+                return timeEntryBalanceProjector.BuildForOperatorFromPreloaded(
+                    person, start, to, personEntries, policies, branchLocalNow);
+            }
+
             hourBanks = [];
             foreach (var summary in operators)
             {
-                var person = targetOperator ?? await operatorsRepository.GetByIdAndBranchIdAsNoTracking(summary.OperatorId, branchUser.BranchId, ct);
+                var person = await ResolveOperator(summary.OperatorId);
                 if (person != null)
-                    hourBanks.Add(await hourBankReader.Read(branchUser.BranchId, person, request.DateFrom, request.DateTo,
-                        branchLocalNow.Date, branchLocalNow, 1, 200, ct, summary, bankHistory));
+                {
+                    hourBanks.Add(await hourBankReader.Read(
+                        branchUser.BranchId, person, request.DateFrom, request.DateTo,
+                        cutoff, branchLocalNow, 1, 200, ct, summary, bankHistory,
+                        (start, to) => GetOrSliceForHourBank(person, start, to)));
+                }
+            }
+
+            if (bankHistory is not null)
+            {
+                foreach (var personId in bankHistory.Where(r => r.PostedOn <= cutoff).Select(r => r.OperatorId).Distinct())
+                {
+                    if (hourBanks.Any(h => h.OperatorId == personId)) continue;
+                    var person = await ResolveOperator(personId);
+                    if (person != null)
+                    {
+                        hourBanks.Add(await hourBankReader.Read(
+                            branchUser.BranchId, person, request.DateFrom, request.DateTo,
+                            cutoff, branchLocalNow, 1, 200, ct, branchEntries: bankHistory,
+                            preloadedAttendance: (start, to) => GetOrSliceForHourBank(person, start, to)));
+                    }
+                }
             }
         }
-        if (branchWide && hourBanks != null)
+        else
         {
-            foreach (var personId in bankHistory!.Where(r => r.PostedOn <= branchLocalNow.Date).Select(r => r.OperatorId).Distinct())
+            operators = branchWide
+                ? await timeEntryBalanceProjector.BuildBranchWide(branchUser.BranchId, request.DateFrom, request.DateTo, branchLocalNow, ct)
+                : [await timeEntryBalanceProjector.BuildForOperator(branchUser.BranchId, targetOperator!, request.DateFrom, request.DateTo, branchLocalNow, ct)];
+
+            if (includeHourBanks)
             {
-                if (hourBanks.Any(h => h.OperatorId == personId)) continue;
-                var person = await operatorsRepository.GetByIdAndBranchIdAsNoTracking(personId, branchUser.BranchId, ct);
-                if (person != null)
-                    hourBanks.Add(await hourBankReader.Read(branchUser.BranchId, person, request.DateFrom, request.DateTo,
-                        branchLocalNow.Date, branchLocalNow, 1, 200, ct, branchEntries: bankHistory));
+                hourBanks = [];
+                foreach (var summary in operators)
+                {
+                    var person = targetOperator ?? await operatorsRepository.GetByIdAndBranchIdAsNoTracking(summary.OperatorId, branchUser.BranchId, ct);
+                    if (person != null)
+                        hourBanks.Add(await hourBankReader.Read(branchUser.BranchId, person, request.DateFrom, request.DateTo,
+                            branchLocalNow.Date, branchLocalNow, 1, 200, ct, summary, bankHistory));
+                }
             }
         }
         return new ResponseTimeEntryBalanceSummaryJson

@@ -1,15 +1,15 @@
 import type { RequestOperateBranchJson } from '@loto/api';
 import { clearDraft, loadDraft, saveDraft } from '@/client/drafts/draft-store';
-import { deviceStorage, sha256Hex, type StoragePartition } from '@/client/storage/partition';
+import { deviceStorage, principalKey, type StoragePartition } from '@/client/storage/partition';
 
 /**
- * Plataforma's device memory, in the platform operator's identity scope (the hashed e-mail; the
+ * Plataforma's device memory, in the platform operator's identity scope (the hashed UUID and e-mail; the
  * fixed `plataforma` segment stands where a branch id would). Three records: the wizard's input,
  * the frozen submission (request id and payload, kept like an idempotency key until a definite
  * answer) and the device-local list of onboardings created or looked up here (gap AB).
  */
-export async function platformPartition(email: string): Promise<StoragePartition> {
-  return { userKey: await sha256Hex(email), branchId: 'plataforma' };
+export async function platformPartition(userId: string, email: string): Promise<StoragePartition> {
+  return { userKey: await principalKey(userId, email), branchId: 'plataforma' };
 }
 
 export interface WizardInput {

@@ -10,6 +10,7 @@ import {
   postBranchSession,
   postInvitationRegister,
   postUserChangePassword,
+  postUserDeleteAccount,
   postUserGoogleChallenge,
   postUserGoogleSignIn,
   postUserLogin,
@@ -18,6 +19,7 @@ import {
   putUserProfile,
   type ApiClient,
   type RequestChangePasswordJson,
+  type RequestDeleteAccountJson,
   type RequestGoogleSignInJson,
   type RequestRegisterInvitationJson,
   type RequestUpdateProfileJson,
@@ -50,6 +52,10 @@ export interface AuthBackend {
   registerInvitation(
     body: RequestRegisterInvitationJson,
   ): Promise<BackendResult<ResponseUserLoginJson>>;
+  deleteAccount(
+    identityToken: string,
+    body: RequestDeleteAccountJson,
+  ): Promise<BackendResult<void>>;
   changePassword(
     identityToken: string,
     body: RequestChangePasswordJson,
@@ -107,6 +113,8 @@ export function createAuthBackend(config: AuthBackendConfig): AuthBackend {
     googleChallenge: () => settle(postUserGoogleChallenge({ client: client(null) })),
     googleSignIn: (body) => settle(postUserGoogleSignIn(body, { client: client(null) })),
     registerInvitation: (body) => settle(postInvitationRegister(body, { client: client(null) })),
+    deleteAccount: (identityToken, body) =>
+      settle(postUserDeleteAccount(body, { client: client(identityToken) })),
     changePassword: (identityToken, body) =>
       settle(postUserChangePassword(body, { client: client(identityToken) })),
     profile: (identityToken) => settle(getUserProfile({ client: client(identityToken) })),

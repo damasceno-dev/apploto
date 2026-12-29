@@ -9,7 +9,11 @@ compose=infra/docker-compose.prod.yml
 args=(--compose-file "$compose" --compose-project "$project")
 db="conferencia_$(openssl rand -hex 10)"
 postgres() {
-  docker compose --env-file "$file" -f "$compose" -p "$project" exec -T postgres "$@"
+  if grep -q '^SERVER_SECURITY_MAIL_PASSWORD=' "$file"; then
+    docker compose --env-file "$file" -f "$compose" -p "$project" exec -T postgres "$@"
+  else
+    SERVER_SECURITY_MAIL_PASSWORD="" docker compose --env-file "$file" -f "$compose" -p "$project" exec -T postgres "$@"
+  fi
 }
 backup=$(infra/scripts/backup-db.sh "$file" "${args[@]}" --print-path)
 cleanup() {

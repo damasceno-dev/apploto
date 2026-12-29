@@ -75,7 +75,9 @@ export async function proxy(request: NextRequest) {
   if (decision.kind === 'redirect') {
     const response = NextResponse.redirect(new URL(decision.to, request.url));
     const intentPath =
-      decision.holdIntent && request.method === 'GET' && !isPrefetch(request)
+      (decision.holdIntent || pathname === '/conta/excluir') &&
+      request.method === 'GET' &&
+      !isPrefetch(request)
         ? validateIntentPath(pathname + request.nextUrl.search, { fixtures })
         : null;
     const intent: CookieWrite[] =
@@ -150,5 +152,5 @@ function forbiddenPage(messages: readonly string[]): string {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|bff/).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|[.]well-known/|bff/).*)'],
 };

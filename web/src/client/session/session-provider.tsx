@@ -1,4 +1,6 @@
 'use client';
+import { retirePartition } from '../storage/partition';
+import { migrateRecords } from '../storage/account-records';
 
 import {
   createContext,
@@ -28,6 +30,13 @@ export const beforeGateEvent = 'loto:before-gate';
 /** This tab has confirmed an exit; scoped work must stop before navigation begins. */
 export const scopeExitEvent = 'loto:scope-exit';
 const identityChannelName = 'loto-session';
+export function announceDeletion(hash: string) {
+  retirePartition(hash);
+  if (typeof BroadcastChannel === 'undefined') return;
+  const peers = new BroadcastChannel(identityChannelName);
+  peers.postMessage({ type: 'account-deleted', hash });
+  peers.close();
+}
 const branchChannelName = 'loto-branch';
 
 export interface SessionApi {
@@ -60,6 +69,9 @@ export interface SessionApi {
     readonly password: string;
   }) => Promise<SessionCommandResult>;
   /** Alterar senha: success ends every session of the account, in every tab. */
+  readonly deleteAccount: (
+    body: import('@loto/api').RequestDeleteAccountJson,
+  ) => Promise<SessionCommandResult>;
   readonly changePassword: (current: string, next: string) => Promise<SessionCommandResult>;
   /** Minha conta: read the profile, or change the name; every tab's shell follows. */
   readonly profile: (name?: string, signal?: AbortSignal) => Promise<ProfileResult>;
@@ -170,7 +182,15 @@ export function SessionProvider({ initial, fixtures, children }: SessionProvider
     if (typeof BroadcastChannel === 'undefined') return;
     const opened = new BroadcastChannel(identityChannelName);
     channel.current = opened;
-    opened.onmessage = () => void reread(false);
+    opened.onmessage = (event) => {
+      if (event?.data?.type === 'account-deleted' && typeof event.data.hash === 'string') {
+        retirePartition(event.data.hash);
+        // Entrar can itself announce receipt confirmation. An anonymous tab has
+        // no authority to refresh and must keep its confirmation mounted.
+        if (currentScope.current === null) return;
+      }
+      void reread(false);
+    };
     return () => {
       opened.close();
       channel.current = null;
@@ -232,6 +252,11 @@ export function SessionProvider({ initial, fixtures, children }: SessionProvider
       const { mine, declared } = begin();
       try {
         const result = await run(declared);
+        if (result.ok && result.snapshot.user?.legacyDeviceOwner) {
+          // Never undo a successful login on a storage failure. The original is
+          // retained, and deletion checks it again before any proof is sent.
+          await migrateRecords(result.snapshot.user).catch(() => undefined);
+        }
         settle(mine, result.ok ? result.snapshot : null);
         return result;
       } catch (error) {
@@ -288,6 +313,15 @@ export function SessionProvider({ initial, fixtures, children }: SessionProvider
       googleSignIn: (input) => command((declared) => sessionClient.googleSignIn(input, declared)),
       registerInvitation: (input) =>
         command((declared) => sessionClient.registerInvitation(input, declared)),
+      deleteAccount: (body) =>
+        command(async (declared) => {
+          const result = await sessionClient.deleteAccount(body, declared);
+          if (result.ok && currentScope.current === declared) {
+            window.dispatchEvent(new Event(beforeGateEvent));
+            window.dispatchEvent(new CustomEvent(scopeExitEvent, { detail: { branchId: null } }));
+          }
+          return result;
+        }),
       changePassword: async (current, next) => {
         const { mine, declared } = begin();
         try {
@@ -482,6 +516,7 @@ export function BranchSessionProvider({ branchId, initial, children }: BranchSes
       logout: root.logout,
       googleSignIn: root.googleSignIn,
       registerInvitation: root.registerInvitation,
+      deleteAccount: root.deleteAccount,
       changePassword: root.changePassword,
       profile: root.profile,
     };

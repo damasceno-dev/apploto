@@ -560,6 +560,13 @@ export async function startStack(): Promise<string> {
   const webEnv = {
     ...process.env,
     LOTO_API_BASE_URL: apiUrl,
+    LOTO_COMPANY_NAME: 'Lotero Testes',
+    LOTO_COMPANY_ADDRESS: 'Rua de Testes, 1',
+    LOTO_COMPANY_CNPJ: '00.000.000/0001-00',
+    LOTO_SUPPORT_EMAIL: 'suporte@example.invalid',
+    LOTO_APPLE_TEAM_ID: 'ABCDE12345',
+    LOTO_APPLE_BUNDLE_IDS: 'com.example.lotero.development',
+    LOTO_ANDROID_APPS: 'com.example.lotero.development,' + Array(32).fill('AB').join(':'),
     LOTO_WEB_E2E_FIXTURES: '1',
     NEXT_TELEMETRY_DISABLED: '1',
   };

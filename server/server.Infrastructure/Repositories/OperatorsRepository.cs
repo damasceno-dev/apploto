@@ -52,6 +52,15 @@ internal class OperatorsRepository(ServerDbContext dbContext) : IOperatorsReposi
             .ToListAsync(ct);
     }
 
+    public async Task<IReadOnlyList<Operator>> ListByBranchIdAsNoTracking(Guid branchId, CancellationToken ct = default)
+    {
+        return await dbContext.Operators
+            .AsNoTracking()
+            .Where(op => op.BranchId == branchId && op.Branch.Active)
+            .OrderBy(op => op.Name)
+            .ToListAsync(ct);
+    }
+
     public async Task<Operator?> GetActiveLinkedByUserIdAndBranchIdAsNoTracking(
         Guid userId,
         Guid branchId,

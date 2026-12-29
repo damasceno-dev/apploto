@@ -16,6 +16,7 @@
     <ItemGroup>
       <ProjectReference Include="..\..\server.API\server.API.csproj" />
       <ProjectReference Include="..\..\server.Cli\server.Cli.csproj" ReferenceOutputAssembly="false" />
+      <ProjectReference Include="..\CapacityTool\CapacityTool.csproj" />
       <ProjectReference Include="..\CommonTestUtilities\CommonTestUtilities.csproj" />
     </ItemGroup>
 

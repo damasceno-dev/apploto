@@ -157,7 +157,11 @@ public sealed class M95OpeningSideInflowsMigrationTest : IAsyncLifetime
         var user = new User { Name = "Reviewer", Email = "reviewer@example.invalid", Password = "unused" };
         var fee = new Product { BranchId = branch.Id, Name = "Renamed fee" };
         var date = new DateTime(2026, 9, 10);
-        db.AddRange(branch, user, fee);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "Users" ("Id", "Name", "Email", "Password", "CreatedAt", "Active")
+            VALUES ({user.Id}, {user.Name}, {user.Email}, {user.Password}, now(), true)
+            """);
+        db.AddRange(branch, fee);
         await db.SaveChangesAsync();
         // Previous schema deliberately lacks the P7 threshold column; seed only its real columns.
         var settingId = Guid.NewGuid();

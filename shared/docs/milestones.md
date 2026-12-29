@@ -385,6 +385,12 @@ Server delivery and essential migration/SMTP/setup guidance for the M8 regenerat
 **Not claimed here:** Hermes/Metro and Next behavior (proved by Web/Mobile M1/M2). `Scalar.AspNetCore` floats (`Version="*"`) on the server — a restore-reproducibility risk owned by the server.
 ---
 
+### Account deletion contract compatibility · v71–v72
+
+- [x] v72 adds optional LegacyDeviceOwner, RecipientErased and ResolutionBranchId and names INVITATION_TARGET_UNAVAILABLE. Release export and clean generation matched, API 109/109 and core 325/325 passed.
+
+- [x] Generated identity deletion, anonymous receipt lookup and four refusal codes. Release export matches 170 paths, 213 operations and 386 schemas. Clean generation matches all 542 files. Header-boundary tests cover 222 separated sites and zero lossy merges. API 109/109 and core 325/325 passed, with typecheck, lint and formatting green.
+
 ## Milestone 3 — Core Helpers
 
 **Goal:** Deliver the pure TypeScript formatting, parsing, identifier validation and enum-label helpers shared by web and mobile.

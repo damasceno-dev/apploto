@@ -106,6 +106,7 @@ public sealed class OperateBranchUseCase(
     public static ResponseOperatedOnboardingJson Map(OperatedOnboarding record, DateTime now) => new()
     {
         RequestId = record.RequestId, BranchId = record.BranchId, BranchName = record.Branch.Name,
+        RecipientErased = record.OwnerInvitation.Email == Invitation.ErasedRecipient,
         OwnerInvitationId = record.OwnerInvitationId, OwnerEmail = record.OwnerInvitation.Email,
         OwnerInvitationStatus = record.OwnerInvitation.Status == InvitationStatus.Pending && record.OwnerInvitation.ExpiresAt <= now
             ? InvitationStatus.Expired : record.OwnerInvitation.Status,

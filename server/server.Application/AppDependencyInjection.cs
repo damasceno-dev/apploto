@@ -342,6 +342,8 @@ public static class AppDependencyInjection
         services.AddScoped<server.Application.UseCases.Users.Google.GoogleSignInUseCase>();
         services.AddScoped<server.Application.UseCases.Users.GetProfile.GetUserProfileUseCase>();
         services.AddScoped<server.Application.UseCases.Users.UpdateProfile.UpdateUserProfileUseCase>();
+        services.AddScoped<server.Application.UseCases.Users.DeleteAccount.DeleteAccountUseCase>();
+        services.AddScoped<server.Application.UseCases.Users.DeleteAccount.ReadDeletionReceiptUseCase>();
         services.AddScoped<server.Application.UseCases.Users.ChangePassword.ChangeUserPasswordUseCase>();
         services.AddScoped<server.Application.UseCases.Users.Logout.LogoutUserUseCase>();
         services.AddScoped<server.Application.UseCases.Users.ForgotPassword.ForgotUserPasswordUseCase>();

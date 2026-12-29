@@ -10,6 +10,10 @@ const port = Number(process.env.LOTO_WEB_STYLEGUIDE_PORT ?? 3477);
 const env = {
   ...process.env,
   LOTO_WEB_STYLEGUIDE: '1',
+  LOTO_COMPANY_NAME: 'Lotero Testes',
+  LOTO_COMPANY_ADDRESS: 'Rua de Testes, 1',
+  LOTO_COMPANY_CNPJ: '00.000.000/0001-00',
+  LOTO_SUPPORT_EMAIL: 'suporte@example.invalid',
   LOTO_API_BASE_URL: 'http://127.0.0.1:59999',
   NEXT_TELEMETRY_DISABLED: '1',
 };

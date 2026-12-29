@@ -35,6 +35,8 @@ public sealed class ReissueInvitationUseCase(
             if (invitation.Status == InvitationStatus.Accepted)
                 throw new ConflictException(ResourcesErrorMessages.INVITATION_ALREADY_ACCEPTED);
             // A cancellation is final: a reissue never revives it (a new invitation can still be sent).
+            if (invitation.Email == Invitation.ErasedRecipient)
+                throw new ConflictException(ResourcesErrorMessages.INVITATION_TARGET_UNAVAILABLE);
             if (invitation.CancelledAt is not null)
                 throw new ConflictException(ResourcesErrorMessages.INVITATION_CANCELLED);
             var other = await onboarding.GetPendingInvitation(actor.BranchId, invitation.Email);

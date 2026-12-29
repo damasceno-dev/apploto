@@ -47,8 +47,15 @@ public class GetFiadoAgingUseCaseTest
         ctx.TransactionsRepository = new TransactionsRepositoryBuilder()
             .ListFiadoOpenSalesByBranchIdAsNoTrackingReturns(
                 branchUser.BranchId, null, null, asOfDate, 1, 50, rows)
-            .CountFiadoOpenSalesByBranchIdAsNoTrackingReturns(
-                branchUser.BranchId, null, null, asOfDate, 3)
+            .GetFiadoAgingTotalsByBranchIdAsNoTrackingReturns(
+                branchUser.BranchId, null, null, asOfDate,
+                new FiadoAgingTotals(
+                    [
+                        new AgingDueDateTotalRow(dueDay30, 100m, 1),
+                        new AgingDueDateTotalRow(dueDay31, 200m, 1),
+                        new AgingDueDateTotalRow(dueFuture, 50m, 1)
+                    ],
+                    new DateTime(2025, 1, 1)))
             .Build();
 
         var useCase = CreateUseCase(ctx);
@@ -89,8 +96,14 @@ public class GetFiadoAgingUseCaseTest
         ctx.TransactionsRepository = new TransactionsRepositoryBuilder()
             .ListFiadoOpenSalesByBranchIdAsNoTrackingReturns(
                 branchUser.BranchId, null, null, asOfDate, 1, 50, rows)
-            .CountFiadoOpenSalesByBranchIdAsNoTrackingReturns(
-                branchUser.BranchId, null, null, asOfDate, 2)
+            .GetFiadoAgingTotalsByBranchIdAsNoTrackingReturns(
+                branchUser.BranchId, null, null, asOfDate,
+                new FiadoAgingTotals(
+                    [
+                        new AgingDueDateTotalRow(due90, 100m, 1),
+                        new AgingDueDateTotalRow(due91, 200m, 1)
+                    ],
+                    new DateTime(2025, 1, 1)))
             .Build();
 
         var useCase = CreateUseCase(ctx);
@@ -121,8 +134,11 @@ public class GetFiadoAgingUseCaseTest
         ctx.TransactionsRepository = new TransactionsRepositoryBuilder()
             .ListFiadoOpenSalesByBranchIdAsNoTrackingReturns(
                 branchUser.BranchId, null, null, asOfDate, 1, 50, rows)
-            .CountFiadoOpenSalesByBranchIdAsNoTrackingReturns(
-                branchUser.BranchId, null, null, asOfDate, 1)
+            .GetFiadoAgingTotalsByBranchIdAsNoTrackingReturns(
+                branchUser.BranchId, null, null, asOfDate,
+                new FiadoAgingTotals(
+                    [new AgingDueDateTotalRow(futureDue, 75m, 1)],
+                    new DateTime(2025, 1, 1)))
             .Build();
 
         var useCase = CreateUseCase(ctx);
@@ -164,11 +180,18 @@ public class GetFiadoAgingUseCaseTest
             Arg.Is<int>(v => v == 50),
             Arg.Any<CancellationToken>());
 
-        await ctx.TransactionsRepository.Received(1).CountFiadoOpenSalesByBranchIdAsNoTracking(
+        await ctx.TransactionsRepository.Received(1).GetFiadoAgingTotalsByBranchIdAsNoTracking(
             Arg.Is<Guid>(v => v == branchUser.BranchId),
             Arg.Is<Guid?>(v => v == null),
             Arg.Is<Guid?>(v => v == null),
             Arg.Is<DateTime>(v => v == asOfDate),
+            Arg.Any<CancellationToken>());
+
+        await ctx.TransactionsRepository.DidNotReceive().CountFiadoOpenSalesByBranchIdAsNoTracking(
+            Arg.Any<Guid>(),
+            Arg.Any<Guid?>(),
+            Arg.Any<Guid?>(),
+            Arg.Any<DateTime>(),
             Arg.Any<CancellationToken>());
     }
 
@@ -237,8 +260,11 @@ public class GetFiadoAgingUseCaseTest
         ctx.TransactionsRepository = new TransactionsRepositoryBuilder()
             .ListFiadoOpenSalesByBranchIdAsNoTrackingReturns(
                 branchUser.BranchId, null, null, asOfDate, 2, 3, rows)
-            .CountFiadoOpenSalesByBranchIdAsNoTrackingReturns(
-                branchUser.BranchId, null, null, asOfDate, 7)
+            .GetFiadoAgingTotalsByBranchIdAsNoTrackingReturns(
+                branchUser.BranchId, null, null, asOfDate,
+                new FiadoAgingTotals(
+                    [new AgingDueDateTotalRow(asOfDate.AddDays(-1), 700m, 7)],
+                    new DateTime(2025, 1, 1)))
             .Build();
 
         var useCase = CreateUseCase(ctx);

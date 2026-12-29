@@ -667,33 +667,32 @@ internal class TransactionsRepository(ServerDbContext dbContext) : ITransactions
         if (PageOffset.TryGet(page, pageSize, out var offset) is false)
             return [];
 
-        var rows = BuildOpenChequeRows(branchId, accountId, clientId, cutoff);
-
         // Group key: the plan's origin id, or a standalone cheque row's own id (M11 Phase 4.2). Both are transaction
         // ids and never collide, so ordering by the key keeps the shipped plan order and stays deterministic. A group is
         // open while any of its rows is still outstanding at the cutoff (M9.7 Phase 1).
-        var rawGroups = await rows
-            .GroupBy(r => r.GroupKey)
-            .Where(g => g.Any(r => r.Outstanding > 0))
-            .Select(g => new
-            {
-                GroupKey = g.Key,
-                PlanRowCount = g.Count(r => r.IsPlanRow),
-                OutstandingTotal = g.Sum(r => r.Outstanding),
-                OldestOpenDueDate = g.Where(r => r.Outstanding > 0).Min(r => r.DueDate),
-                OpenRowCount = g.Count(r => r.Outstanding > 0),
-                TotalRowCount = g.Count()
-            })
-            .OrderBy(g => g.OldestOpenDueDate)
-            .ThenBy(g => g.GroupKey)
-            .Skip(offset)
-            .Take(pageSize)
+        var rawGroups = await ReceivableSettlementSql
+            .QueryOpenCheques<OpenChequeGroupSqlRow>(
+                dbContext,
+                """
+                SELECT r."GroupKey",
+                       CAST(COUNT(*) FILTER (WHERE r."IsPlanRow") AS integer) AS "PlanRowCount",
+                       COALESCE(SUM(r."Outstanding"), 0) AS "OutstandingTotal",
+                       MIN(r."DueDate") FILTER (WHERE r."Outstanding" > 0) AS "OldestOpenDueDate",
+                       CAST(COUNT(*) FILTER (WHERE r."Outstanding" > 0) AS integer) AS "OpenRowCount",
+                       CAST(COUNT(*) AS integer) AS "TotalRowCount"
+                FROM cheque_rows r
+                GROUP BY r."GroupKey"
+                HAVING BOOL_OR(r."Outstanding" > 0)
+                ORDER BY MIN(r."DueDate") FILTER (WHERE r."Outstanding" > 0), r."GroupKey"
+                LIMIT {0} OFFSET {1}
+                """,
+                branchId, accountId, clientId, cutoff, pageSize, (long)offset)
             .ToListAsync(ct);
 
         if (rawGroups.Count == 0)
             return [];
 
-        var groupKeys = rawGroups.Select(g => g.GroupKey).ToList();
+        var groupKeys = rawGroups.Select(g => g.GroupKey).ToArray();
 
         // A plan group's identity comes from its origin row; a standalone group's from the row itself.
         var headRows = await dbContext.Transactions
@@ -709,12 +708,9 @@ internal class TransactionsRepository(ServerDbContext dbContext) : ITransactions
 
         var headById = headRows.ToDictionary(t => t.Id);
 
-        // One batched read of the page's outstanding rows (replaces the former per-group sibling reads).
-        var openRows = await rows
-            .Where(r => r.Outstanding > 0 && groupKeys.Contains(r.GroupKey))
-            .OrderBy(r => r.DueDate)
-            .ThenBy(r => r.Id)
-            .Select(r => new { Key = r.GroupKey, r.Id, r.DueDate, r.Value, r.Outstanding })
+        // One batched PK / OriginTransactionId read of the page's outstanding rows (never rescans the whole branch).
+        var openRows = await ReceivableSettlementSql
+            .QueryOpenChequesForGroups(dbContext, branchId, accountId, clientId, cutoff, groupKeys)
             .ToListAsync(ct);
 
         var openRowsByKey = openRows
@@ -748,10 +744,16 @@ internal class TransactionsRepository(ServerDbContext dbContext) : ITransactions
         Guid branchId, Guid? accountId, Guid? clientId, ReceivableCutoff cutoff, CancellationToken ct = default)
     {
         // An outstanding row always belongs to an open group, so the open rows are exactly the outstanding rows.
-        var rows = await BuildOpenChequeRows(branchId, accountId, clientId, cutoff)
-            .Where(r => r.Outstanding > 0)
-            .GroupBy(r => r.DueDate)
-            .Select(g => new { DueDate = g.Key, Value = g.Sum(r => r.Outstanding), RowCount = g.Count() })
+        var rows = await ReceivableSettlementSql
+            .QueryOpenCheques<OpenChequeDueDateTotalSqlRow>(
+                dbContext,
+                """
+                SELECT r."DueDate", COALESCE(SUM(r."Outstanding"), 0) AS "Value", CAST(COUNT(*) AS integer) AS "RowCount"
+                FROM cheque_rows r
+                WHERE r."Outstanding" > 0
+                GROUP BY r."DueDate"
+                """,
+                branchId, accountId, clientId, cutoff)
             .ToListAsync(ct);
 
         return rows.Select(r => new AgingDueDateTotalRow(r.DueDate, r.Value, r.RowCount)).ToList();
@@ -760,10 +762,22 @@ internal class TransactionsRepository(ServerDbContext dbContext) : ITransactions
     public async Task<int> CountOpenChequeGroupsByBranchIdAsNoTracking(
         Guid branchId, Guid? accountId, Guid? clientId, ReceivableCutoff cutoff, CancellationToken ct = default)
     {
-        return await BuildOpenChequeRows(branchId, accountId, clientId, cutoff)
-            .GroupBy(r => r.GroupKey)
-            .Where(g => g.Any(r => r.Outstanding > 0))
-            .CountAsync(ct);
+        var rows = await ReceivableSettlementSql
+            .QueryOpenCheques<IntCountSqlRow>(
+                dbContext,
+                """
+                SELECT CAST(COUNT(*) AS integer) AS "Count"
+                FROM (
+                    SELECT r."GroupKey"
+                    FROM cheque_rows r
+                    GROUP BY r."GroupKey"
+                    HAVING BOOL_OR(r."Outstanding" > 0)
+                ) g
+                """,
+                branchId, accountId, clientId, cutoff)
+            .ToListAsync(ct);
+
+        return rows.Single().Count;
     }
 
     public async Task<IReadOnlyList<UpcomingSettlementRow>> ListUpcomingSettlementsByBranchIdAsNoTracking(
@@ -772,33 +786,26 @@ internal class TransactionsRepository(ServerDbContext dbContext) : ITransactions
         if (PageOffset.TryGet(page, pageSize, out var offset) is false)
             return [];
 
-        var rows = await BuildUpcomingSettlementQuery(branchId, filter)
-            .OrderBy(r => r.Row.DueDate)
-            .ThenBy(r => r.Row.Date)
-            .ThenBy(r => r.Row.Id)
-            .Skip(offset)
-            .Take(pageSize)
-            .Select(r => new
-            {
-                r.Row.Id,
-                r.Row.OriginTransactionId,
-                r.Row.Date,
-                r.Row.DueDate,
-                r.Row.Value,
-                r.Outstanding,
-                Instrument = r.Row.PostedSettlementInstrument!.Value,
-                r.Row.TransactionTypeId,
-                TransactionTypeName = r.Row.TransactionType.Name,
-                r.Row.AccountId,
-                AccountName = r.Row.Account.Name,
-                r.Row.ClientId,
-                ClientName = r.Row.Client != null ? r.Row.Client.Name : null
-            })
+        var rows = await ReceivableSettlementSql
+            .QueryUpcomingSettlements<UpcomingSettlementSqlRow>(
+                dbContext,
+                """
+                SELECT u."Id", u."OriginTransactionId", u."Date", u."DueDate", u."Value", u."Outstanding",
+                       u."Instrument", u."TransactionTypeId", tt."Name" AS "TransactionTypeName",
+                       u."AccountId", a."Name" AS "AccountName", u."ClientId", c."Name" AS "ClientName"
+                FROM upcoming u
+                INNER JOIN "TransactionTypes" tt ON tt."Id" = u."TransactionTypeId"
+                INNER JOIN "Accounts" a ON a."Id" = u."AccountId"
+                LEFT JOIN "Clients" c ON c."Id" = u."ClientId"
+                ORDER BY u."DueDate", u."Date", u."Id"
+                LIMIT {0} OFFSET {1}
+                """,
+                branchId, filter, pageSize, (long)offset)
             .ToListAsync(ct);
 
         return rows
             .Select(r => new UpcomingSettlementRow(
-                r.Id, r.OriginTransactionId, r.Date, r.DueDate, r.Value, r.Outstanding, r.Instrument,
+                r.Id, r.OriginTransactionId, r.Date, r.DueDate, r.Value, r.Outstanding, (SettlementInstrument)r.Instrument,
                 r.TransactionTypeId, r.TransactionTypeName, r.AccountId, r.AccountName, r.ClientId, r.ClientName))
             .ToList();
     }
@@ -806,12 +813,18 @@ internal class TransactionsRepository(ServerDbContext dbContext) : ITransactions
     public async Task<IReadOnlyList<UpcomingSettlementInstrumentTotalRow>> ListUpcomingSettlementTotalsByBranchIdAsNoTracking(
         Guid branchId, UpcomingSettlementFilter filter, CancellationToken ct = default)
     {
-        var rows = await BuildUpcomingSettlementQuery(branchId, filter)
-            .GroupBy(r => r.Row.PostedSettlementInstrument!.Value)
-            .Select(g => new { Instrument = g.Key, Count = g.Count(), Value = g.Sum(r => r.Outstanding) })
+        var rows = await ReceivableSettlementSql
+            .QueryUpcomingSettlements<UpcomingSettlementInstrumentTotalSqlRow>(
+                dbContext,
+                """
+                SELECT u."Instrument", CAST(COUNT(*) AS integer) AS "Count", COALESCE(SUM(u."Outstanding"), 0) AS "Value"
+                FROM upcoming u
+                GROUP BY u."Instrument"
+                """,
+                branchId, filter)
             .ToListAsync(ct);
 
-        return rows.Select(r => new UpcomingSettlementInstrumentTotalRow(r.Instrument, r.Count, r.Value)).ToList();
+        return rows.Select(r => new UpcomingSettlementInstrumentTotalRow((SettlementInstrument)r.Instrument, r.Count, r.Value)).ToList();
     }
 
     public async Task<IReadOnlyList<MonthlyFinancialRoleRow>> ListMonthlyFinancialRoleRowsByBranchIdAsNoTracking(
@@ -1088,14 +1101,17 @@ internal class TransactionsRepository(ServerDbContext dbContext) : ITransactions
     public async Task<IReadOnlyList<MonthlyTransactionCountRow>> CountByBranchIdAndYearMonthGroupedByDateAndStatusAsNoTracking(
         Guid branchId, int year, int month, CancellationToken ct = default)
     {
+        var monthStart = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Unspecified);
+        var nextMonthStart = monthStart.AddMonths(1);
+
         return await dbContext.Transactions
             .AsNoTracking()
             .Where(t =>
                 t.BranchId == branchId &&
                 t.Active &&
-                t.Date.Year == year &&
-                t.Date.Month == month)
-            .GroupBy(t => new { t.Date.Date, t.Status })
+                t.Date >= monthStart &&
+                t.Date < nextMonthStart)
+            .GroupBy(t => new { t.Date, t.Status })
             .OrderBy(g => g.Key.Date)
             .ThenBy(g => g.Key.Status)
             .Select(g => new MonthlyTransactionCountRow(g.Key.Date, g.Key.Status, g.Count()))
@@ -1131,6 +1147,9 @@ internal class TransactionsRepository(ServerDbContext dbContext) : ITransactions
     public async Task<IReadOnlyList<TerminalActivityPairRow>> ListActiveTerminalActivityPairsByBranchIdAndYearMonthAsNoTracking(
         Guid branchId, int year, int month, CancellationToken ct = default)
     {
+        var monthStart = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Unspecified);
+        var nextMonthStart = monthStart.AddMonths(1);
+
         return await dbContext.Transactions
             .AsNoTracking()
             .Where(transaction =>
@@ -1141,11 +1160,11 @@ internal class TransactionsRepository(ServerDbContext dbContext) : ITransactions
                 // Session-bound rows are covered by their session's own readiness; only unresolved legacy cashbox
                 // rows without a session are orphan activity (§6.21 month lock).
                 transaction.SessionId == null &&
-                transaction.Date.Year == year &&
-                transaction.Date.Month == month)
+                transaction.Date >= monthStart &&
+                transaction.Date < nextMonthStart)
             .GroupBy(transaction => new
             {
-                transaction.Date.Date,
+                transaction.Date,
                 transaction.AccountId,
                 transaction.Account.Name
             })
@@ -1157,100 +1176,6 @@ internal class TransactionsRepository(ServerDbContext dbContext) : ITransactions
                 group.Key.AccountId,
                 group.Key.Name))
             .ToListAsync(ct);
-    }
-
-    // Upcoming settlements (M11 Phase 5, M9.7 Phase 1): rows posted with an instrument (the frozen snapshot, whatever the
-    // type says today), still outstanding at the posted cutoff AsOfDate.
-    private IQueryable<UpcomingSettlementCandidate> BuildUpcomingSettlementQuery(Guid branchId, UpcomingSettlementFilter filter)
-    {
-        var counted = CountedSettlementEvents(new ReceivableCutoff(ReceivableCutoffBasis.Posted, filter.AsOfDate.Date));
-        var query = dbContext.Transactions
-            .AsNoTracking()
-            .Where(t =>
-                t.BranchId == branchId &&
-                t.Active &&
-                t.Status == TransactionStatus.Active &&
-                t.PostedSettlementInstrument != null &&
-                t.PostedSettlementInstrument != SettlementInstrument.None &&
-                t.DueDate <= filter.DueDateTo);
-
-        if (filter.DueDateFrom is { } dueDateFrom)
-            query = query.Where(t => t.DueDate >= dueDateFrom);
-
-        if (filter.AccountId is { } accountId)
-            query = query.Where(t => t.AccountId == accountId);
-
-        if (filter.Instrument is { } instrument)
-            query = query.Where(t => t.PostedSettlementInstrument == instrument);
-
-        return query
-            .Select(t => new UpcomingSettlementCandidate
-            {
-                Row = t,
-                Outstanding = t.Value +
-                    (counted.Where(e => e.ReceivableTransactionId == t.Id).Sum(e => (decimal?)e.OutstandingDelta) ?? 0m)
-            })
-            .Where(r => r.Outstanding > 0);
-    }
-
-    // Open-cheque aging rows (M11 Phase 4.2, M9.7 Phase 1): every installment plan row (shipped definition), plus a
-    // standalone row posted as Cheque, dated on or before the cutoff, each with its outstanding amount at the cutoff.
-    private IQueryable<OpenChequeCandidate> BuildOpenChequeRows(
-        Guid branchId, Guid? accountId, Guid? clientId, ReceivableCutoff cutoff)
-    {
-        var counted = CountedSettlementEvents(cutoff);
-        var query = dbContext.Transactions
-            .AsNoTracking()
-            .Where(t =>
-                t.BranchId == branchId &&
-                t.Active &&
-                t.Status == TransactionStatus.Active &&
-                t.Date <= cutoff.Date &&
-                (t.PostedSettlementInstrument == SettlementInstrument.Cheque ||
-                 t.OriginTransactionId != null && (t.PostedSettlementInstrument == null || t.PostedSettlementInstrument == SettlementInstrument.None)));
-
-        if (accountId is { } selectedAccountId)
-            query = query.Where(t => t.AccountId == selectedAccountId);
-
-        if (clientId is { } selectedClientId)
-            query = query.Where(t => t.ClientId == selectedClientId);
-
-        return query.Select(t => new OpenChequeCandidate
-        {
-            Id = t.Id,
-            GroupKey = t.OriginTransactionId ?? t.Id,
-            IsPlanRow = t.OriginTransactionId != null,
-            DueDate = t.DueDate,
-            Value = t.Value,
-            Outstanding = t.Value +
-                (counted.Where(e => e.ReceivableTransactionId == t.Id).Sum(e => (decimal?)e.OutstandingDelta) ?? 0m)
-        });
-    }
-
-    // The events a cutoff counts (M9.7 Phase 1.2): PostedOn on the financial basis, OccurredOn on the operational one.
-    private IQueryable<SettlementEvent> CountedSettlementEvents(ReceivableCutoff cutoff)
-    {
-        var events = dbContext.SettlementEvents.AsNoTracking();
-        var cutoffDate = cutoff.Date.Date;
-        return cutoff.Basis == ReceivableCutoffBasis.Occurred
-            ? events.Where(e => e.OccurredOn <= cutoffDate)
-            : events.Where(e => e.PostedOn <= cutoffDate);
-    }
-
-    private sealed class OpenChequeCandidate
-    {
-        public Guid Id { get; init; }
-        public Guid GroupKey { get; init; }
-        public bool IsPlanRow { get; init; }
-        public DateTime DueDate { get; init; }
-        public decimal Value { get; init; }
-        public decimal Outstanding { get; init; }
-    }
-
-    private sealed class UpcomingSettlementCandidate
-    {
-        public Transaction Row { get; init; } = null!;
-        public decimal Outstanding { get; init; }
     }
 
     private static IQueryable<Transaction> ApplyFilter(

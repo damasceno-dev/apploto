@@ -67,6 +67,7 @@ fi
 set -a
 # shellcheck disable=SC1090
 source "$ENV_FILE"
+export SERVER_SECURITY_MAIL_PASSWORD="${SERVER_SECURITY_MAIL_PASSWORD:-}"
 set +a
 
 STATE_DIR="${STATE_DIR:-${BACKUP_DIR:-/tmp/loto-deploy-state}/release-state}"

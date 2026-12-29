@@ -1,7 +1,7 @@
 # Lotero — Product Framing (frontend)
 
 <!--
-Synced against loto-specs: v70
+Synced against loto-specs: v72
 -->
 
 > **v70 reconciliation (2026-12-20; independently accepted 2026-12-25):** Deactivated products stay correctable on a close that already counts them until approval and never appear on new closes (gap AA); Managers/Admins cancel pending invitations they may send (gap AC); Plataforma lists every onboarding from the server (gap AB); the invitation preview names the branch by id; refusals a client acts on carry an optional stable `ErrorCode` (decisions read the code, the message stays the server's); Managers/Admins record or move a past shift from the Web (**Registrar turno esquecido**, **Reposicionar turno**); time-entry writers serialize per employee day, so a tap without `If-Match` is never refused as stale. Web M13 delivers these screens; Mobile adopts them in its next lane.
@@ -170,3 +170,13 @@ Manual fiado and cheque obligations can be amended or cancelled with the loaded 
 Re-uploading identical files under the same profile and encoding resumes the existing import. Changing either interpretation for those bytes produces a conflict and preserves the original evidence. Mapping shows the relevant source rows and hides legacy authentication fields. Activation checks the exact preview and current targets, permits one activated cutover per branch, and retains the reviewed legacy lock date as a floor.
 
 The protected import desk is delivered for local Web use. Mobile M11's checklist leads to the existing operational opening proposal for a specific caixa. The retired-product count gap (AA) was resolved in v70: a deactivated product stays correctable on a close that already counts it. Independent review of this reconciliation, real customer data, a native go-live desk and production cutover remain open. [Go-live blueprint](../specs/screens/go-live.md) · [Canonical v68, §§3.35 and 6.28](../../docs/loto-specs.md)
+
+## Account deletion · v72
+
+[DTO] Wrong current passwords and failed deletion proofs use the same limits as sign-in with independent counters. They do not block sign-in. On 429 show the server message and respect Retry-After without automatic replay.
+
+[DTO] When RecipientErased is true, show **Conta excluída** in place of the destination, disable resend and display INVITATION_TARGET_UNAVAILABLE verbatim if a stale view attempts reissue.
+
+[Web] DELETE_LAST_ADMIN supplies ResolutionBranchId. Open /f/{ResolutionBranchId}/gestao/membros even when another branch is selected. Migrate email-only records only for LegacyDeviceOwner. Block unresolved operations, warn about drafts across branches and other devices, then clear this account’s local records only after 204 or a confirmed receipt.
+
+Server M13 separates login erasure from employee records. Only the authenticated person may delete after proof. An inactive pseudonymous user preserves foreign keys. Custody, unresolved handovers and sole administrator or platform authority require resolution first. A subsequent invitation creates a separate principal. The lotérica keeps its employee names, approvals, hours, pay and financial history. Web M14 owns public guidance, privacy and support. Mobile owns its next-batch flow. Owner and legal review remain open.
