@@ -332,7 +332,7 @@ export function StatementScreen() {
   // refusal (a posting date in a locked month, the rate limit) says nothing about the pairs: the same
   // selection can be sent again.
   const refused = confirm.state.phase === 'refused' ? confirm.state.failure : null;
-  if (refused?.kind === 'conflict' && selections.length > 0 && !stale) setStale(true);
+  if (refused?.rereadFirst && selections.length > 0 && !stale) setStale(true);
 
   const shown = statement.data ?? (imported && imported.id === importId ? imported : null);
   const reviews = shown ? reviewLines(shown, proposals) : [];

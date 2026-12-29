@@ -2,13 +2,13 @@
 // emulator through adb + UIAutomator. Maestro's Android search treats off-screen React Native
 // nodes as visible and its fast search swipes do not move this scroll view; here visibility is the
 // node's real on-screen bounds and scrolling uses slow drags. Never resets data or the device.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nativeEnvironment } from './native-environment.mjs';
 import { nativeNodes } from './native-ui.mjs';
-import { imeWindowVisible, keypadOverEditor } from './native-ime.mjs';
+import { imeWindowVisible, keypadOverEditor, readImeDiagnostics } from './native-ime.mjs';
 import { nativeAppId } from './native-app.mjs';
 import { commandSpec } from './native-command-spec.mjs';
 import { ascii, elementOf, hasOverlay, names, overlayScroll } from './native-android-target.mjs';
@@ -54,12 +54,17 @@ const say = (line) => {
   log.push(stamped);
   console.log(stamped);
 };
+const imeDiagnostics = () =>
+  readImeDiagnostics(
+    () => sh('shell', 'dumpsys', 'input_method'),
+    () => spawnSync('sleep', ['0.5']),
+  );
 let bottom = 0;
 // The last dump read (whether an overlay is open is judged from the dump that found the target).
 let lastNodes = [];
 function nodes(anrWaits = 5) {
   // An open keypad covers the lower screen: nothing under it counts as tappable.
-  bottom = imeWindowVisible(sh('shell', 'dumpsys', 'input_method')) ? height * 0.66 : height - 90;
+  bottom = imeWindowVisible(imeDiagnostics()) ? height * 0.66 : height - 90;
   // uiautomator refuses to dump while the screen is still animating (cold start, caret blink), and a
   // "null root node" failure exits 0 without writing: the previous dump is removed first and only a
   // reported dump is read (a stale file would place taps where the screen used to be). Retry.
@@ -548,9 +553,9 @@ async function run(list, depth = 0) {
             // Twice, a moment apart: a Back that reaches the app (no keypad over a focused field)
             // would close an editor or leave the screen.
             sent = false;
-            if (keypadOverEditor(sh('shell', 'dumpsys', 'input_method'))) {
+            if (keypadOverEditor(imeDiagnostics())) {
               await sleep(300);
-              sent = keypadOverEditor(sh('shell', 'dumpsys', 'input_method'));
+              sent = keypadOverEditor(imeDiagnostics());
               if (sent) sh('shell', 'input', 'keyevent', '4');
             }
           } else throw new Error('Unsupported key ' + arg);
@@ -585,7 +590,7 @@ async function run(list, depth = 0) {
           break;
         case 'hideKeyboard': {
           // Only while the keypad is open over a focused field: otherwise Back would navigate away.
-          const open = keypadOverEditor(sh('shell', 'dumpsys', 'input_method'));
+          const open = keypadOverEditor(imeDiagnostics());
           if (open) sh('shell', 'input', 'keyevent', '4');
           result.ran = { hid: !!open };
           break;

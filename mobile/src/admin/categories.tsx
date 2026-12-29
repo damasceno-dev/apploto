@@ -7,13 +7,22 @@ import {
   MonthlyFinancialRole,
   SettlementInstrument,
   SettlementRule,
+  getCategory,
   getCategoryCategoryId,
+  getTransactionType,
   getTransactionTypeTransactionTypeId,
   type Direction,
   type ResponseCategoryJson,
   type ResponseTransactionTypeJson,
   type TransactionTypeSystemRole,
 } from '@loto/api';
+import {
+  LostCreateNotice,
+  beforeSend,
+  readLostCreate,
+  matchingIds,
+  type LostCreateReading,
+} from '@/data/lost-create';
 import {
   useDeleteCategoryCategoryId,
   useDeleteTransactionTypeTransactionTypeId,
@@ -396,6 +405,9 @@ function CategoryEditor({
   const create = usePostCategory({ request: { client } });
   const update = usePutCategoryCategoryId({ request: { client } });
   const [saved, setSaved] = useState(false);
+  const [found, setFound] = useState<LostCreateReading | null>(null);
+  /** Categories with this name right before a create left (a lost answer's baseline). */
+  const before = useRef<ReadonlySet<string> | null>(null);
   // A create closes once a reread succeeds; a rename stays open showing its receipt.
   const written = useConfirmedWrite(command, onClose);
   const draft = useAdminDraft(
@@ -422,6 +434,14 @@ function CategoryEditor({
     const candidate = inputRef.current;
     void command.run(
       async () => {
+        if (!category) {
+          before.current = matchingIds(
+            (await beforeSend(() => getCategory({ client }))).data.items,
+            (c) => c.name.trim() === candidate.name.trim(),
+            (c) => c.id,
+          );
+          setFound(null);
+        }
         const result = category
           ? await update.mutateAsync({ categoryId: category.id, data: { name: candidate.name } })
           : await create.mutateAsync({
@@ -499,14 +519,27 @@ function CategoryEditor({
           command={command}
           receipt="Categoria salva no servidor."
           reconcile={() =>
-            void refetch()
-              .then(() => {
-                command.clear();
-                written.recovered();
-              })
-              .catch(() => undefined)
+            void (async () => {
+              if (!category && command.uncertain && !written.confirmed) {
+                const name = inputRef.current.name.trim();
+                const { data } = await getCategory({ client });
+                setFound(
+                  readLostCreate(
+                    before.current,
+                    data.items,
+                    (c) => c.name.trim() === name,
+                    (c) => c.id,
+                    (c) => c.name,
+                  ),
+                );
+              }
+              await refetch();
+              command.clear();
+              written.recovered();
+            })().catch(() => undefined)
           }
         />
+        <LostCreateNotice reading={found} noun="categoria" testID="category-reconciled" />
         <FormField label="Nome" required>
           <TextField
             testID="category-name"
@@ -577,6 +610,9 @@ function TypeEditor({
   const create = usePostTransactionType({ request: { client } });
   const update = usePutTransactionTypeTransactionTypeId({ request: { client } });
   const [saved, setSaved] = useState(false);
+  const [foundType, setFoundType] = useState<LostCreateReading | null>(null);
+  /** Types with this name right before a create left (a lost answer's baseline). */
+  const typeBefore = useRef<ReadonlySet<string> | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [changed, setChanged] = useState<TypeInput | null>(null);
   const [checking, setChecking] = useState(false);
@@ -608,6 +644,14 @@ function TypeEditor({
     const candidate = inputRef.current;
     void command.run(
       async () => {
+        if (!type) {
+          typeBefore.current = matchingIds(
+            (await beforeSend(() => getTransactionType({ client }))).data.items,
+            (t) => t.name.trim() === candidate.name.trim(),
+            (t) => t.id,
+          );
+          setFoundType(null);
+        }
         const result = type
           ? await update.mutateAsync({ transactionTypeId: type.id, data: typePayload(candidate) })
           : await create.mutateAsync({ data: typeCreatePayload(candidate) });
@@ -734,14 +778,27 @@ function TypeEditor({
           command={command}
           receipt="Tipo de transação salvo no servidor."
           reconcile={() =>
-            void refetch()
-              .then(() => {
-                command.clear();
-                written.recovered();
-              })
-              .catch(() => undefined)
+            void (async () => {
+              if (!type && command.uncertain && !written.confirmed) {
+                const name = inputRef.current.name.trim();
+                const { data } = await getTransactionType({ client });
+                setFoundType(
+                  readLostCreate(
+                    typeBefore.current,
+                    data.items,
+                    (t) => t.name.trim() === name,
+                    (t) => t.id,
+                    (t) => t.name,
+                  ),
+                );
+              }
+              await refetch();
+              command.clear();
+              written.recovered();
+            })().catch(() => undefined)
           }
         />
+        <LostCreateNotice reading={foundType} noun="tipo" testID="type-reconciled" />
         {type ? (
           <AppText testID="type-category-readonly">{`Categoria: ${type.categoryName} (${directionLabels[categories.find((c) => c.id === type.categoryId)?.defaultDirection ?? 'In']}) — não muda depois de criado`}</AppText>
         ) : (

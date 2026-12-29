@@ -16,7 +16,8 @@ import { outcomeUnknown } from '@/data/failures';
 import { UnreadableReceiptError } from '@/data/sent-text';
 import {
   AccountFailure,
-  apiMessage,
+  refusedStatus,
+  refusedWith,
   PasswordFields,
   passwordConsequence,
   recoveryCopy,
@@ -279,7 +280,8 @@ export function ChangePassword({ goBack }: { goBack: () => void }) {
               try {
                 await postUserChangePassword({ currentPassword, newPassword }, { client });
               } catch (error) {
-                currentRefused = apiMessage(error, 401, 'A senha ou o e-mail estão incorretos');
+                // A wrong current password is the change's only definite 401 (it carries no code).
+                currentRefused = refusedStatus(error, 401);
                 if (!outcomeUnknown(error)) throw error;
                 await goToLogin(
                   'Não foi possível confirmar a alteração. Tente entrar com a nova senha.',
@@ -373,8 +375,7 @@ export function ResetPassword({
                   if (current()) route('/entrar');
                 },
                 (error) => {
-                  if (apiMessage(error, 409, 'O código é inválido, expirou ou já foi utilizado.'))
-                    setUnusable(true);
+                  if (refusedWith(error, 'SECURITY_TOKEN_INVALID')) setUnusable(true);
                 },
               );
             }}

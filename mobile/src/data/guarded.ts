@@ -38,7 +38,8 @@ export class GuardedResource {
     } catch (error) {
       const failure = actionFailure(error);
       // No deduplication is invented for guarded/non-idempotent commands.
-      if (failure.kind === 'uncertain' || failure.kind === 'conflict') this.blocked = true;
+      if (failure.kind === 'uncertain' || failure.kind === 'conflict' || failure.rereadFirst)
+        this.blocked = true;
       return { kind: 'failed', failure } as const;
     } finally {
       this.active = false;

@@ -1,3 +1,4 @@
+import { releaseLabel } from '@/config/release';
 import { useRef, useState } from 'react';
 import { Keyboard, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -300,6 +301,9 @@ export function SessionMenu({
           variant="danger"
           onPress={() => void requestLogout()}
         />
+        <AppText variant="helper" tone="muted" testID="app-version">
+          {releaseLabel()}
+        </AppText>
         <DevelopmentTools />
         {logoutConfirmation}
       </Overlay>

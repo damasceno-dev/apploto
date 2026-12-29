@@ -20,10 +20,10 @@ export function accountTransport(state, platform) {
   const control = state.faultProxy.controlUrl;
   const since = new Date().toISOString();
   return {
-    async arm(mode, method, pattern, count = 1, ms) {
+    async arm(mode, method, pattern, count = 1, ms, after, waitMs) {
       const response = await fetch(control + '/arm', {
         method: 'POST',
-        body: JSON.stringify({ client: platform, mode, method, pattern, count, ms }),
+        body: JSON.stringify({ client: platform, mode, method, pattern, count, ms, after, waitMs }),
       });
       assert.equal(response.status, 204);
     },

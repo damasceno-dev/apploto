@@ -433,23 +433,77 @@ describe('Accounts', () => {
     await act(async () => fireEvent.press(screen.getByTestId('account-save')));
     expect(writes(r, '/account/bank', 'POST')).toHaveLength(1);
     await act(async () => fireEvent.press(screen.getByText('Reler contas para conferir')));
+    // The new account may be this attempt's or a colleague's: described, never confirmed.
     expect(
-      await screen.findByText('Contas ativas com este nome: Banco novo (Conta bancária).'),
+      await screen.findByText(
+        'Resultado não confirmado: 1 conta com estes dados apareceu depois do envio.',
+      ),
     ).toBeTruthy();
     expect(screen.getByTestId('account-name').props.value).toBe('Banco novo');
     expect(writes(r, '/account/bank', 'POST')).toHaveLength(1);
   });
+  it.each([
+    [
+      'the request never arrived',
+      false,
+      false,
+      'A releitura não mostra nada novo com estes dados.',
+    ],
+    [
+      'the answer was lost',
+      true,
+      false,
+      'Resultado não confirmado: 1 conta com estes dados apareceu depois do envio.',
+    ],
+    [
+      'a colleague created the same name',
+      false,
+      true,
+      'Resultado não confirmado: 1 conta com estes dados apareceu depois do envio.',
+    ],
+  ])(
+    'a lost create beside an older same-name account: %s — never claimed as saved',
+    async (_case, created, colleague, expected) => {
+      const r = rig();
+      await r.ready();
+      const older = account(8, 'BankAccount', { name: 'Banco repetido' });
+      let list = [...accounts, older];
+      accountServer(r, (path, init) => {
+        if (path === '/account/bank' && init.method === 'POST') {
+          if (created || colleague)
+            list = [...list, account(9, 'BankAccount', { name: 'Banco repetido' })];
+          return created
+            ? response({ errorMessages: [] }, 502)
+            : Promise.reject(new TypeError('offline'));
+        }
+        if (path === '/account' && init.method === 'GET') return response({ accounts: list });
+        return undefined;
+      });
+      await open(r);
+      await press('account-new-BankAccount');
+      fireEvent.changeText(await until(() => screen.getByTestId('account-name')), 'Banco repetido');
+      await act(async () => fireEvent.press(screen.getByTestId('account-save')));
+      expect(await screen.findByText('Resultado não confirmado')).toBeTruthy();
+      await act(async () => fireEvent.press(screen.getByText('Reler contas para conferir')));
+      expect(await screen.findByText(expected)).toBeTruthy();
+      expect(screen.queryByText(/criada no servidor/)).toBeNull();
+      expect(screen.getByTestId('account-editor')).toBeTruthy();
+      expect(writes(r, '/account/bank', 'POST')).toHaveLength(1);
+    },
+  );
   it('a confirmed create keeps its receipt when the reread fails', async () => {
     const r = rig();
     await r.ready();
-    let lists = 0;
+    let posted = false;
     accountServer(r, (path, init) => {
       if (path === '/account' && init.method === 'GET')
-        return ++lists === 1
+        return !posted
           ? response({ accounts })
           : response({ errorMessages: ['Leitura indisponível.'] }, 503);
-      if (path === '/account/bank' && init.method === 'POST')
+      if (path === '/account/bank' && init.method === 'POST') {
+        posted = true;
         return response(account(9, 'BankAccount'), 201);
+      }
       return undefined;
     });
     await open(r);
@@ -467,14 +521,20 @@ describe('Accounts', () => {
     const r = rig();
     await r.ready();
     let lists = 0;
+    let posted = false;
     accountServer(r, (path, init) => {
-      if (path === '/account' && init.method === 'GET')
-        // Initial read, then the follow-up and the first recovery fail; the second recovery succeeds.
-        return ++lists === 2 || lists === 3
+      if (path === '/account' && init.method === 'GET') {
+        // Reads before the create succeed; after it the follow-up and the first recovery fail and
+        // the second recovery succeeds.
+        if (!posted) return response({ accounts });
+        return ++lists === 1 || lists === 2
           ? response({ errorMessages: ['Leitura indisponível.'] }, 503)
           : response({ accounts });
-      if (path === '/account/bank' && init.method === 'POST')
+      }
+      if (path === '/account/bank' && init.method === 'POST') {
+        posted = true;
         return response(account(9, 'BankAccount'), 201);
+      }
       return undefined;
     });
     await open(r);
@@ -484,7 +544,7 @@ describe('Accounts', () => {
     const receipt = 'Conta criada no servidor. A conferência local não foi concluída.';
     expect(await screen.findByText(receipt)).toBeTruthy();
     await act(async () => fireEvent.press(screen.getByText('Reler contas para conferir')));
-    await until(() => expect(lists).toBe(3));
+    await until(() => expect(lists).toBe(2));
     expect(screen.getByText(receipt)).toBeTruthy();
     expect(screen.getByTestId('account-save').props.accessibilityState?.disabled).toBe(true);
     await act(async () => fireEvent.press(screen.getByText('Reler contas para conferir')));
@@ -1027,13 +1087,18 @@ describe('Categories and transaction types', () => {
     const r = rig();
     await r.ready();
     let lists = 0;
+    let posted = false;
     typeServer(r, (path, init) => {
       if (path === '/category' && init.method === 'GET')
-        return ++lists === 2 || lists === 3
-          ? response({ errorMessages: ['Leitura indisponível.'] }, 503)
-          : response({ items: categories });
-      if (path === '/category' && init.method === 'POST')
+        return !posted
+          ? response({ items: categories })
+          : ++lists === 1 || lists === 2
+            ? response({ errorMessages: ['Leitura indisponível.'] }, 503)
+            : response({ items: categories });
+      if (path === '/category' && init.method === 'POST') {
+        posted = true;
         return response({ ...categories[0], id: id(43), name: 'Nova' }, 201);
+      }
       return undefined;
     });
     await open(r);
@@ -1043,7 +1108,7 @@ describe('Categories and transaction types', () => {
     await act(async () => fireEvent.press(screen.getByTestId('category-save')));
     expect(await screen.findByText(/A conferência local não foi concluída/)).toBeTruthy();
     await act(async () => fireEvent.press(screen.getByText('Reler dados para conferir')));
-    await until(() => expect(lists).toBe(3));
+    await until(() => expect(lists).toBe(2));
     expect(screen.getByTestId('category-save').props.accessibilityState?.disabled).toBe(true);
     await act(async () => fireEvent.press(screen.getByText('Reler dados para conferir')));
     await waitFor(() => expect(screen.queryByTestId('category-editor')).toBeNull());
@@ -1135,13 +1200,18 @@ describe('Categories and transaction types', () => {
     const r = rig();
     await r.ready();
     let lists = 0;
+    let posted = false;
     typeServer(r, (path, init) => {
       if (path === '/transaction-type' && init.method === 'GET')
-        return ++lists === 2 || lists === 3
-          ? response({ errorMessages: ['Leitura indisponível.'] }, 503)
-          : response({ items: types });
-      if (path === '/transaction-type' && init.method === 'POST')
+        return !posted
+          ? response({ items: types })
+          : ++lists === 1 || lists === 2
+            ? response({ errorMessages: ['Leitura indisponível.'] }, 503)
+            : response({ items: types });
+      if (path === '/transaction-type' && init.method === 'POST') {
+        posted = true;
         return response(type(53, { name: 'Taxa' }), 201);
+      }
       return undefined;
     });
     await open(r);
@@ -1152,7 +1222,7 @@ describe('Categories and transaction types', () => {
     await act(async () => fireEvent.press(screen.getByTestId('type-save')));
     expect(await screen.findByText(/A conferência local não foi concluída/)).toBeTruthy();
     await act(async () => fireEvent.press(screen.getByText('Reler dados para conferir')));
-    await until(() => expect(lists).toBe(3));
+    await until(() => expect(lists).toBe(2));
     expect(screen.getByTestId('type-save').props.accessibilityState?.disabled).toBe(true);
     await act(async () => fireEvent.press(screen.getByText('Reler dados para conferir')));
     await waitFor(() => expect(screen.queryByTestId('type-editor')).toBeNull());
@@ -1540,7 +1610,7 @@ describe('Branch members and invitations', () => {
     expect(await screen.findByText('Salvar função')).toBeTruthy();
     expect(writes(r, `/branch/users/${member.id}/role`, 'PUT')).toHaveLength(1);
   });
-  it('invitations default to Pendente, show validity and offer no cancel action', async () => {
+  it('invitations default to Pendente, show validity and offer Cancelar convite (v70)', async () => {
     mockParams = { section: 'convites' };
     const r = rig();
     await r.ready();
@@ -1556,8 +1626,9 @@ describe('Branch members and invitations', () => {
       'Operador: Beto',
     );
     expect(screen.getByText('Falha no envio')).toBeTruthy();
-    expect(screen.getAllByText(/Não pode ser cancelado; vale até/).length).toBe(2);
-    expect(screen.queryByText(/Cancelar convite/)).toBeNull();
+    expect(screen.queryByText(/Não pode ser cancelado/)).toBeNull();
+    expect(screen.getByTestId(`invitation-cancel-${id(70)}`)).toBeTruthy();
+    expect(screen.getByTestId(`invitation-cancel-${id(71)}`)).toBeTruthy();
     expect(screen.getByTestId(`invitation-reissue-${id(71)}`)).toBeTruthy();
   });
   it('a failed delivery is reported as failed, never as Convite enviado', async () => {
@@ -1609,6 +1680,45 @@ describe('Branch members and invitations', () => {
     ).toHaveLength(2);
     expect(screen.queryByText(/^Convite enviado/)).toBeNull();
   });
+  it.each([
+    ['Admin', 'Manager', 'Admin'],
+    ['Manager', 'Member', 'Manager'],
+  ] as const)(
+    'a kept %s invitation draft reopened as %s clears the %s role and sends nothing with it',
+    async (before, after, keptRole) => {
+      mockParams = { section: 'convites' };
+      const r = rig();
+      r.role(before);
+      await r.ready();
+      memberServer(r, [{ ...me, role: before }], undefined, before);
+      const first = await open(r);
+      await press('invitation-new');
+      fireEvent.changeText(
+        await until(() => screen.getByTestId('invitation-email')),
+        'guardado@x.invalid',
+      );
+      await press(`invitation-role-${keptRole}`);
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+      first.unmount();
+      r.role(after);
+      memberServer(r, [{ ...me, role: after }], undefined, after);
+      await act(async () => r.engine.selectBranch(branchId));
+      await open(r);
+      if (after === 'Member') {
+        // A Member has no invitation editor: the kept draft is never offered.
+        expect(screen.queryByTestId('invitation-new')).toBeNull();
+      } else {
+        await press('invitation-new');
+        const target = await screen.findByText('Restaurar para revisão');
+        await act(async () => fireEvent.press(target));
+        expect(screen.queryByTestId(`invitation-role-${keptRole}`)).toBeNull();
+        expect(await screen.findByTestId('invitation-role-refused')).toBeTruthy();
+        expect(screen.getByTestId('invitation-send').props.accessibilityState?.disabled).toBe(true);
+        await act(async () => fireEvent.press(screen.getByTestId('invitation-send')));
+      }
+      expect(writes(r, '/invitation', 'POST')).toHaveLength(0);
+    },
+  );
   it('an accepted SMTP delivery is reported without claiming inbox arrival', async () => {
     mockParams = { section: 'convites' };
     const r = rig();
@@ -1656,21 +1766,82 @@ describe('Branch members and invitations', () => {
     expect(await screen.findByText('Resultado não confirmado')).toBeTruthy();
     await act(async () => fireEvent.press(screen.getByText('Reler convites para conferir')));
     expect(await screen.findByTestId('invitation-reconciled')).toBeTruthy();
-    expect(screen.getByText(/Já existe convite pendente para este e-mail/)).toBeTruthy();
+    // An invitation that was already pending before the send is never taken as this attempt's.
+    expect(screen.getByText('A releitura não mostra nada novo com estes dados.')).toBeTruthy();
+    expect(screen.queryByText(/O primeiro envio chegou ao servidor/)).toBeNull();
     expect(writes(r, '/invitation', 'POST')).toHaveLength(1);
   });
+  it.each([
+    [
+      'the request never arrived',
+      false,
+      false,
+      'A releitura não mostra nada novo com estes dados.',
+    ],
+    [
+      'the answer was lost',
+      true,
+      false,
+      'Resultado não confirmado: 1 convite com estes dados apareceu depois do envio.',
+    ],
+    [
+      'a colleague invited the same e-mail',
+      false,
+      true,
+      'Resultado não confirmado: 1 convite com estes dados apareceu depois do envio.',
+    ],
+  ])(
+    'a lost invitation beside an older one for the same e-mail: %s — never claimed as sent',
+    async (_case, created, colleague, expected) => {
+      mockParams = { section: 'convites' };
+      const r = rig();
+      await r.ready();
+      // An older, expired invitation for the same e-mail stays in the list (Todas as situações).
+      let pending = [invitation(80, { email: 'mesmo@x.invalid' })];
+      memberServer(r, [me], (path, init) => {
+        if (path === '/invitation' && init.method === 'POST') {
+          if (created || colleague)
+            pending = [...pending, invitation(81, { email: 'mesmo@x.invalid' })];
+          return created
+            ? response({ errorMessages: [] }, 502)
+            : Promise.reject(new TypeError('offline'));
+        }
+        if (path === '/invitation' && init.method === 'GET')
+          return response({ items: pending, totalCount: pending.length, page: 1, pageSize: 100 });
+        return undefined;
+      });
+      await open(r);
+      await press('invitation-new');
+      fireEvent.changeText(
+        await until(() => screen.getByTestId('invitation-email')),
+        'mesmo@x.invalid',
+      );
+      await press('invitation-role-Member');
+      await act(async () => fireEvent.press(screen.getByTestId('invitation-send')));
+      expect(await screen.findByText('Resultado não confirmado')).toBeTruthy();
+      await act(async () => fireEvent.press(screen.getByText('Reler convites para conferir')));
+      expect(await screen.findByText(expected)).toBeTruthy();
+      expect(screen.queryByText(/Convite registrado no servidor/)).toBeNull();
+      expect(writes(r, '/invitation', 'POST')).toHaveLength(1);
+    },
+  );
   it('recovering a confirmed invitation never issues a second one', async () => {
     mockParams = { section: 'convites' };
     const r = rig();
     await r.ready();
     let lists = 0;
+    let posted = false;
     memberServer(r, [me], (path, init) => {
       if (path === '/invitation' && init.method === 'GET')
-        return ++lists === 2 || lists === 3
-          ? response({ errorMessages: ['Leitura indisponível.'] }, 503)
-          : response({ items: [], totalCount: 0, page: 1, pageSize: 50 });
-      if (path === '/invitation' && init.method === 'POST')
+        return !posted
+          ? response({ items: [], totalCount: 0, page: 1, pageSize: 50 })
+          : ++lists === 1 || lists === 2
+            ? response({ errorMessages: ['Leitura indisponível.'] }, 503)
+            : response({ items: [], totalCount: 0, page: 1, pageSize: 50 });
+      if (path === '/invitation' && init.method === 'POST') {
+        posted = true;
         return response(invitation(76, { email: 'nova@x.invalid' }), 201);
+      }
       return undefined;
     });
     await open(r);
@@ -1683,7 +1854,7 @@ describe('Branch members and invitations', () => {
     await act(async () => fireEvent.press(screen.getByTestId('invitation-send')));
     expect(await screen.findByText(/A conferência local não foi concluída/)).toBeTruthy();
     await act(async () => fireEvent.press(screen.getByText('Reler convites para conferir')));
-    await until(() => expect(lists).toBe(3));
+    await until(() => expect(lists).toBe(2));
     expect(screen.getByTestId('invitation-send').props.accessibilityState?.disabled).toBe(true);
     await act(async () => fireEvent.press(screen.getByText('Reler convites para conferir')));
     await waitFor(() => expect(screen.queryByTestId('invitation-editor')).toBeNull());

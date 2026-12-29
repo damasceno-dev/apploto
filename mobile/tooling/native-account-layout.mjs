@@ -9,22 +9,33 @@ const animationKeys = [
 ];
 
 export const iosKeyboardKey = '^Go:?$';
-export function layoutStages(platform, themes) {
+
+/**
+ * A layout stage names its theme and, optionally, its text size: `dark` is the largest text (the
+ * A22 default), `dark@default` the regular size (N07 captures both).
+ */
+export function stageSetting(stage) {
+  const [theme, size = 'largest'] = String(stage).split('@');
+  assert.ok(['light', 'dark'].includes(theme) && ['largest', 'default'].includes(size));
+  return { theme, size };
+}
+export function layoutStages(platform, themes, keyboard = true) {
   return themes.flatMap((theme) =>
-    platform === 'ios'
+    platform === 'ios' && keyboard
       ? [{ theme, screenshot: `${theme}-login-keyboard` }, { theme }]
       : [{ theme }],
   );
 }
 
-export function verifyLayoutSettings(platform, theme, settings) {
+export function verifyLayoutSettings(platform, stage, settings) {
+  const { theme, size } = stageSetting(stage);
   assert.equal(settings.theme, theme);
   assert.ok(Math.abs(settings.widthDp - 375) < 1);
   if (platform === 'ios') {
-    assert.equal(settings.textSize, largestText);
+    assert.equal(settings.textSize, size === 'largest' ? largestText : 'large');
     assert.equal(settings.reduceMotion, '1');
   } else {
-    assert.equal(settings.textSize, '2.0');
+    assert.equal(settings.textSize, size === 'largest' ? '2.0' : '1.0');
     assert.deepEqual(settings.animations, ['0', '0', '0']);
   }
 }
@@ -74,9 +85,10 @@ export function layoutDevice(platform, target, command, adb) {
     });
     const initial = measure();
     return {
-      configure(theme) {
+      configure(stage) {
+        const { theme, size } = stageSetting(stage);
         ui('appearance', theme);
-        ui('content_size', largestText);
+        ui('content_size', size === 'largest' ? largestText : 'large');
         motionSetting('write', '-bool', 'true');
       },
       measure,
@@ -119,9 +131,10 @@ export function layoutDevice(platform, target, command, adb) {
   const night = readNight();
   const densityOverride = /Override density: (\d+)/.exec(shell('wm', 'density'))?.[1] ?? 'reset';
   return {
-    configure(theme) {
+    configure(stage) {
+      const { theme, size } = stageSetting(stage);
       shell('wm', 'density', String(Math.round((initial.pixels * 160) / 375)));
-      set('system', 'font_scale', '2.0');
+      set('system', 'font_scale', size === 'largest' ? '2.0' : '1.0');
       shell('cmd', 'uimode', 'night', theme === 'dark' ? 'yes' : 'no');
       for (const name of animationKeys) set('global', name, '0');
     },

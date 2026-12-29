@@ -181,6 +181,33 @@ export function isCountInput(value: unknown): value is CountInput {
  * returned are considered — no product is added or reactivated. A close-form field is sent only
  * when its value differs from the acknowledged server value; an untouched field keeps its value.
  */
+type ReviewRow = ResponseDailyCloseReviewJson['items'][number];
+/** A product deactivated after this close saved its count (gap AA, v70): marked, still correctable. */
+export const isDeactivatedRow = (row: ReviewRow) =>
+  !row.isCashVarianceProduct && row.isProductActive === false;
+/** The server says whether this row may be corrected now (v70); an older server: the close decides. */
+export const rowEditable = (
+  review: Pick<ResponseDailyCloseReviewJson, 'allowedActions'>,
+  row: ReviewRow,
+) => review.allowedActions.canSaveCount && row.isEditable !== false && !row.isCashVarianceProduct;
+/** True when the server publishes which products are active (v70); false for an older server. */
+export const reviewMarksProducts = (review: Pick<ResponseDailyCloseReviewJson, 'items'>) =>
+  review.items.every((row) => row.isCashVarianceProduct || row.isProductActive != null);
+/**
+ * Deactivated rows that can still be corrected and are left blank. Leaving one out keeps its saved
+ * count on the server, so a blank would look like a removal that does not happen: the save waits.
+ */
+export function blankDeactivatedRows(
+  review: Pick<ResponseDailyCloseReviewJson, 'items' | 'allowedActions'>,
+  input: Pick<CountInput, 'items'>,
+): ReviewRow[] {
+  return review.items.filter(
+    (row) =>
+      isDeactivatedRow(row) &&
+      rowEditable(review, row) &&
+      (input.items[row.productId] ?? '') === '',
+  );
+}
 export function countRequest(
   review: Pick<ResponseDailyCloseReviewJson, 'items'>,
   input: CountInput,

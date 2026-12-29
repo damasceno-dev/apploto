@@ -1,3 +1,4 @@
+import { displayBrl } from '@/data/money';
 import { useEffect, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@loto/api';
@@ -70,8 +71,13 @@ export function ManagerGate({ children }: { children: ReactNode }) {
 export const money = (value: number | null | undefined) => {
   if (value === null || value === undefined) return '—';
   if (isWireMoney(value)) return value < 0 ? formatSignedBrlWire(value) : formatBrlWire(value);
-  const exact = String(Math.abs(value)).replace('.', ',');
-  return `${value < 0 ? '\u2212' : ''}R$\u00a0${exact}`;
+  // A server mean with more than two decimals: BRL, rounded to cents for display only.
+  try {
+    return displayBrl(value);
+  } catch {
+    const exact = String(Math.abs(value)).replace('.', ',');
+    return `${value < 0 ? '\u2212' : ''}R$\u00a0${exact}`;
+  }
 };
 export const day = (value: string) => {
   const part = calendarPart(value);

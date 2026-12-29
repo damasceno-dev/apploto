@@ -87,9 +87,10 @@ export function ReceiptScreen() {
     const reread = await receipt.refetch();
     setRereadFailed(reread.isError);
   });
-  // Refused because the receipt changed: what is there now is read at once, for the review.
+  // Refused about the receipt's state (the server sends BANKING_STATE_CONFLICT without a code): what
+  // is there now is read at once, for the review.
   const { refetch } = receipt;
-  const conflict = intent.state.phase === 'refused' && intent.state.failure.kind === 'conflict';
+  const conflict = intent.state.phase === 'refused' && !!intent.state.failure.rereadFirst;
   useEffect(() => {
     if (conflict) void refetch();
   }, [conflict, refetch]);

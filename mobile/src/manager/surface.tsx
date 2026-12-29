@@ -5,10 +5,11 @@ import { Notice, Skeleton } from '@/ui';
 import { ManagerGate, useManagerScopeTeardown } from './common';
 import { QueueScreen } from './queue';
 import { ReviewScreen } from './review';
+import { PastShiftDeclare, PastShiftRearrange } from './past-shift';
 
-const surfaces = ['queue', 'approval'] as const;
+const surfaces = ['queue', 'approval', 'past-shift-new', 'past-shift-move'] as const;
 export type ManagerSurfaceKey = (typeof surfaces)[number];
-/** The Mobile M7 destinations (Fila de trabalho and Conferência do fechamento). */
+/** The Mobile M7 destinations (Fila, Conferência) and the v70 past-shift screens. */
 export function isManagerSurface(key: DestinationKey): key is ManagerSurfaceKey {
   return (surfaces as readonly string[]).includes(key);
 }
@@ -31,5 +32,17 @@ export function ManagerSurface({
   const entry = destinations.find((d) => d.key === destination);
   if (!entry || !canEnter(entry, snapshot.branch.role))
     return <Notice kind="danger" title="Seu perfil não tem acesso a este destino." />;
-  return <ManagerGate>{destination === 'queue' ? <QueueScreen /> : <ReviewScreen />}</ManagerGate>;
+  return (
+    <ManagerGate>
+      {destination === 'queue' ? (
+        <QueueScreen />
+      ) : destination === 'past-shift-new' ? (
+        <PastShiftDeclare />
+      ) : destination === 'past-shift-move' ? (
+        <PastShiftRearrange />
+      ) : (
+        <ReviewScreen />
+      )}
+    </ManagerGate>
+  );
 }

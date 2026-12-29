@@ -427,7 +427,7 @@ describe('Clients', () => {
         return response({ errorMessages: ['Tempo esgotado.'] }, 504);
       if (path === '/client')
         return response({
-          clients: ++lists > 1 ? [client(1, 'Ana'), client(5, 'Nova')] : [client(1, 'Ana')],
+          clients: ++lists > 2 ? [client(1, 'Ana'), client(5, 'Nova')] : [client(1, 'Ana')],
         });
       return undefined;
     });
@@ -441,7 +441,9 @@ describe('Clients', () => {
     expect(screen.getByTestId('client-save').props.accessibilityState.disabled).toBe(true);
     await act(async () => fireEvent.press(screen.getByText('Reler dados para conferir')));
     expect(
-      await screen.findByText('A lista atual já tem cliente com este nome ou CPF.'),
+      await screen.findByText(
+        'Resultado não confirmado: 1 cliente com estes dados apareceu depois do envio.',
+      ),
     ).toBeTruthy();
     expect(writes(r, '/client', 'POST')).toHaveLength(1);
   });
@@ -1748,6 +1750,56 @@ describe('Operators', () => {
     );
     expect(writes(r, '/operator', 'POST')).toHaveLength(1);
   });
+  it.each([
+    [
+      'answer lost',
+      'lost',
+      'Resultado não confirmado: 1 operador com estes dados apareceu depois do envio.',
+    ],
+    ['never arrived', 'dropped', 'A releitura não mostra nada com estes dados.'],
+    [
+      'colleague created it',
+      'colleague',
+      'Resultado não confirmado: 1 operador com estes dados apareceu depois do envio.',
+    ],
+  ] as const)(
+    'a lost link-request create (%s) is described from the reread, never confirmed or resent',
+    async (_name, mode, title) => {
+      mockPath = '/gestao/operadores';
+      mockParams = { section: 'solicitacoes', focus: id(8) };
+      const r = rig();
+      let existing: ReturnType<typeof operator>[] = [];
+      const request = {
+        id: id(8),
+        userId: otherUser,
+        userName: 'Bia',
+        status: 'Pending',
+        createdAt: '2026-10-27T10:00:00Z',
+        operatorId: null,
+        hasUsableAccount: false,
+      };
+      operatorServer(r, (path, init) => {
+        if (path === '/operator' && init.method === 'POST') {
+          if (mode === 'lost') existing = [operator(2, 'Bia', otherUser)];
+          // A colleague links the same person to a differently named operator meanwhile.
+          if (mode === 'colleague') existing = [operator(3, 'Bia Silva', otherUser)];
+          throw new TypeError('connection lost');
+        }
+        if (path === '/operator') return response({ operators: existing });
+        if (path === '/operator-link-request') return response(envelope([request]));
+        return undefined;
+      });
+      await r.ready();
+      await open(r);
+      fireEvent.press(await screen.findByText('Criar operador para Bia'));
+      fireEvent.press(await screen.findByText('Reler dados para conferir'));
+      expect(await screen.findByText(title)).toBeTruthy();
+      expect(screen.queryByText('Vínculo criado. Confirme a resolução da solicitação.')).toBeNull();
+      expect(screen.queryByText('Solicitação resolvida.')).toBeNull();
+      expect(writes(r, '/operator', 'POST')).toHaveLength(1);
+      expect(writes(r, `/operator-link-request/${id(8)}/resolve`, 'POST')).toHaveLength(0);
+    },
+  );
 });
 
 it('reports a checklist read as loading and keeps completed setup collapsed during refresh', async () => {
@@ -1903,14 +1955,35 @@ describe('Products', () => {
     serve(r, (path, init) =>
       path === '/product'
         ? response({ items: list })
-        : init.method === 'DELETE'
-          ? response(null, 204)
-          : undefined,
+        : path === `/product/${id(1)}/usage`
+          ? response({
+              productId: id(1),
+              productName: 'P1',
+              unapprovedCloseCount: 1,
+              unapprovedCloses: [
+                {
+                  dailyCloseId: id(90),
+                  date: '2026-10-30T00:00:00',
+                  accountId: id(91),
+                  accountName: 'Caixa 1',
+                  status: 'Rejected',
+                  value: 12.5,
+                },
+              ],
+            })
+          : init.method === 'DELETE'
+            ? response(null, 204)
+            : undefined,
     );
     await open(r);
     fireEvent.press(await screen.findByTestId(`product-deactivate-${id(1)}`));
     const text = await screen.findByText(/O produto sai da lista de produtos/);
     expect(text.props.children).not.toMatch(/editáve|reativ.*poss|histórico continua editável/);
+    // The unapproved closes that still count the product are named before the confirmation (v70).
+    expect(
+      await screen.findByText('1 fechamento ainda não aprovado conta este produto:'),
+    ).toBeTruthy();
+    expect(screen.getByText(/30\/10\/2026 · Caixa 1 · Rejeitado · R\$/)).toBeTruthy();
     await act(async () => fireEvent.press(screen.getByText('Desativar produto')));
     await waitFor(() => expect(writes(r, `/product/${id(1)}`, 'DELETE')).toHaveLength(1));
   });
@@ -2332,6 +2405,7 @@ describe('Settings', () => {
               errorMessages: [
                 'As configurações foram alteradas por outra operação; recarregue antes de salvar',
               ],
+              errorCode: 'SETTING_STALE_WRITE',
             },
             409,
           )

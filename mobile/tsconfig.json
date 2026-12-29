@@ -4,6 +4,9 @@
   "compilerOptions": {
     // Inherit Expo JSX/DOM types for native fetch/Headers/AbortSignal; root keeps ES2022 and strictness.
     "allowJs": false,
+    // app.config.ts imports the API rule it shares with the app as `./src/config/api.ts`: Node loads
+    // the config with type stripping, which needs the extension (type-checking never emits).
+    "allowImportingTsExtensions": true,
     "types": ["react", "react-native", "nativewind/types"],
     "paths": { "@/*": ["./src/*"] }
   },

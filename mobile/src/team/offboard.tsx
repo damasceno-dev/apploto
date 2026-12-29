@@ -10,6 +10,7 @@ import {
   getOperatorOperatorIdAccounts,
   type ResponseBranchUserJson,
   type ResponseOperatorJson,
+  type ResponseInvitationJson,
 } from '@loto/api';
 import { useGetOperatorOperatorIdAccounts } from '@loto/api/queries';
 import { roleLabels } from '@loto/core';
@@ -22,7 +23,8 @@ import { AppText, Button, ConfirmDialog, DetailList, GroupedRow, Notice, RuledSe
 import { usePageScope } from '@/ui/page-scope';
 import { ReadState, useAdminReads } from '@/admin/common';
 import { isLastActiveAdmin, LAST_ADMIN_REASON, memberRoleState } from '@/admin/contracts';
-import { NO_INVITATION_WITHDRAWAL } from '@/admin/members';
+import { INVITATION_WITHDRAWAL } from '@/admin/members';
+import { CancelInvitationDialog } from './cancel-invitation';
 import {
   invitationExpiry,
   pendingInvitations,
@@ -53,6 +55,7 @@ export function OffboardEmployee({ byMember }: { byMember: boolean }) {
   const [accessRemoved, setAccessRemoved] = useState(false);
   const [removedGrants, setRemovedGrants] = useState<readonly string[]>([]);
   const [skipped, setSkipped] = useState<readonly number[]>([]);
+  const [cancelling, setCancelling] = useState<ResponseInvitationJson | null>(null);
 
   async function freshPeople() {
     const [{ data: membership }, { data: people }] = await Promise.all([
@@ -213,8 +216,20 @@ export function OffboardEmployee({ byMember }: { byMember: boolean }) {
     label ? `Desligar funcionário — ${label}` : undefined,
   );
   const invitationRows = relevantInvites.data ?? [];
+  const cancelDialog = cancelling ? (
+    <CancelInvitationDialog
+      invitation={cancelling}
+      visible
+      testID="offboard-cancel-dialog"
+      onClose={() => setCancelling(null)}
+      refetch={async () => {
+        await relevantInvites.refetch({ throwOnError: true });
+      }}
+    />
+  ) : null;
   return (
     <>
+      {cancelDialog}
       <TeamSteps titles={titles} step={step} command={command} skipped={skipped} />
       <TeamCommandStatus command={command} />
       <ReadState
@@ -269,7 +284,7 @@ export function OffboardEmployee({ byMember }: { byMember: boolean }) {
       ) : null}
       {step === 1 || step === 4 ? (
         <RuledSection title="Convites pendentes">
-          <AppText>{NO_INVITATION_WITHDRAWAL}</AppText>
+          <AppText>{INVITATION_WITHDRAWAL}</AppText>
           <ReadState
             pending={relevantInvites.isPending}
             error={relevantInvites.error}
@@ -289,6 +304,16 @@ export function OffboardEmployee({ byMember }: { byMember: boolean }) {
                   key={item.id}
                   testID={`offboard-invitation-${item.id}`}
                   title={item.email}
+                  action={
+                    <Button
+                      variant="link"
+                      label="Cancelar convite"
+                      accessibilityLabel={`Cancelar convite para ${item.email}`}
+                      testID={`offboard-invitation-cancel-${item.id}`}
+                      disabled={!reads || command.blocked}
+                      onPress={() => setCancelling(item)}
+                    />
+                  }
                   details={
                     <>
                       <AppText variant="helper">Válido até {invitationExpiry(item)}</AppText>

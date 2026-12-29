@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard } from 'react-native';
-import { isApiError } from '@loto/api';
+import { hasApiErrorCode, isApiError, type ApiErrorCode } from '@loto/api';
 import { actionFailure, type ActionFailure } from '@/data/failures';
 import { Button, FormField, Notice, TextField, type InputHandle } from '@/ui';
 
@@ -69,9 +69,16 @@ export function useAccountAction() {
   return { pending, failure, setFailure, run, mounted };
 }
 
-export function apiMessage(error: unknown, status: number, message: string) {
-  // ResponseErrorJson carries resource messages, without a machine-readable discriminator.
-  return isApiError(error) && error.status === status && error.errorMessages.includes(message);
+/**
+ * A refusal the screen acts on, read from the server's stable code (`ErrorCode`, spec §6.15), never
+ * from its text; the text is still shown verbatim.
+ */
+export function refusedWith(error: unknown, ...codes: readonly ApiErrorCode[]) {
+  return hasApiErrorCode(error, ...codes);
+}
+/** A definite refusal of this status, for refusals the server gives no code (a wrong password). */
+export function refusedStatus(error: unknown, status: number) {
+  return isApiError(error) && error.dispatched && error.status === status;
 }
 
 export function PasswordFields({

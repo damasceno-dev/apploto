@@ -411,7 +411,9 @@ describe('DatePicker family', () => {
     fireEvent(input, 'blur');
     expect(screen.getByText(INVALID_DATE)).toBeTruthy();
     expect(screen.getByTestId('d').props.value).toBe('99/99/9999');
-    expect(onValueChange).not.toHaveBeenCalled();
+    // The earlier date is dropped: the form never keeps a value the field no longer shows.
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenLastCalledWith(null);
     fireEvent.press(screen.getByTestId('d-calendar'));
     fireEvent.press(screen.getByTestId('day-2024-02-20'));
     expect(screen.getByTestId('d').props.value).toBe('20/02/2024');

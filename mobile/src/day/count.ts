@@ -17,7 +17,9 @@ import { useAdminDraft } from '@/admin/common';
 import type { SaveState } from '@/ui';
 import {
   autosaveEligible,
+  blankDeactivatedRows,
   countRequest,
+  reviewMarksProducts,
   isCountInput,
   sameCount,
   serverInput,
@@ -106,10 +108,13 @@ export function useCountForm(
   const neverRecorded = !current.itemsFirstRecordedAt;
   const fingerprint = JSON.stringify(countRequest(current, input, acknowledged));
   const openCalculations = Object.keys(input.buffers).length > 0;
+  // A server that publishes `isProductActive` (v70, gap AA closed) keeps a deactivated product's
+  // count correctable: no whole-count protection. Only an older server needs the product list.
+  const legacy = !reviewMarksProducts(current);
   const lock: CountLock =
     unsupported !== null
       ? 'refused'
-      : !current.allowedActions.canSaveCount
+      : !current.allowedActions.canSaveCount || !legacy
         ? null
         : activeProducts === null
           ? 'unverified'
@@ -121,6 +126,8 @@ export function useCountForm(
               )
             ? 'retired'
             : null;
+  /** Deactivated rows left blank: the server would keep the old count, so nothing is saved. */
+  const blankDeactivated = blankDeactivatedRows(current, input);
   const lockRef = useRef(lock);
   useEffect(() => {
     lockRef.current = lock;
@@ -162,7 +169,8 @@ export function useCountForm(
       if (
         engine.getSnapshot().writesPaused ||
         !state.current.allowedActions.canSaveCount ||
-        lockRef.current !== null
+        lockRef.current !== null ||
+        blankDeactivatedRows(state.current, state.input).length > 0
       )
         return;
       const sent = state.input;
@@ -262,6 +270,7 @@ export function useCountForm(
       reconciliation ||
       snapshot.writesPaused ||
       openCalculations ||
+      blankDeactivated.length > 0 ||
       fingerprint === refused ||
       fingerprint === unmarked
     )
@@ -278,6 +287,7 @@ export function useCountForm(
     reconciliation,
     snapshot.writesPaused,
     openCalculations,
+    blankDeactivated.length,
     refused,
     unmarked,
     queuedTick,
@@ -350,6 +360,8 @@ export function useCountForm(
     unsupported: unsupported !== null,
     lock,
     openCalculations,
+    /** Deactivated rows the person left blank: named on the screen, and nothing is saved. */
+    blankDeactivated,
     saving: phase === 'saving',
     canSave:
       current.allowedActions.canSaveCount &&
@@ -359,6 +371,7 @@ export function useCountForm(
       !reconciliation &&
       (dirty || neverRecorded) &&
       lock === null &&
+      blankDeactivated.length === 0 &&
       !openCalculations,
     save,
     reload,

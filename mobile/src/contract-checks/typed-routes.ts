@@ -31,6 +31,11 @@ const catalogRoutes: readonly Href[] = [
   '/gestao/contas',
   '/gestao/feriados',
   '/gestao/fila',
+  '/gestao/turnos/registrar',
+  {
+    pathname: '/gestao/turnos/[id]/reposicionar',
+    params: { id: '20000000-0000-4000-8000-000000000001' },
+  },
   {
     pathname: '/gestao/funcionarios/[id]/desligar',
     params: { id: '20000000-0000-4000-8000-000000000001' },

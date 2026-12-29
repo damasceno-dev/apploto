@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { imeWindowVisible, keypadOverEditor } from './native-ime.mjs';
+import { imeWindowVisible, keypadOverEditor, readImeDiagnostics } from './native-ime.mjs';
 test('a created input view does not justify Back when the actual IME window is hidden', () => {
   assert.equal(
     imeWindowVisible(
@@ -34,4 +34,22 @@ test('Back closes the keypad only while it serves a focused text field', () => {
     ),
     false,
   );
+});
+test('diagnostics without the window visibility are read again, then refused', () => {
+  const reads = ['mIsInputViewShown=false', 'mIsInputViewShown=false', 'mWindowVisible=false'];
+  let pauses = 0;
+  const found = readImeDiagnostics(
+    () => reads.shift(),
+    () => pauses++,
+  );
+  assert.equal(imeWindowVisible(found), false);
+  assert.equal(pauses, 2);
+  let count = 0;
+  const never = readImeDiagnostics(
+    () => (count++, 'mIsInputViewShown=false'),
+    () => undefined,
+    4,
+  );
+  assert.equal(count, 4);
+  assert.throws(() => imeWindowVisible(never), /window visibility is missing/);
 });

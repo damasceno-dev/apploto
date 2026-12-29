@@ -100,7 +100,23 @@ export function dayServer(options: { role?: string; grants?: string[]; linked?: 
   const next = () => uid(++state.seq);
   const lastUrl = (calls: { url: string }[]) => new URL(calls.at(-1)!.url);
   const etag = (version: number) => ({ etag: `"${version}"` });
-  const err = (status: number, message: string) => response({ errorMessages: [message] }, status);
+  // The codes the real server sends with these refusals (spec §6.15); the others have none there.
+  const codes: Record<string, string> = {
+    'A chave de idempotência já foi usada com outro conteúdo.': 'IDEMPOTENCY_KEY_PAYLOAD_CONFLICT',
+    'A passagem mudou. Releia antes de continuar.': 'SESSION_HANDOVER_STALE',
+    'O fechamento foi alterado por outra pessoa. Recarregue antes de salvar.':
+      'DAILYCLOSE_STALE_WRITE',
+    'Este fechamento não pode ser editado.': 'DAILYCLOSE_NOT_EDITABLE',
+    'A conferência está desatualizada. Recarregue.': 'SESSION_CONFIRMATION_STALE',
+    'A conferência mudou.': 'SESSION_CONFIRMATION_STALE',
+    'Confira a contagem antes de enviar: o movimento ou a contagem mudou.':
+      'SESSION_CONFIRMATION_STALE',
+  };
+  const err = (status: number, message: string) =>
+    response(
+      { errorMessages: [message], ...(codes[message] ? { errorCode: codes[message] } : {}) },
+      status,
+    );
   const latestCounted = (accountId: string) =>
     [...state.sessions.values()]
       .filter((s) => s.accountId === accountId && s.firstRecordedAt)

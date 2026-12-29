@@ -716,14 +716,15 @@ describe('Revisão independente M7', () => {
     mockParams = { id: ids.s1 };
   });
 
-  it('a server mean with many decimals is shown exactly and never breaks the queue', async () => {
+  it('a server mean with many decimals is shown as BRL and never breaks the queue', async () => {
     const { r, server } = await setup();
     server.add({ id: ids.s1 });
     server.state.meanVariance = -1 / 3;
     mount(r, 'queue');
     await screen.findByTestId('queue-summary');
     expect(screen.queryByTestId('render-error')).toBeNull();
-    expect(screen.getByText(/0,3333333333333333/)).toBeTruthy();
+    expect(screen.getByLabelText('Diferença média do dia: \u2212R$\u00a00,33')).toBeTruthy();
+    expect(screen.queryByText(/0,3333/)).toBeNull();
   });
 
   it('warns by identity when the attempt names an opening product the rows omit', async () => {

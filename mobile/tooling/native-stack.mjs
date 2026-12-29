@@ -171,7 +171,14 @@ export async function startStack({ accountProof = false, accountExpiryProof = fa
   const accountUrl = `http://localhost:${accountPort}`;
   const apiUrl = `http://127.0.0.1:${apiPort}`;
   const mailUrl = `http://127.0.0.1:${mailPort}`;
-  const tokenMinutes = 1;
+  // One-minute tokens by default (renewal journeys rely on them). A proof that keeps one person signed
+  // in across long native phases may ask for up to 30 with LOTO_STACK_TOKEN_MINUTES (N07's four
+  // stages outlasted 15 minutes on a loaded host, and the renewal at its account menu kept the
+  // menu open over the paused button).
+  const requested = Number(process.env.LOTO_STACK_TOKEN_MINUTES ?? '1');
+  if (!Number.isInteger(requested) || requested < 1 || requested > 30)
+    throw new Error('LOTO_STACK_TOKEN_MINUTES must be a whole number from 1 to 30.');
+  const tokenMinutes = requested;
   const baseEnv = { ...process.env, DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1' };
   // Build once from this checkout (restore included), then migrate the owned database. The
   // connection travels in the environment, never on a command line.
@@ -486,7 +493,9 @@ export async function stopStack() {
     },
     30_000,
   );
+  // With its anonymous volumes (`-v`): a forced removal of a `--rm` container keeps them, so every
+  // stopped stack left its database behind until Docker's disk was full.
   for (const name of state.owned.containers) {
-    await run('docker', ['rm', '-f', name]).catch(() => undefined);
+    await run('docker', ['rm', '-f', '-v', name]).catch(() => undefined);
   }
 }

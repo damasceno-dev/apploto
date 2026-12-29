@@ -29,6 +29,7 @@ import { TopBarAction } from '@/ui/top-bar-action';
 import { branchForm } from './branches';
 import { useGoogleSignIn } from '@/account/google';
 import { loginForm } from './login';
+import { releaseLabel } from '@/config/release';
 import { nativeHref, useShell } from './provider';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -214,6 +215,10 @@ export function PasswordLogin() {
       {google.button(pending)}
       <AppText variant="helper">
         Primeiro acesso? Abra o link do convite recebido por e-mail.
+      </AppText>
+      {/* Support asks for this even when the person cannot sign in. */}
+      <AppText variant="helper" tone="muted" testID="app-version">
+        {releaseLabel()}
       </AppText>
       <DevelopmentTools />
     </IdentitySheet>

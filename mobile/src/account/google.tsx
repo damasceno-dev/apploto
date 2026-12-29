@@ -9,11 +9,9 @@ import { useSession, useScopedApiClient } from '@/session/provider';
 import { SessionGateError } from '@/session/types';
 import { AppText, Button, FormField, Notice, TextField } from '@/ui';
 import { outcomeUnknown } from '@/data/failures';
-import { AccountFailure, apiMessage, useAccountAction } from './forms';
+import { AccountFailure, refusedStatus, refusedWith, useAccountAction } from './forms';
 import { googleProvider } from './google-provider';
 
-const proofMessage = 'Confirme a senha atual para vincular esta conta ao Google.';
-const expiredMessage = 'A tentativa de entrada expirou ou já foi utilizada.';
 type Attempt = { challenge: ResponseGoogleChallengeJson; idToken: string; deadline: number };
 
 export function useGoogleSignIn(invitation?: {
@@ -22,6 +20,10 @@ export function useGoogleSignIn(invitation?: {
   current: () => boolean;
   joined: () => void;
   unknown: () => void;
+  /** Right before the sign-in is sent (the screen may open again in the new session first). */
+  beforeSignIn?: () => void;
+  /** The sign-in failed: whether it may have gone through is the caller's to keep. */
+  signInFailed?: (error: unknown) => void;
 }) {
   const { engine, snapshot } = useSession();
   const client = useScopedApiClient();
@@ -44,9 +46,14 @@ export function useGoogleSignIn(invitation?: {
   }, [proof]);
   const active = () => action.mounted.current && (!invitation || invitation.current());
   function report(error: unknown, attempt?: Attempt) {
-    if (apiMessage(error, 409, proofMessage) && attempt && performance.now() < attempt.deadline)
+    if (
+      refusedWith(error, 'GOOGLE_LINK_PROOF_REQUIRED') &&
+      attempt &&
+      performance.now() < attempt.deadline
+    )
       setProof(attempt);
-    else if (apiMessage(error, 401, expiredMessage)) {
+    // The spent or expired attempt is the sign-in's only definite 401 (it carries no code).
+    else if (refusedStatus(error, 401)) {
       setProof(null);
       setMessage('A tentativa expirou. Toque em Continuar com Google para começar de novo.');
     } else if (outcomeUnknown(error)) {
@@ -62,22 +69,28 @@ export function useGoogleSignIn(invitation?: {
       return;
     }
     const selected = invitation;
-    await engine.authenticate(
-      async (anonymous) =>
-        (
-          await postUserGoogleSignIn(
-            {
-              challengeId: attempt.challenge.challengeId,
-              state: attempt.challenge.state,
-              idToken: attempt.idToken,
-              ...(selected ? { invitationToken: selected.token, name: selected.name } : {}),
-              ...(currentPassword ? { currentPassword } : {}),
-            },
-            { client: anonymous },
-          )
-        ).data,
-      active,
-    );
+    selected?.beforeSignIn?.();
+    try {
+      await engine.authenticate(
+        async (anonymous) =>
+          (
+            await postUserGoogleSignIn(
+              {
+                challengeId: attempt.challenge.challengeId,
+                state: attempt.challenge.state,
+                idToken: attempt.idToken,
+                ...(selected ? { invitationToken: selected.token, name: selected.name } : {}),
+                ...(currentPassword ? { currentPassword } : {}),
+              },
+              { client: anonymous },
+            )
+          ).data,
+        active,
+      );
+    } catch (error) {
+      selected?.signInFailed?.(error);
+      throw error;
+    }
     if (!engine.getSnapshot().user) return;
     if (invitation) {
       if (invitation.current()) invitation.joined();

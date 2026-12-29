@@ -1,3 +1,4 @@
+import { PausedReason, pausedReason } from '@/ui/paused';
 import {
   useCallback,
   useEffect,
@@ -82,7 +83,7 @@ export function MobileScreen() {
 /** This route's navigation (none where a test's router stands in for Expo Router's). */
 const navigationOf: () => {
   addListener: (
-    type: 'transitionStart',
+    type: 'transitionStart' | 'beforeRemove',
     listener: (event: { data?: { closing?: boolean } }) => void,
   ) => () => void;
   isFocused: () => boolean;
@@ -99,12 +100,24 @@ function FocusedRoute() {
   // covered by another one (no longer the focused route) ends nothing.
   useEffect(() => {
     if (!navigation) return;
-    return navigation.addListener('transitionStart', (event) => {
+    const offClosing = navigation.addListener('transitionStart', (event) => {
       if (event.data?.closing && navigation.isFocused()) {
         if (path === '/invitation') capabilityLinks.clearPath(path);
         leaving(null);
       }
     });
+    // Android's back button pops the route before its closing transition starts (the screen is no
+    // longer focused by then): leaving the invitation by any navigation that removes its route ends
+    // its link too, and with it what was kept to complete it. A sign-in only renders the same route
+    // again, so it removes nothing.
+    const offRemove =
+      path === '/invitation'
+        ? navigation.addListener('beforeRemove', () => capabilityLinks.clearPath(path))
+        : undefined;
+    return () => {
+      offClosing();
+      offRemove?.();
+    };
   }, [navigation, leaving, path]);
   return focused ? <GuardedScreen /> : null;
 }
@@ -727,185 +740,192 @@ function BranchFrame({
   );
   return (
     <SurfacePauseProvider value={!sessionPaused ? null : verifying ? 'verifying' : 'waiting'}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: colors.sem.background }}>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: spacing.inline.sm,
-            minHeight: spacing.size['topbar-min'],
-            paddingHorizontal: spacing.page['inline-compact'],
-            backgroundColor: colors.sem.topbar.bg,
-            borderBottomWidth: spacing.size['border-width'],
-            borderBottomColor: colors.sem.topbar.border,
-          }}
-        >
-          <TopBarAction
-            ref={trigger}
-            label="Menu"
-            testID="navigation-menu"
-            onPress={() => setDrawer(true)}
+      <PausedReason.Provider value={pausedReason(snapshot)}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: colors.sem.background }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: spacing.inline.sm,
+              minHeight: spacing.size['topbar-min'],
+              paddingHorizontal: spacing.page['inline-compact'],
+              backgroundColor: colors.sem.topbar.bg,
+              borderBottomWidth: spacing.size['border-width'],
+              borderBottomColor: colors.sem.topbar.border,
+            }}
           >
-            <Glyph name="menu" color={colors.sem.text.secondary} />
-            {/* The bar stops growing at 200% text: beyond that, iOS accessibility sizes left the
+            <TopBarAction
+              ref={trigger}
+              label="Menu"
+              testID="navigation-menu"
+              onPress={() => setDrawer(true)}
+            >
+              <Glyph name="menu" color={colors.sem.text.secondary} />
+              {/* The bar stops growing at 200% text: beyond that, iOS accessibility sizes left the
                 title a column narrower than one word ("Alter / ar s…"). */}
-            <AppText variant="label" maxFontSizeMultiplier={2}>
-              Menu
+              <AppText variant="label" maxFontSizeMultiplier={2}>
+                Menu
+              </AppText>
+            </TopBarAction>
+            <AppText
+              variant="label"
+              numberOfLines={2}
+              align="center"
+              maxFontSizeMultiplier={2}
+              style={{ flex: 1 }}
+            >
+              {title}
             </AppText>
-          </TopBarAction>
-          <AppText
-            variant="label"
-            numberOfLines={2}
-            align="center"
-            maxFontSizeMultiplier={2}
-            style={{ flex: 1 }}
-          >
-            {title}
-          </AppText>
-          <SessionMenu avatar suspended={sessionPaused} />
-        </View>
-        <ScreenScroll
-          testID="branch-content"
-          style={{ opacity: sessionPaused ? 0 : 1 }}
-          // The cover below takes every touch. iOS takes the keyboard from a field whose view stops
-          // accepting touches, so what is typed during the renewal would be lost.
-          pointerEvents={sessionPaused && Platform.OS !== 'ios' ? 'none' : 'auto'}
-          accessibilityElementsHidden={sessionPaused}
-          importantForAccessibility={sessionPaused ? 'no-hide-descendants' : 'auto'}
-          contentContainerStyle={{ padding: spacing.page['inline-compact'], gap: spacing.stack.md }}
-        >
-          {(more ? alerts : alerts.slice(0, 2)).map((alert) => (
-            <Notice
-              key={alert.key}
-              kind="warning"
-              blocking={false}
-              title={alert.title}
-              actions={alert.action}
-            />
-          ))}
-          {alerts.length > 2 ? (
-            <Button
-              label={more ? 'Menos avisos' : `+${alerts.length - 2} avisos`}
-              variant="link"
-              onPress={() => setMore(!more)}
-            />
-          ) : null}
-          {snapshot.accessChanged ? (
-            <Notice
-              kind="info"
-              title="Seu acesso nesta filial mudou. Confira os dados antes de continuar."
-              actions={
-                <Button
-                  label="Entendi a mudança de acesso"
-                  onPress={() => engine.acknowledgeAccessChange()}
-                />
-              }
-            />
-          ) : null}
-          {shell.notice ? (
-            <Notice kind="info" title={shell.notice} onDismiss={() => shell.setNotice(null)} />
-          ) : null}
-          <PageScopeProvider>{children}</PageScopeProvider>
-        </ScreenScroll>
-        {sessionPaused ? (
-          <View
-            testID="time-session-pause"
-            accessibilityViewIsModal
-            style={{
-              position: 'absolute',
-              top: 0,
-              bottom: 0,
-              left: 0,
-              right: 0,
-              zIndex: layer.dialog,
-              backgroundColor: colors.sem.background,
-              padding: spacing.inset.panel,
+            <SessionMenu avatar suspended={sessionPaused} />
+          </View>
+          <ScreenScroll
+            testID="branch-content"
+            style={{ opacity: sessionPaused ? 0 : 1 }}
+            // The cover below takes every touch. iOS takes the keyboard from a field whose view stops
+            // accepting touches, so what is typed during the renewal would be lost.
+            pointerEvents={sessionPaused && Platform.OS !== 'ios' ? 'none' : 'auto'}
+            accessibilityElementsHidden={sessionPaused}
+            importantForAccessibility={sessionPaused ? 'no-hide-descendants' : 'auto'}
+            contentContainerStyle={{
+              padding: spacing.page['inline-compact'],
               gap: spacing.stack.md,
-              justifyContent: 'center',
             }}
           >
-            <AppText variant="section-title">
-              {snapshot.status === 'recovering' ? 'Verificando sessão…' : 'Verifique sua sessão'}
-            </AppText>
-            {verifying ? (
-              <Skeleton label="Verificando seu acesso…" />
-            ) : (
+            {(more ? alerts : alerts.slice(0, 2)).map((alert) => (
               <Notice
+                key={alert.key}
                 kind="warning"
-                title={snapshot.recovery ?? 'Sua sessão precisa ser verificada.'}
-                messages={snapshot.messages}
-                actions={<Button label="Verificar sessão" onPress={() => void engine.recover()} />}
+                blocking={false}
+                title={alert.title}
+                actions={alert.action}
               />
-            )}
-            {/* The account menu of a paused session opens over this cover. */}
-            <SurfacePauseProvider value={null}>
-              <SessionMenu />
-            </SurfacePauseProvider>
-          </View>
-        ) : null}
-        <Overlay
-          visible={drawer && !sessionPaused}
-          title="Menu"
-          variant="drawer"
-          returnFocus={trigger}
-          onDismiss={() => setDrawer(false)}
-        >
-          {context}
-          {(branches.data?.data.branches.length ?? 0) > 1 ? (
-            <Button
-              label="Trocar filial"
-              onPress={() => {
-                setDrawer(false);
-                void shell.switchBranch();
-              }}
-            />
-          ) : null}
-          <View
-            style={{
-              backgroundColor: colors.sem.nav.bg,
-              padding: spacing.inset.panel,
-              gap: spacing.stack.sm,
-            }}
-          >
-            {menuDestinations(role, mode).map((destination, index, items) => {
-              const group =
-                mode === 'shift' && destination.owner === 'shared'
-                  ? 'Meu turno'
-                  : destination.group;
-              const previous = items[index - 1];
-              const previousGroup =
-                previous && mode === 'shift' && previous.owner === 'shared'
-                  ? 'Meu turno'
-                  : previous?.group;
-              const resolved = destination.path
-                .replace(':year', snapshot.clock!.branchLocalDate.slice(0, 4))
-                .replace(':month', String(Number(snapshot.clock!.branchLocalDate.slice(5, 7))));
-              return (
-                <View key={destination.key}>
-                  {group !== previousGroup ? (
-                    <AppText
-                      variant="overline"
-                      color={colors.sem.nav['text-muted']}
-                      accessibilityRole="header"
-                    >
-                      {group}
-                    </AppText>
-                  ) : null}
-                  <NavigationRow
-                    title={destination.title}
-                    selected={resolved === path}
-                    onPress={() => {
-                      setDrawer(false);
-                      void shell.navigate(resolved);
-                    }}
+            ))}
+            {alerts.length > 2 ? (
+              <Button
+                label={more ? 'Menos avisos' : `+${alerts.length - 2} avisos`}
+                variant="link"
+                onPress={() => setMore(!more)}
+              />
+            ) : null}
+            {snapshot.accessChanged ? (
+              <Notice
+                kind="info"
+                title="Seu acesso nesta filial mudou. Confira os dados antes de continuar."
+                actions={
+                  <Button
+                    label="Entendi a mudança de acesso"
+                    onPress={() => engine.acknowledgeAccessChange()}
                   />
-                </View>
-              );
-            })}
-          </View>
-          <SessionMenu suspended={sessionPaused} />
-        </Overlay>
-      </SafeAreaView>
+                }
+              />
+            ) : null}
+            {shell.notice ? (
+              <Notice kind="info" title={shell.notice} onDismiss={() => shell.setNotice(null)} />
+            ) : null}
+            <PageScopeProvider>{children}</PageScopeProvider>
+          </ScreenScroll>
+          {sessionPaused ? (
+            <View
+              testID="time-session-pause"
+              accessibilityViewIsModal
+              style={{
+                position: 'absolute',
+                top: 0,
+                bottom: 0,
+                left: 0,
+                right: 0,
+                zIndex: layer.dialog,
+                backgroundColor: colors.sem.background,
+                padding: spacing.inset.panel,
+                gap: spacing.stack.md,
+                justifyContent: 'center',
+              }}
+            >
+              <AppText variant="section-title">
+                {snapshot.status === 'recovering' ? 'Verificando sessão…' : 'Verifique sua sessão'}
+              </AppText>
+              {verifying ? (
+                <Skeleton label="Verificando seu acesso…" />
+              ) : (
+                <Notice
+                  kind="warning"
+                  title={snapshot.recovery ?? 'Sua sessão precisa ser verificada.'}
+                  messages={snapshot.messages}
+                  actions={
+                    <Button label="Verificar sessão" onPress={() => void engine.recover()} />
+                  }
+                />
+              )}
+              {/* The account menu of a paused session opens over this cover. */}
+              <SurfacePauseProvider value={null}>
+                <SessionMenu />
+              </SurfacePauseProvider>
+            </View>
+          ) : null}
+          <Overlay
+            visible={drawer && !sessionPaused}
+            title="Menu"
+            variant="drawer"
+            returnFocus={trigger}
+            onDismiss={() => setDrawer(false)}
+          >
+            {context}
+            {(branches.data?.data.branches.length ?? 0) > 1 ? (
+              <Button
+                label="Trocar filial"
+                onPress={() => {
+                  setDrawer(false);
+                  void shell.switchBranch();
+                }}
+              />
+            ) : null}
+            <View
+              style={{
+                backgroundColor: colors.sem.nav.bg,
+                padding: spacing.inset.panel,
+                gap: spacing.stack.sm,
+              }}
+            >
+              {menuDestinations(role, mode).map((destination, index, items) => {
+                const group =
+                  mode === 'shift' && destination.owner === 'shared'
+                    ? 'Meu turno'
+                    : destination.group;
+                const previous = items[index - 1];
+                const previousGroup =
+                  previous && mode === 'shift' && previous.owner === 'shared'
+                    ? 'Meu turno'
+                    : previous?.group;
+                const resolved = destination.path
+                  .replace(':year', snapshot.clock!.branchLocalDate.slice(0, 4))
+                  .replace(':month', String(Number(snapshot.clock!.branchLocalDate.slice(5, 7))));
+                return (
+                  <View key={destination.key}>
+                    {group !== previousGroup ? (
+                      <AppText
+                        variant="overline"
+                        color={colors.sem.nav['text-muted']}
+                        accessibilityRole="header"
+                      >
+                        {group}
+                      </AppText>
+                    ) : null}
+                    <NavigationRow
+                      title={destination.title}
+                      selected={resolved === path}
+                      onPress={() => {
+                        setDrawer(false);
+                        void shell.navigate(resolved);
+                      }}
+                    />
+                  </View>
+                );
+              })}
+            </View>
+            <SessionMenu suspended={sessionPaused} />
+          </Overlay>
+        </SafeAreaView>
+      </PausedReason.Provider>
     </SurfacePauseProvider>
   );
 }
@@ -941,7 +961,9 @@ function NavigationRow({
             : colors.sem.nav.bg,
       })}
     >
-      <AppText color={colors.sem.nav['text-strong']}>{title}</AppText>
+      <AppText color={colors.sem.nav['text-strong']} wholeWords>
+        {title}
+      </AppText>
       <FocusRing visible={focused} onNavigation />
     </PressableBox>
   );

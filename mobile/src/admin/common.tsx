@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSession } from '@/session/provider';
+import { serverStateRefusal } from '@/data/failures';
 import { ApiError } from '@loto/api';
 import { Button, Notice, RESTORE_LOCKED, SentTextNotice, UncertainNotice } from '@/ui';
 import { flight, useLandings, useOnTheWay, type SentText } from '@/data/sent-text';
@@ -736,7 +737,8 @@ export function RetainedNotice<T>({
  * resource): the next command of this kind waits for an explicit fresh read.
  */
 export function needsFreshRead(error: unknown): boolean {
-  return error instanceof ApiError && (error.status === 409 || error.status === 404);
+  // A busy coordination or a locked period is not a stale picture (codes, spec §6.15).
+  return error instanceof ApiError && (error.status === 404 || serverStateRefusal(error));
 }
 
 /**

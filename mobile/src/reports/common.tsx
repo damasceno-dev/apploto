@@ -1,3 +1,4 @@
+import { displayBrl } from '@/data/money';
 import {
   createContext,
   useCallback,
@@ -105,11 +106,17 @@ export function ReportsGate({ children }: { children: ReactNode }) {
 
 /* Formatting of returned figures --------------------------------------------------------------- */
 
-const exact = (value: number) =>
-  `${value < 0 ? MINUS_SIGN : ''}R$${NO_BREAK_SPACE}${String(Math.abs(value)).replace('.', ',')}`;
+/** A figure with more than two decimals (a server mean) as BRL, rounded to cents for display. */
+const exact = (value: number, signed = false) => {
+  try {
+    return displayBrl(value, signed);
+  } catch {
+    return `${value < 0 ? MINUS_SIGN : ''}R$${NO_BREAK_SPACE}${String(Math.abs(value)).replace('.', ',')}`;
+  }
+};
 /**
  * A returned amount: unsigned when non-negative, signed (U+2212) when negative. A figure with more
- * than two decimals (a server mean) is shown exactly as returned. Absent is **—**, never zero.
+ * than two decimals (a server mean) is shown as BRL, rounded to cents. Absent is **—**, never zero.
  */
 export const money = (value: number | null | undefined): string => {
   if (value === null || value === undefined) return '—';
@@ -119,7 +126,7 @@ export const money = (value: number | null | undefined): string => {
 /** A signed figure (`+R$`, `−R$`, unsigned zero). */
 export const signedMoney = (value: number | null | undefined): string => {
   if (value === null || value === undefined) return '—';
-  return isWireMoney(value) ? formatSignedBrlWire(value) : exact(value);
+  return isWireMoney(value) ? formatSignedBrlWire(value) : exact(value, true);
 };
 /** A cash difference with its meaning in words: the sign is never the only signal. */
 export const varianceText = (value: number | null | undefined): string => {

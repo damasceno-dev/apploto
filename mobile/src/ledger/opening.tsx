@@ -12,6 +12,7 @@ import { useShell } from '@/shell/provider';
 import { spacing } from '@/theme/style';
 import {
   AppText,
+  Badge,
   Button,
   Checkbox,
   FormField,
@@ -405,7 +406,7 @@ function openingState(props: {
     props.setProblem(null);
     return binding;
   };
-  const rows = data.items;
+  const rows = data.items.map((item) => ({ ...item, inactive: item.isProductActive === false }));
   return {
     status: ready ? 'ready' : 'incomplete',
     binding,
@@ -460,6 +461,16 @@ function openingState(props: {
                 <AppText variant="body-strong">
                   {row.productName || 'Produto sem nome ativo'}
                 </AppText>
+                {row.inactive ? (
+                  <View testID={`${testID}-opening-deactivated-${row.productId}`}>
+                    <Badge
+                      kind="feedback"
+                      tone="neutral"
+                      label="Desativado"
+                      context={row.productName}
+                    />
+                  </View>
+                ) : null}
                 <AppText>{`Proposto: ${row.value == null ? 'não informado' : formatBrlWire(row.value)}`}</AppText>
                 {props.different ? (
                   <CountMoneyField

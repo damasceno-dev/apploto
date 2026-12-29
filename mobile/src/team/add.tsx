@@ -30,6 +30,13 @@ import { isServerId } from '@/session/credentials';
 import { UnreadableReceiptError } from '@/data/sent-text';
 import { actionFailure } from '@/data/failures';
 import {
+  LostCreateNotice,
+  beforeSend,
+  readLostCreate,
+  matchingIds,
+  type LostCreateReading,
+} from '@/data/lost-create';
+import {
   AppText,
   Button,
   FormField,
@@ -103,6 +110,8 @@ export function AddEmployee() {
   const [role, setRole] = useState<Role>('Member');
   const [memberId, setMemberId] = useState('');
   const [receipt, setReceipt] = useState<ResponseInvitationJson | null>(null);
+  const [inviteFound, setInviteFound] = useState<LostCreateReading | null>(null);
+  const inviteBefore = useRef<ReadonlySet<string> | null>(null);
   const [linkSkipped, setLinkSkipped] = useState(false);
   const [createUnconfirmed, setCreateUnconfirmed] = useState(false);
   const [candidateIds, setCandidateIds] = useState<readonly string[] | null>(null);
@@ -184,7 +193,7 @@ export function AddEmployee() {
     const input = { name, userId: null };
     void command.run(
       async () => {
-        const current = await getOperator({ client });
+        const current = await beforeSend(() => getOperator({ client }));
         beforeCreate.current = new Set(
           current.data.operators.map(({ id: operatorId }) => operatorId),
         );
@@ -257,6 +266,12 @@ export function AddEmployee() {
       async () => {
         const selected = await resource(id);
         if (selected.userId || !roleOptions.includes(role)) throw new SessionGateError();
+        inviteBefore.current = matchingIds(
+          await beforeSend(() => pendingInvitations(client)),
+          (item) => item.email === request.email.toLowerCase(),
+          (item) => item.id,
+        );
+        setInviteFound(null);
         const { data } = await postInvitation(request, { client });
         if (
           !isServerId(data?.id) ||
@@ -277,16 +292,18 @@ export function AddEmployee() {
           getBranchUsers({ client }),
           pendingInvitations(client),
         ]);
-        const invitation = invitations.find(
-          (item) =>
-            item.email === request.email.toLowerCase() &&
-            item.role === request.role &&
-            (item.operatorId ?? null) === request.operatorId,
+        // A pending invitation for this e-mail is never taken as this attempt's: it may be older,
+        // or a colleague's. The read is described; the person decides how to go on.
+        setInviteFound(
+          readLostCreate(
+            inviteBefore.current,
+            invitations,
+            (item) => item.email === request.email.toLowerCase(),
+            (item) => item.id,
+            (item) => item.email,
+          ),
         );
-        if (invitation) {
-          setReceipt(invitation);
-          setStep(3);
-        } else if (
+        if (
           data.branchUsers.some(
             (member) => member.active && member.email === request.email.toLowerCase(),
           )
@@ -373,15 +390,16 @@ export function AddEmployee() {
           {createUnconfirmed ? (
             <Notice
               kind="warning"
+              testID="team-create-unconfirmed"
               title={
                 candidateIds?.length
-                  ? 'Confira o operador na lista'
-                  : 'Nenhum operador correspondente encontrado'
+                  ? `Resultado não confirmado: ${candidateIds.length === 1 ? '1 operador com este nome apareceu' : `${candidateIds.length} operadores com este nome apareceram`} depois do envio.`
+                  : 'A releitura não mostra operador novo com este nome.'
               }
               body={
                 candidateIds?.length
-                  ? 'Não foi possível identificar a criação pelo retorno do servidor. Selecione o registro exato antes de continuar.'
-                  : 'A releitura não encontrou o cadastro. Confira o nome antes de tentar criar novamente.'
+                  ? 'Pode ser o deste envio ou um criado por outra pessoa; o aplicativo não tem como saber. Escolha um deles só se tiver certeza de que é o funcionário certo. Nada foi reenviado.'
+                  : 'O envio provavelmente não chegou ao servidor. Confira o nome antes de tentar criar novamente.'
               }
               actions={
                 candidateIds?.length === 0 ? (
@@ -570,6 +588,22 @@ export function AddEmployee() {
                   ? `O convite já vincula o login ao operador ${operatorData.name}.`
                   : 'Depois que a pessoa aceitar, vincule o login em Operadores.'}
               </AppText>
+              <LostCreateNotice
+                reading={inviteFound}
+                noun="convite"
+                testID="team-invite-unconfirmed"
+              />
+              {inviteFound && inviteFound.appeared > 0 ? (
+                <Button
+                  label="Ver o resumo com os convites do servidor"
+                  variant="secondary"
+                  testID="team-invite-continue"
+                  onPress={() => {
+                    setInviteFound(null);
+                    setStep(3);
+                  }}
+                />
+              ) : null}
               <Button
                 label="Enviar convite"
                 disabled={!email.trim() || !canWrite}

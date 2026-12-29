@@ -5,6 +5,7 @@ import { radius, spacing } from '@/theme/style';
 import type { SemanticColors } from '@/theme/theme';
 import { useSurfaceAnswers } from './answers';
 import { FocusRing, useFocusState, PressableBox } from './focus';
+import { usePausedReason } from './paused';
 import { AppText } from './text';
 
 export type ButtonVariant = 'primary' | 'cta' | 'secondary' | 'link' | 'danger' | 'danger-solid';
@@ -51,7 +52,7 @@ export const Button = forwardRef<View, ButtonProps>(function Button(
     variant = 'primary',
     role = 'button',
     disabled: unusable = false,
-    disabledReason,
+    disabledReason: ownReason,
     loading = false,
     loadingLabel,
     accessibilityLabel,
@@ -63,6 +64,10 @@ export const Button = forwardRef<View, ButtonProps>(function Button(
   },
   ref,
 ) {
+  // A paused session says why on every disabled action that gives no reason of its own.
+  const paused = usePausedReason();
+  const pausedNow = unusable && !!paused && variant !== 'link' ? paused : undefined;
+  const disabledReason = [ownReason, pausedNow].filter((reason) => !!reason).join(' ') || undefined;
   const { colors } = useTheme();
   const [focused, focusHandlers] = useFocusState();
   // The idle width, measured into a ref and applied only while loading: feeding every layout back

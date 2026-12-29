@@ -395,8 +395,8 @@ if (journey === 'admin-members') {
     scroll('invitation-new'),
     wait('invitation-new'),
     scrollTo(f.pendingEmail),
-    scrollTo('Não pode ser cancelado; vale até'),
-    { assertNotVisible: '.*Cancelar convite.*' },
+    // v70: a pending invitation can be cancelled from its row.
+    scrollTo('Cancelar convite'),
     shot('invitations-pending'),
     ...openDialog('invitation-new', 'invitation-editor', true),
     ...type('invitation-email', `novo-f-${os}${tag}@example.invalid`),

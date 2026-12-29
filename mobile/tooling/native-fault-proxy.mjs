@@ -12,7 +12,9 @@
 // Every record keeps when its answer was handed to the app (`answeredAt`; none if the app dropped the
 // request first). An armed fault may wait for a trigger, `after: { method, pattern }`: it applies only once a
 // matching request has been answered with a 2xx (a reread that follows a write, never the app's
-// own periodic rereads before it).
+// own periodic rereads before it). `after` may also be a list of such requests, answered in that
+// order (one screen's read, then a later action's). With `waitMs` the fault applies only from that long
+// after its trigger (the requests that come right with the trigger are left alone).
 // Both devices' apps may be talking to this proxy at once, so every record names the app that sent
 // it (`client`, from the platform's own HTTP stack), a fault armed for a `client` applies to and is
 // triggered by that app's requests only, and the request log can be read for one client.
@@ -49,8 +51,9 @@ function serve(apiUrl, appPort, controlPort) {
   /** Whether the armed fault (or its trigger) is about this client's requests. */
   const concerns = (client) => armed.client === undefined || armed.client === client;
   const log = [];
-  // Method, path, status and time; for a write also digests of its key and body and its If-Match.
-  // Never credentials, raw headers or bodies.
+  // Method, path, status and time; for a write also digests of its key and body and its If-Match;
+  // the refusal code of a 4xx answer and the branch id a branch session was asked for (both plain
+  // identifiers the proof compares). Never credentials, raw headers or bodies.
   const requests = [];
   const record = (entry) => {
     requests.push(entry);
@@ -66,6 +69,7 @@ function serve(apiUrl, appPort, controlPort) {
       const hit =
         armed &&
         armed.triggered &&
+        Date.now() >= (armed.activeAt ?? 0) &&
         concerns(client) &&
         armed.method === req.method &&
         new RegExp(armed.pattern, 'i').test(pathname) &&
@@ -104,6 +108,14 @@ function serve(apiUrl, appPort, controlPort) {
           typeof req.headers['if-match'] === 'string' ? req.headers['if-match'] : null;
         entry.bodyDigest = security ? null : digest(body);
       }
+      if (req.method === 'POST' && pathname === '/branch/session') {
+        try {
+          const branchId = JSON.parse(body.toString('utf8'))?.branchId;
+          entry.branchId = /^[0-9a-f-]{36}$/i.test(branchId ?? '') ? branchId : null;
+        } catch {
+          entry.branchId = null;
+        }
+      }
       record(entry);
       // When the whole answer was handed to the app's connection (never, if the app dropped it).
       res.on('finish', () => {
@@ -134,16 +146,27 @@ function serve(apiUrl, appPort, controlPort) {
           answer.on('end', () => {
             const payload = Buffer.concat(parts);
             entry.status = answer.statusCode;
+            if (answer.statusCode >= 400 && !answer.headers['content-encoding'])
+              try {
+                const code = JSON.parse(payload.toString('utf8'))?.errorCode;
+                entry.errorCode = /^[A-Z][A-Z0-9_]{1,80}$/.test(code ?? '') ? code : null;
+              } catch {
+                entry.errorCode = null;
+              }
+            const next = armed?.after?.[armed.step];
             if (
-              armed?.after &&
+              next &&
               !armed.triggered &&
               concerns(client) &&
-              armed.after.method === req.method &&
-              new RegExp(armed.after.pattern, 'i').test(pathname) &&
+              next.method === req.method &&
+              new RegExp(next.pattern, 'i').test(pathname) &&
               answer.statusCode >= 200 &&
               answer.statusCode < 300
-            )
-              armed.triggered = true;
+            ) {
+              armed.step += 1;
+              armed.triggered = armed.step === armed.after.length;
+              if (armed.triggered) armed.activeAt = Date.now() + Number(armed.waitMs ?? 0);
+            }
             if (fault === 'lose') {
               // The server already committed: the client never learns the outcome.
               log.at(-1).status = answer.statusCode;
@@ -211,7 +234,14 @@ function serve(apiUrl, appPort, controlPort) {
             res.end();
             return;
           }
-          armed = { ...value, remaining: value.count ?? 1, triggered: !value.after };
+          const after = value.after ? [value.after].flat() : [];
+          armed = {
+            ...value,
+            after: after.length ? after : undefined,
+            step: 0,
+            remaining: value.count ?? 1,
+            triggered: after.length === 0,
+          };
           res.writeHead(204);
           res.end();
         } else if (req.method === 'POST' && req.url === '/disarm') {

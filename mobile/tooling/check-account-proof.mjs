@@ -4,10 +4,12 @@ import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { accountIdentity, executedCommands, fileDigest } from './native-account-proof.mjs';
 import { accountMatrix, journeys } from './native-account-journeys.mjs';
+import { contractMatrix, N08_EXPECTED } from './native-contract-journeys.mjs';
 import {
   iosKeyboardKey,
   layoutStages,
   pngSize,
+  stageSetting,
   verifyLayoutSettings,
 } from './native-account-layout.mjs';
 import { repoRoot } from './native-report-lib.mjs';
@@ -49,7 +51,9 @@ function verify(directory, platform, name, identity) {
   const assertions = [];
   const commands = [];
   const restoredStages = [];
-  const layouts = expected.layoutThemes ? layoutStages(platform, expected.layoutThemes) : [];
+  const layouts = expected.layoutThemes
+    ? layoutStages(platform, expected.layoutThemes, expected.layoutKeyboard !== false)
+    : [];
   const layoutThemes = [];
   for (const [index, stage] of record.stages.entries()) {
     for (const file of [stage.flow, stage.log, stage.commands]) assert.ok(files.has(file));
@@ -70,7 +74,7 @@ function verify(directory, platform, name, identity) {
       const planned = layouts[index];
       const layout = json(privateChild(directory, stage.layout));
       verifyLayoutSettings(platform, planned.theme, layout.settings);
-      assert.equal(layout.theme, layout.settings.theme);
+      assert.equal(stageSetting(layout.theme).theme, layout.settings.theme);
       layoutThemes.push(layout.theme);
       const screenshots = flow.flatMap((step) =>
         step.takeScreenshot ? [`${step.takeScreenshot}.png`] : [],
@@ -125,6 +129,53 @@ function verify(directory, platform, name, identity) {
   verifyAccountReadback(name, expected, record.readback, commands, platform);
 }
 
+/**
+ * N08: a configured release build (staging profile) from the current source and native inputs,
+ * started from its embedded bundle with no development client, showing exactly its installed
+ * version, build number and environment.
+ */
+function verifyRelease(directory, platform, identity) {
+  const record = json(privateChild(directory, 'result.json'));
+  assert.equal(record.platform, platform);
+  assert.equal(record.name, 'N08-release-build');
+  assert.match(record.appId, /^com\.example\.lotero\.nativeproof\.[a-z][a-z0-9]*$/);
+  for (const field of ['source', 'nativeInputs', 'tooling'])
+    assert.equal(record.identity?.[field], identity[field], `Stale ${field}`);
+  assert.equal(record.build.source, identity.source, 'Stale source in the binary');
+  assert.equal(
+    record.build.nativeInputs,
+    identity.nativeInputs,
+    'Stale native inputs in the binary',
+  );
+  assert.equal(record.build.developmentClient, false);
+  if (platform === 'android') assert.equal(record.build.debuggable, false);
+  assert.equal(record.build.version, N08_EXPECTED.build.LOTO_APP_VERSION);
+  assert.equal(record.build.buildNumber, N08_EXPECTED.build.LOTO_BUILD_NUMBER);
+  assert.equal(
+    record.label,
+    `Versão ${record.build.version} (${record.build.buildNumber}) · ${N08_EXPECTED.environment}`,
+  );
+  for (const value of [record.build.binary, record.build.bundle]) assert.match(value, digest);
+  assert.deepEqual(record.assertions, ['starts-configured', 'shows-installed-version']);
+  const files = new Set();
+  for (const { file, digest: recorded } of record.artifacts) {
+    files.add(file);
+    assert.equal(fileDigest(privateChild(directory, file)), recorded, 'Artifact digest mismatch');
+  }
+  for (const file of [record.flow, record.log]) assert.ok(files.has(file));
+  const log = readFileSync(privateChild(directory, record.log), 'utf8');
+  // A single-flow iOS run lists each step; Android's runner ends with PASS.
+  if (platform === 'ios')
+    for (const step of [
+      'starts-configured',
+      'shows-installed-version',
+      'Take screenshot release-start',
+    ])
+      assert.match(log, new RegExp(`${step}\\.\\.\\. COMPLETED`));
+  else assert.match(log, /\] PASS/);
+  assert.ok([...files].some((file) => file.endsWith('release-start.png')));
+}
+
 const [root, mode] = process.argv.slice(2);
 assert.ok(
   path.isAbsolute(root ?? '') &&
@@ -144,7 +195,7 @@ const acceptance = {
   A05: ['A05-register'],
   A06: ['A06-existing', 'A06-mismatch', 'A06-branch-change'],
   A07: ['A07-unusable', 'A07-decline', 'A07-lost-writes'],
-  A08: ['A08-new-link', 'A08-cold-warm', 'A08-reopen', 'A08-untrusted'],
+  A08: ['A08-new-link', 'A08-cold-warm', 'A08-reopen', 'A08-untrusted', 'A08-native-back'],
   A09: ['A09-not-configured', 'A09-cancel-unavailable', 'A09-expired'],
   A10: ['A10-invite-google', 'A10-existing-google', 'A10-invalid-claims'],
   A11: ['A11-password-proof', 'A11-cancel-reissue'],
@@ -166,6 +217,17 @@ const acceptance = {
   A21: ['A21-native-navigation', 'A21-financial-retention'],
   A22: ['A22-native-layout', 'A22-report-day-scope-regression'],
 };
+/** The v70 contract journeys: `--contracts` requires every one of them on both systems. */
+const contracts = {
+  N01: ['N01-deactivated-product'],
+  N02: ['N02-cancel-invitation'],
+  N03: ['N03-twin-branches'],
+  N04: ['N04-coded-refusals'],
+  N05: ['N05-past-shift'],
+  N06: ['N06-lost-creates'],
+  N07: ['N07-visual-defects'],
+  N08: ['N08-release-build'],
+};
 for (const platform of ['ios', 'android']) {
   const directory = path.join(root, platform);
   let files;
@@ -176,8 +238,12 @@ for (const platform of ['ios', 'android']) {
   }
   for (const name of files) {
     try {
-      assert.ok(journeys[name], 'Unknown journey');
-      verify(realpathSync(path.join(directory, name)), platform, name, identity);
+      if (name === 'N08-release-build')
+        verifyRelease(realpathSync(path.join(directory, name)), platform, identity);
+      else {
+        assert.ok(journeys[name], 'Unknown journey');
+        verify(realpathSync(path.join(directory, name)), platform, name, identity);
+      }
       console.log(`Verified ${platform} ${name}`);
       verifiedCases.get(platform).add(name);
       verified++;
@@ -188,7 +254,28 @@ for (const platform of ['ios', 'android']) {
   }
 }
 console.log(`${verified} recorded subjourneys verified; ${rejected} rejected.`);
-if (mode !== '--recorded-only') {
+if (mode === '--contracts') {
+  const required = Object.values(contracts).flat();
+  const missingJourneys = required.filter(
+    (name) => !journeys[name] && name !== 'N08-release-build',
+  );
+  console.log(
+    `${required.length - missingJourneys.length}/${required.length} contract journey definitions are available.`,
+  );
+  if (missingJourneys.length) {
+    console.log(`Missing definitions: ${missingJourneys.join(', ')}`);
+    process.exitCode = 1;
+  }
+  for (const [platform, passed] of verifiedCases) {
+    const missing = contractMatrix.filter((area) =>
+      contracts[area].some((caseName) => !passed.has(caseName)),
+    );
+    if (missing.length) {
+      console.log(`${platform} incomplete: ${missing.join(', ')}`);
+      process.exitCode = 1;
+    }
+  }
+} else if (mode !== '--recorded-only') {
   const required = Object.values(acceptance).flat();
   const missingJourneys = required.filter((name) => !journeys[name]);
   console.log(

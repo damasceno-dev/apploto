@@ -11,7 +11,10 @@ export {
   INVALID_TIME,
   MonthField,
   TimeField,
+  dateEntryValue,
   monthGrid,
+  timeEntryValue,
+  type FieldEntry,
 } from './date-picker';
 export {
   Disclosure,

@@ -407,11 +407,29 @@ it('keeps 429 header and backend messages verbatim without automatic retry', asy
   });
   expect(r.calls.filter((c) => c.path === '/transaction')).toHaveLength(1);
 });
+it('a 409 without a stale code is a refusal shown as sent, and still nothing is resent before a read', async () => {
+  const r = await operationRig();
+  r.intercept(async (path, init) =>
+    path.startsWith('/transaction/') && init.method === 'PUT'
+      ? response({ errorMessages: ['A transação já está cancelada.'] }, 409)
+      : undefined,
+  );
+  const guarded = new GuardedResource(r.engine);
+  guarded.acceptFresh(new Headers({ etag: '"5"' }), 5);
+  const result = await guarded.execute(async (etag, options) =>
+    putTransactionTransactionId(branchId, { dueDate: '2026-10-27' }, { 'If-Match': etag }, options),
+  );
+  expect(result).toMatchObject({
+    kind: 'failed',
+    failure: { kind: 'rejected', rereadFirst: true, messages: ['A transação já está cancelada.'] },
+  });
+  expect(await guarded.execute(async () => null)).toEqual({ kind: 'paused' });
+});
 it('guarded conflicts and uncertain non-idempotent writes never acquire deduplication or auto-retry', async () => {
   const r = await operationRig();
   r.intercept(async (path, init) =>
     path.startsWith('/transaction/') && init.method === 'PUT'
-      ? response({ errorMessages: ['Versão alterada.'] }, 409)
+      ? response({ errorMessages: ['Versão alterada.'], errorCode: 'TRANSACTION_STALE_WRITE' }, 409)
       : undefined,
   );
   const guarded = new GuardedResource(r.engine);

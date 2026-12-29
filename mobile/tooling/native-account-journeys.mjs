@@ -7,6 +7,7 @@ import { accountTransport } from './native-account-transport.mjs';
 import { scanOrdinaryAccountStorage } from './native-account-storage.mjs';
 import { checklistJourneys } from './native-account-checklist-journeys.mjs';
 import { compactLayout, dayAndReports } from './native-account-regression.mjs';
+import { contractJourneys } from './native-contract-journeys.mjs';
 import {
   hide,
   id,
@@ -735,6 +736,14 @@ function existingInvitationJourney(mode) {
     },
   };
 }
+
+/**
+ * Leaves the Google proof's password field. On iOS Maestro's keyboard dismissal (a short swipe) does
+ * not close the keyboard of this secure field, so the proof's heading is tapped instead: a tap
+ * outside any control closes the keyboard (`keyboardShouldPersistTaps="handled"`).
+ */
+const leaveProofField = (platform) =>
+  platform === 'ios' ? tap(label('^Confirme sua senha do Lotero$')) : hide;
 
 export const journeys = {
   ...checklistJourneys,
@@ -2224,6 +2233,55 @@ export const journeys = {
       };
     },
   },
+  // Leaving an invitation by the native back (the iOS edge swipe, Android's back button) ends the
+  // link, and with it what the app kept to complete that invitation: the route opened again without
+  // a code asks for the e-mail link, and the invitation itself stays unused on the server.
+  'A08-native-back': {
+    assertions: ['preview-shown', 'left-by-native-back', 'link-ended-by-native-back'],
+    checks: ['mail'],
+    verifyReadback({ mail }, flow) {
+      assert.ok(flow.some((step) => step.swipe || step.back));
+      assert.equal(mail.status, 200);
+    },
+    async prepare(state, platform) {
+      const invite = await issueAccountInvitation(state, 'native-back');
+      const back = label('^Voltar$');
+      const nativeBack =
+        platform === 'ios'
+          ? { swipe: { start: '1%, 50%', end: '80%, 50%', duration: 400 } }
+          : { back: {} };
+      return {
+        phases: [
+          {
+            flow: [
+              see(id('login-email')),
+              open(invite.mail),
+              see(label(inviteCopy), 'preview-shown'),
+              nativeBack,
+              see(id('login-email'), 'left-by-native-back'),
+              { openLink: { link: 'lotero://invitation' } },
+              see(label('Abra novamente o link recebido por e-mail.'), 'link-ended-by-native-back'),
+              scrollTo(back),
+              tap(back),
+              see(id('login-email')),
+            ],
+          },
+        ],
+        async readback() {
+          const preview = await client(state.apiUrl)('POST', '/invitation/preview', {
+            token: invite.mail.token,
+          });
+          return {
+            mail: {
+              messageId: invite.mail.id,
+              invitationId: invite.invitation,
+              status: preview.status,
+            },
+          };
+        },
+      };
+    },
+  },
   'A08-cold-warm': {
     assertions: [
       'cold-reset-opened',
@@ -2747,7 +2805,21 @@ export const journeys = {
               see(label('Resultado não confirmado'), 'registration-outcome-unknown'),
               scrollTo(enter),
               tap(enter),
-              ...login(fixture.email, fixture.password, platform),
+              // v70: without a session the person signs in on the invitation, which then checks the
+              // invited branch by its id and opens exactly it.
+              see(id('invitation-sign-in-to-check')),
+              scrollTo(id('invitation-login-email')),
+              ...input(id('invitation-login-email'), fixture.email),
+              // Each field is committed before the next (as N03 does): on iOS a tap straight into the
+              // next field left the e-mail cut short and the password empty.
+              platform === 'ios' ? tap(id('Return')) : hide,
+              ...input(id('invitation-login-password'), fixture.password),
+              platform === 'ios' ? tap(id('Return')) : hide,
+              scrollTo(id('invitation-login-submit')),
+              tap(id('invitation-login-submit')),
+              see(id('invitation-joined')),
+              scrollTo(id('invitation-open-branch')),
+              tap(id('invitation-open-branch')),
               see(id('navigation-menu'), 'invited-account-signed-in'),
               ...signOut,
               see(id('login-email')),
@@ -2812,7 +2884,11 @@ export const journeys = {
           {
             flow: [
               tap(label('Conferir novamente')),
-              see(label('Confira o operador na lista')),
+              see(
+                label(
+                  'Resultado não confirmado: 1 operador com este nome apareceu depois do envio\\.',
+                ),
+              ),
               ...chooseOperator(name),
               see(chosenOperator(name), 'exact-operator-selected'),
               ...signOut,
@@ -2879,7 +2955,10 @@ export const journeys = {
               tap(showCreate),
               see(label('Resultado não confirmado'), 'create-not-confirmed'),
               ...namedAction('Reler dados para conferir'),
-              see(label('Nenhum operador correspondente encontrado'), 'no-created-record'),
+              see(
+                label('A releitura não mostra operador novo com este nome\\.'),
+                'no-created-record',
+              ),
             ],
             async after() {
               afterReread = await count();
@@ -3408,7 +3487,7 @@ export const journeys = {
       assert.equal(registered.role, 'Member');
       assert.equal(accepted.role, 'Member');
       assert.equal(accepted.active, true);
-      assert.ok(flow.some((step) => step.tapOn?.id === `branch-${accepted.branchId}`));
+      assert.ok(flow.some((step) => step.tapOn?.id === 'invitation-open-branch'));
     },
     async prepare(state, platform) {
       const actor = await registerFixture(
@@ -3428,7 +3507,6 @@ export const journeys = {
       );
       const register = await journeys['A20-invite-fault'].prepare(state, platform);
       const proxy = accountTransport(state, platform);
-      const branch = id(`branch-${state.branches.alfa}`);
       let registration;
       return {
         phases: [
@@ -3451,10 +3529,12 @@ export const journeys = {
               tap(id('invitation-accept')),
               see(label('Resultado não confirmado'), 'acceptance-outcome-unknown'),
               { assertNotVisible: id('invitation-accept') },
-              scrollTo(label('Verifique se você já tem acesso')),
-              tap(label('Verifique se você já tem acesso')),
-              scrollTo(branch),
-              tap(branch),
+              // v70: the lost answer is settled by the preview's branch id; Abrir opens exactly it.
+              scrollTo(id('invitation-check-access')),
+              tap(id('invitation-check-access')),
+              see(id('invitation-joined')),
+              scrollTo(id('invitation-open-branch')),
+              tap(id('invitation-open-branch')),
               see(id('navigation-menu'), 'accepted-branch-verified'),
               ...signOut,
               see(id('login-email')),
@@ -4133,7 +4213,7 @@ export const journeys = {
     providerMode: 'provider-fixture',
     assertions: ['google-proof-required', 'google-proof-refused', 'google-proof-entered'],
     checks: ['existing-member'],
-    async prepare(state) {
+    async prepare(state, platform) {
       const fixture = await registerFixture(state, 'google-link', 'Vínculo Google M11');
       await planProvider(state, fixture.email, 'success');
       const wrong = randomBytes(14).toString('base64url');
@@ -4145,14 +4225,14 @@ export const journeys = {
               tap(id('google-sign-in')),
               see(id('google-proof-password'), 'google-proof-required'),
               ...input(id('google-proof-password'), wrong),
-              hide,
+              leaveProofField(platform),
               tap(id('google-proof-submit')),
               see(
                 label('Confirme a senha atual para vincular esta conta ao Google.'),
                 'google-proof-refused',
               ),
               ...input(id('google-proof-password'), fixture.password),
-              hide,
+              leaveProofField(platform),
               tap(id('google-proof-submit')),
               see(id('navigation-menu'), 'google-proof-entered'),
             ],
@@ -4220,7 +4300,7 @@ export const journeys = {
               tap(start),
               see(proof, 'new-proof'),
               ...input(proof, fixture.password),
-              hide,
+              leaveProofField(platform),
               scrollTo(confirm),
               tap(confirm),
               see(id('navigation-menu'), 'linked-existing-account'),
@@ -4349,6 +4429,9 @@ export const journeys = {
     },
   },
 };
+
+// The v70 contract journeys (N01–N08) run through the same runner and verifier.
+Object.assign(journeys, contractJourneys);
 
 export const accountMatrix = Array.from(
   { length: 22 },

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { formatInstant } from '@loto/core';
 import {
@@ -21,6 +21,12 @@ import { useSession, useScopedApiClient } from '@/session/provider';
 import { SessionGateError } from '@/session/types';
 import { isServerId } from '@/session/credentials';
 import { UnreadableReceiptError } from '@/data/sent-text';
+import {
+  LostCreateNotice,
+  matchingIds,
+  readLostCreate,
+  type LostCreateReading,
+} from '@/data/lost-create';
 import { useShell } from '@/shell/provider';
 import { AppText, Button, FormField, GroupedRow, Notice, RuledSection, Select } from '@/ui';
 import { usePageScope } from '@/ui/page-scope';
@@ -104,6 +110,8 @@ export function OperatorLinkRequests() {
   const focused = params.focus ?? '';
   const [selected, setSelected] = useState('');
   const [receipt, setReceipt] = useState<string | null>(null);
+  const [lost, setLost] = useState<LostCreateReading | null>(null);
+  const sentBaseline = useRef<ReadonlySet<string> | null>(null);
   const [assignment, setAssignment] = useState<string | null>(null);
   const command = useTeamCommand();
   const operators = useGetOperator({
@@ -124,6 +132,7 @@ export function OperatorLinkRequests() {
   function choose(request: ResponseOperatorLinkRequestJson) {
     setSelected('');
     setReceipt(null);
+    setLost(null);
     setAssignment(null);
     router.setParams({ focus: request.id });
   }
@@ -167,16 +176,16 @@ export function OperatorLinkRequests() {
   function create() {
     if (!target) return;
     const userId = target.userId;
-    const confirm = async () => {
-      setReceipt('Vínculo criado. Confirme a resolução da solicitação.');
-      await refresh();
-      if (userId === snapshot.user?.userId) await engine.recheckSelfContext();
-    };
+    const matches = (row: { userId?: string | null }) => row.userId === userId;
+    setLost(null);
+    sentBaseline.current = null;
     void command.run(
       async () => {
         const item = await freshRequest(target);
         const { data: list } = await getOperator({ client });
-        if (list.operators.some((item) => item.userId === userId)) throw new SessionGateError();
+        if (list.operators.some(matches)) throw new SessionGateError();
+        // Empty by the check above; kept so the reread can only describe what appeared after it.
+        sentBaseline.current = matchingIds(list.operators, matches, (row) => row.id);
         const { data } = await postOperator({ name: item.userName, userId }, { client });
         if (
           !isServerId(data?.id) ||
@@ -185,11 +194,25 @@ export function OperatorLinkRequests() {
         )
           throw new UnreadableReceiptError();
       },
-      confirm,
+      async () => {
+        setReceipt('Vínculo criado. Confirme a resolução da solicitação.');
+        await refresh();
+        if (userId === snapshot.user?.userId) await engine.recheckSelfContext();
+      },
+      // A lost answer: an operator linked to this person now is not evidence that this attempt
+      // created it (a colleague may have). The reread is described, never confirmed or continued.
       async () => {
         const { data } = await getOperator({ client });
-        if (data.operators.some((item) => item.userId === userId)) await confirm();
-        else await refresh();
+        setLost(
+          readLostCreate(
+            sentBaseline.current,
+            data.operators,
+            matches,
+            (row) => row.id,
+            (row) => row.name,
+          ),
+        );
+        await refresh();
       },
     );
   }
@@ -221,6 +244,7 @@ export function OperatorLinkRequests() {
       />
       <TeamCommandStatus command={command} />
       {receipt ? <Notice kind="success" title={receipt} /> : null}
+      <LostCreateNotice reading={lost} noun="operador" testID="link-request-reconciled" />
       {assignmentId ? (
         <Button
           label="Atribuir terminal"

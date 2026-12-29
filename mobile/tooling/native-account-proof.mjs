@@ -50,6 +50,8 @@ export function accountIdentity() {
         'native-environment.mjs',
         'check-account-proof.mjs',
         'native-account-readback.mjs',
+        'native-contract-journeys.mjs',
+        'native-release-proof.mjs',
       ]
         .map((file) => fileDigest(path.join(repoRoot, 'mobile/tooling', file)))
         .join(''),
@@ -162,7 +164,8 @@ export function executedCommands(platform, commands, raw, start, finish) {
     const optionalPlatformPrompt =
       command.tapOn?.optional === true &&
       metadata.status === 'WARNED' &&
-      ((platform === 'ios' && command.tapOn.text === 'Not Now') ||
+      ((platform === 'ios' && ['Not Now', 'Open'].includes(command.tapOn.text)) ||
+        command.tapOn.text === 'Sair e manter os dados' ||
         /^\.\*:\d{4,5}\.\*$/.test(command.tapOn.text ?? ''));
     assert.ok(
       metadata.status === 'COMPLETED' || optionalPlatformPrompt,

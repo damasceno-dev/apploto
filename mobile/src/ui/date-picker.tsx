@@ -279,9 +279,51 @@ function CalendarSheet({
   );
 }
 
+/**
+ * What a date or time field shows: `valid` when the text is the committed value (or both are
+ * empty), `pending` while an edit is not committed yet, `invalid` after a commit that did not
+ * parse. A form that sends what is on screen validates `text` itself at submit time.
+ */
+export interface FieldEntry {
+  readonly text: string;
+  readonly state: 'valid' | 'pending' | 'invalid';
+}
+
+/** The date a typed text stands for: `null` when empty, `undefined` when it does not parse. */
+export function dateEntryValue(text: string): CalendarDate | null | undefined {
+  if (text.trim() === '') return null;
+  return parseDateInput(text) ?? undefined;
+}
+
+/** The `HH:mm` a typed text stands for: `null` when empty, `undefined` when it does not parse. */
+export function timeEntryValue(text: string): string | null | undefined {
+  const trimmed = text.trim();
+  if (trimmed === '') return null;
+  return /^\d{2}:\d{2}$/.test(trimmed) && parseWallTime(trimmed) !== null ? trimmed : undefined;
+}
+
+/** `dd/mm/aaaa` is about 5.6 em wide in the control font; 6 em leaves room for the caret. */
+const DATE_TEXT_EM = 6;
+/**
+ * A single-line input cannot wrap, so at the largest OS sizes on a narrow screen a date would be cut
+ * (`20/12/202`). The field's own text multiplier is capped just enough for a whole date to fit in the
+ * width it has; it is never below the regular size and never above the OS size.
+ */
+export function dateFit(width: number, fontScale: number) {
+  if (width <= 0) return {};
+  const base = textStyle('control').fontSize ?? 16;
+  const cap = (width - 2 * spacing.inset['control-x']) / (base * DATE_TEXT_EM);
+  return cap < fontScale ? { maxFontSizeMultiplier: Math.max(1, cap) } : {};
+}
+
 export interface DateFieldProps extends FieldControlProps, DateBounds {
   readonly value: CalendarDate | null;
+  /**
+   * The committed date. A text that does not parse commits `null`: the form never keeps an
+   * earlier date while the field shows something else.
+   */
   readonly onValueChange: (value: CalendarDate | null) => void;
+  readonly onEntryChange?: (entry: FieldEntry) => void;
 }
 
 /**
@@ -293,6 +335,7 @@ export interface DateFieldProps extends FieldControlProps, DateBounds {
 export function DateField({
   value,
   onValueChange,
+  onEntryChange,
   today,
   min,
   max,
@@ -300,7 +343,8 @@ export function DateField({
   ...own
 }: DateFieldProps) {
   const control = useFieldControl(own);
-  const { colors } = useTheme();
+  const { colors, fontScale } = useTheme();
+  const [fieldWidth, setFieldWidth] = useState(0);
   const [text, setText] = useState(value ? formatDate(value) : '');
   const [invalid, setInvalid] = useState(false);
   const [open, setOpen] = useState(false);
@@ -325,6 +369,8 @@ export function DateField({
     lastValue.current = value;
     setText(value ? formatDate(value) : '');
     setInvalid(false);
+    onEntryChange?.({ text: value ? formatDate(value) : '', state: 'valid' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reports only an external value change
   }, [value]);
   if (control.readOnly)
     return (
@@ -336,18 +382,20 @@ export function DateField({
     );
   const commit = (raw: string) => {
     if (control.disabled) return;
-    if (raw.trim() === '') {
-      setInvalid(false);
-      lastValue.current = null;
-      onValueChange(null);
-      return;
+    const parsed = dateEntryValue(raw);
+    setInvalid(parsed === undefined);
+    const next = parsed ?? null;
+    // An invalid text drops an earlier date (never kept behind it); an already empty one stays so.
+    if (!(next === null && lastValue.current === null)) {
+      lastValue.current = next;
+      onValueChange(next);
     }
-    const parsed = parseDateInput(raw);
-    setInvalid(parsed === null);
-    if (parsed !== null) {
-      lastValue.current = parsed;
-      onValueChange(parsed);
-    }
+    onEntryChange?.({ text: raw, state: parsed === undefined ? 'invalid' : 'valid' });
+  };
+  const edit = (next: string) => {
+    setText(next);
+    const committed = lastValue.current ? formatDate(lastValue.current) : '';
+    onEntryChange?.({ text: next, state: next === committed ? 'valid' : 'pending' });
   };
   return (
     <View style={{ gap: spacing.stack.xs }}>
@@ -357,13 +405,15 @@ export function DateField({
           testID={testID}
           value={text}
           editable={!control.disabled}
-          onChangeText={setText}
+          onChangeText={edit}
           onBlur={() => {
             setFocused(false);
             commit(text);
           }}
           onFocus={() => setFocused(true)}
           onSubmitEditing={() => commit(text)}
+          onLayout={(event) => setFieldWidth(event.nativeEvent.layout.width)}
+          {...dateFit(fieldWidth, fontScale)}
           keyboardType="numbers-and-punctuation"
           placeholder="dd/mm/aaaa"
           placeholderTextColor={chrome.placeholder}
@@ -428,6 +478,8 @@ export function DateField({
           setInvalid(false);
           lastValue.current = date;
           onValueChange(date);
+          // The shown text is now this committed date: any pending or invalid entry it replaced ends.
+          onEntryChange?.({ text: formatDate(date), state: 'valid' });
         }}
       />
     </View>
@@ -638,11 +690,14 @@ export function MonthField({
 export function TimeField({
   value,
   onValueChange,
+  onEntryChange,
   testID,
   ...own
 }: FieldControlProps & {
   readonly value: string | null;
+  /** The committed `HH:mm`; a text that does not parse commits `null` (as DateField). */
   readonly onValueChange: (value: string | null) => void;
+  readonly onEntryChange?: (entry: FieldEntry) => void;
 }) {
   const control = useFieldControl(own);
   const { colors } = useTheme();
@@ -668,6 +723,8 @@ export function TimeField({
     lastValue.current = value;
     setText(value ?? '');
     setInvalid(false);
+    onEntryChange?.({ text: value ?? '', state: 'valid' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reports only an external value change
   }, [value]);
   if (control.readOnly)
     return (
@@ -675,18 +732,21 @@ export function TimeField({
     );
   const commit = () => {
     if (control.disabled) return;
-    if (text.trim() === '') {
-      setInvalid(false);
-      lastValue.current = null;
-      onValueChange(null);
-      return;
+    const parsed = timeEntryValue(text);
+    setInvalid(parsed === undefined);
+    const next = parsed ?? null;
+    if (!(next === null && lastValue.current === null)) {
+      lastValue.current = next;
+      onValueChange(next);
     }
-    const ok = /^\d{2}:\d{2}$/.test(text.trim()) && parseWallTime(text.trim()) !== null;
-    setInvalid(!ok);
-    if (ok) {
-      lastValue.current = text.trim();
-      onValueChange(text.trim());
-    }
+    onEntryChange?.({ text, state: parsed === undefined ? 'invalid' : 'valid' });
+  };
+  const edit = (next: string) => {
+    setText(next);
+    onEntryChange?.({
+      text: next,
+      state: next === (lastValue.current ?? '') ? 'valid' : 'pending',
+    });
   };
   return (
     <View style={{ gap: spacing.stack.xs }}>
@@ -696,7 +756,7 @@ export function TimeField({
           testID={testID}
           value={text}
           editable={!control.disabled}
-          onChangeText={setText}
+          onChangeText={edit}
           onFocus={() => setFocused(true)}
           onBlur={() => {
             setFocused(false);

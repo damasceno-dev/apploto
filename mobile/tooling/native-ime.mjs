@@ -14,3 +14,18 @@ export function keypadOverEditor(diagnostics) {
   const served = /^ {2}mServedView=([^\s}]+)/m.exec(diagnostics);
   return !!served && served[1] !== 'null';
 }
+
+/**
+ * The input-method diagnostics, read again while they lack the window visibility: right after the
+ * keypad hides, or while the keyboard process restarts (seen after a text-size or night-mode change),
+ * Android briefly reports the service without that field. Gives up, with the same refusal, after
+ * `tries` reads.
+ */
+export function readImeDiagnostics(read, pause, tries = 10) {
+  for (let attempt = 1; ; attempt++) {
+    const diagnostics = read();
+    if (/\bmWindowVisible=(?:true|false)\b/.test(diagnostics) || attempt >= tries)
+      return diagnostics;
+    pause();
+  }
+}

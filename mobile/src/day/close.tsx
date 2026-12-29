@@ -63,6 +63,9 @@ import {
   sameBusinessDay,
   correctionContext,
   digitsFromWire,
+  isDeactivatedRow,
+  reviewMarksProducts,
+  rowEditable,
   endUndo,
   omittedOpeningProducts,
   pluralDrafts,
@@ -74,6 +77,7 @@ import {
   type RepeatUndo,
 } from './contracts';
 import { readReview, useCountForm, type CountForm } from './count';
+import { movable as movableSession } from '@/manager/past-shift';
 import {
   CommandState,
   auditInstant,
@@ -137,11 +141,12 @@ function CloseForm({
   const reads = useDayReads();
   const toast = useToast();
   const queries = useQueryClient();
-  // Gap AA: a stored row whose product the active list no longer has locks the whole count.
+  // Gap AA on a server older than v70 (no `isProductActive`): a stored row whose product the active
+  // list no longer has locks the whole count. A v70 review marks those rows itself.
   const products = useQuery({
     queryKey: ['day', snapshot.scope, 'close-products'],
     queryFn: async () => (await getProduct({ client })).data.items.map((p) => p.id),
-    enabled: reads,
+    enabled: reads && !reviewMarksProducts(review),
     retry: false,
     staleTime: 0,
   });
@@ -385,7 +390,9 @@ function CloseForm({
         />
       ) : null}
       {form.reconciliation ? <Reconcile form={form} /> : null}
+      <DeactivatedNotice session={session} />
       <Identities session={session} />
+      <RearrangeEntry session={session} />
       {session.openingDiscrepancy ? (
         <Notice
           kind="info"
@@ -422,27 +429,63 @@ function CloseForm({
             );
           const opening = digitsFromWire(row.openingValue ?? 0);
           const value = form.input.items[row.productId] ?? '';
+          const deactivated = isDeactivatedRow(row);
+          const rowReadOnly = readOnly || !rowEditable(session, row);
+          const blank = form.blankDeactivated.some((r) => r.productId === row.productId);
           return (
             <View
               key={row.productId}
               testID={`close-row-${row.productId}`}
               style={{ gap: spacing.stack.xs }}
             >
-              <AppText variant="body-strong">{row.productName}</AppText>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  columnGap: spacing.inline.sm,
+                  rowGap: spacing.stack.xs,
+                }}
+              >
+                <AppText variant="body-strong">{row.productName}</AppText>
+                {deactivated ? (
+                  <View testID={`close-deactivated-${row.productId}`}>
+                    <Badge
+                      kind="feedback"
+                      tone="neutral"
+                      label="Desativado"
+                      context={row.productName}
+                    />
+                  </View>
+                ) : null}
+              </View>
               <AppText>{`Abertura ${serverMoney(row.openingValue ?? 0)} · calculado pelo sistema`}</AppText>
-              <FormField label={`Contagem de ${row.productName}`} readOnly={readOnly}>
+              <FormField
+                label={`Contagem de ${row.productName}`}
+                readOnly={rowReadOnly}
+                helper={
+                  deactivated && !rowReadOnly
+                    ? 'Produto desativado: informe o valor corrigido (0 se não houver mais).'
+                    : undefined
+                }
+                error={
+                  blank
+                    ? 'Produto desativado: informe o valor corrigido (0 se não houver mais).'
+                    : undefined
+                }
+              >
                 <CountMoneyField
                   label={`Contagem de ${row.productName}`}
                   testID={`close-input-${row.productId}`}
                   value={value}
-                  readOnly={readOnly}
+                  readOnly={rowReadOnly}
                   disabled={busy && !form.saving}
                   onValueChange={(digits) => changeItem(row.productId, digits)}
                   buffer={form.input.buffers[`item:${row.productId}`]}
                   onBufferChange={(raw) => setBuffer(`item:${row.productId}`, raw)}
                 />
               </FormField>
-              {!readOnly ? (
+              {!rowReadOnly ? (
                 row.productId in undo ? (
                   <Button
                     label="Desfazer repetição"
@@ -673,7 +716,10 @@ function CloseForm({
 
 function SaveBar({ form }: { form: CountForm }) {
   const saved = form.savedAt ? auditInstant(form.savedAt) : null;
-  const text = saveStatusText(form.saveState, saved ? { time: saved } : undefined);
+  const text =
+    form.blankDeactivated.length > 0 && form.current.allowedActions.canSaveCount
+      ? `Informe o valor de ${form.blankDeactivated.map((row) => row.productName).join(', ')} para salvar`
+      : saveStatusText(form.saveState, saved ? { time: saved } : undefined);
   return (
     <View style={{ gap: spacing.stack.xs }} testID="close-save-bar">
       <AppText testID="close-save-status" accessibilityLiveRegion="polite">
@@ -801,6 +847,25 @@ function Identities({ session }: { session: ResponseDailyCloseReviewJson }) {
           value: who(session.submittedByUserName, session.submittedByOperatorName),
         },
       ]}
+    />
+  );
+}
+
+/**
+ * **Reposicionar turno** beside the shift's people (blueprint past-shift.md), for Manager/Admin on
+ * a finished Draft shift whose start was not acknowledged. The server is the gate; this only offers.
+ */
+function RearrangeEntry({ session }: { session: ResponseDailyCloseReviewJson }) {
+  const { snapshot } = useSession();
+  const shell = useShell();
+  const role = snapshot.branch?.role;
+  if ((role !== 'Manager' && role !== 'Admin') || !movableSession(session)) return null;
+  return (
+    <Button
+      variant="link"
+      label="Reposicionar turno"
+      testID="close-rearrange"
+      onPress={() => void shell.navigate(`/gestao/turnos/${session.id}/reposicionar`, true)}
     />
   );
 }
@@ -1327,5 +1392,24 @@ function Custody({
         <AppText variant="helper">{`Situação do turno: ${sessionCustodyStateLabels[session.custody.custodyState]}`}</AppText>
       ) : null}
     </RuledSection>
+  );
+}
+
+/** Products deactivated after this close counted them (gap AA, v70): kept and correctable. */
+function DeactivatedNotice({ session }: { session: ResponseDailyCloseReviewJson }) {
+  const rows = session.items.filter(isDeactivatedRow);
+  if (rows.length === 0) return null;
+  const editable = rows.some((row) => rowEditable(session, row));
+  return (
+    <Notice
+      kind="info"
+      testID="close-deactivated"
+      title="Produto desativado nesta contagem"
+      body={`${rows.map((row) => row.productName).join(', ')} ${rows.length === 1 ? 'foi desativado' : 'foram desativados'} depois de contado.${
+        editable
+          ? ' Você pode corrigir o valor até a aprovação do fechamento; informe 0 se não houver mais. Os próximos fechamentos não mostram este produto.'
+          : ' O valor salvo continua nesta contagem. Os próximos fechamentos não mostram este produto.'
+      }`}
+    />
   );
 }

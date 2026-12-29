@@ -30,7 +30,7 @@ import {
 import { useSession, useScopedApiClient } from '@/session/provider';
 import { useShell } from '@/shell/provider';
 import { permittedPath } from '@/shell/navigation';
-import { outcomeUnknown } from '@/data/failures';
+import { outcomeUnknown, serverStateRefusal } from '@/data/failures';
 import {
   AppText,
   Badge,
@@ -77,11 +77,10 @@ const businessDay = (value: string | null | undefined) => {
   const date = value ? parseCalendarDate(day(value)!) : null;
   return date ? formatDate(date) : '—';
 };
-const isConflict = (error: unknown) =>
-  !!error &&
-  typeof error === 'object' &&
-  'status' in error &&
-  (error as { status: number }).status === 409;
+/** The transaction changed since it was read (stale-version codes); not a lock or a busy refusal. */
+// Any refusal about the server's state keeps the buffer and waits for an explicit reread, whose
+// version comparison decides; the copy never claims the data changed.
+const isConflict = (error: unknown) => serverStateRefusal(error);
 interface Loaded {
   readonly row: ResponseTransactionJson;
   readonly etag: number;

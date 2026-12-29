@@ -162,7 +162,9 @@ const stages = [];
 const foundAssertions = [];
 const executedFlow = [];
 const visualDevice = journey.layoutThemes ? layoutDevice(platform, target, command, adb) : null;
-const layouts = journey.layoutThemes ? layoutStages(platform, journey.layoutThemes) : [];
+const layouts = journey.layoutThemes
+  ? layoutStages(platform, journey.layoutThemes, journey.layoutKeyboard !== false)
+  : [];
 if (visualDevice) assert.equal(prepared.phases.length, layouts.length);
 try {
   for (const [index, phase] of prepared.phases.entries()) {
@@ -195,10 +197,14 @@ try {
         process.env.LOTO_ACCOUNT_PROVIDER_PORT,
       ].filter(Boolean))
         adb('reverse', `tcp:${port}`, `tcp:${port}`);
+    // iOS may ask "Open in Lotero?" for the development URL opened above.
+    const opened = platform === 'ios' && (index === 0 || phase.restart || themeChanged);
     const list =
       platform === 'android' && (index === 0 || phase.restart || visualDevice)
         ? [{ launchApp: { stopApp: true } }, ...phase.flow]
-        : phase.flow;
+        : opened
+          ? [{ tapOn: { text: 'Open', optional: true } }, ...phase.flow]
+          : phase.flow;
     const flow = path.join(dir, 'journey.yaml');
     await writeFile(
       flow,
@@ -231,7 +237,9 @@ try {
               cwd: dir,
               env: { ...env, MAESTRO_CLI_NO_ANALYTICS: '1' },
               encoding: 'utf8',
-              timeout: 12 * 60_000,
+              // A phase's whole budget: long phases on a loaded host ran past shorter ones while
+              // every step was still passing.
+              timeout: 25 * 60_000,
             },
           )
         : spawnSync(
@@ -241,7 +249,8 @@ try {
               cwd: dir,
               env: { ...env, LOTO_METRO_PORT: metro.port, LOTO_FAST_SCROLL: '1' },
               encoding: 'utf8',
-              timeout: 16 * 60_000,
+              // As above: a phase's whole budget on a loaded host.
+              timeout: 25 * 60_000,
               maxBuffer: 24 << 20,
             },
           );

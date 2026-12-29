@@ -26,6 +26,7 @@ import { useShell } from '@/shell/provider';
 import { spacing } from '@/theme/style';
 import {
   AppText,
+  Badge,
   Button,
   Card,
   Checkbox,
@@ -310,7 +311,12 @@ function ProposalRows({
   change,
   locked,
 }: {
-  rows: readonly { productId: string; productName: string; value: number | null }[];
+  rows: readonly {
+    productId: string;
+    productName: string;
+    value: number | null;
+    inactive?: boolean;
+  }[];
   input: OpeningInput;
   different: boolean;
   change: (update: (previous: OpeningInput) => OpeningInput) => void;
@@ -324,10 +330,28 @@ function ProposalRows({
           style={{ gap: spacing.stack.xs }}
           testID={`open-row-${row.productId}`}
         >
-          <AppText variant="body-strong">{row.productName || 'Produto sem nome ativo'}</AppText>
+          <View style={rowTitle}>
+            <AppText variant="body-strong">{row.productName || 'Produto sem nome ativo'}</AppText>
+            {row.inactive ? (
+              <View testID={`open-deactivated-${row.productId}`}>
+                <Badge
+                  kind="feedback"
+                  tone="neutral"
+                  label="Desativado"
+                  context={row.productName}
+                />
+              </View>
+            ) : null}
+          </View>
           <AppText>
             {`Proposto: ${row.value === null ? 'não informado' : formatBrlWire(row.value)}`}
           </AppText>
+          {row.inactive ? (
+            <AppText variant="helper">
+              Produto desativado: o valor herdado entra nesta abertura e o produto não aparece na
+              contagem deste turno.
+            </AppText>
+          ) : null}
           {different ? (
             <CountMoneyField
               label={`Observado — ${row.productName}`}
@@ -459,6 +483,7 @@ function StartForm({
     productId: item.productId,
     productName: item.productName,
     value: item.value ?? null,
+    inactive: item.isProductActive === false,
   }));
   return (
     <Card title={`Abrir dia para ${proposal.accountName}`} testID="open-start">
@@ -667,6 +692,9 @@ function ActiveCustody({
 
 const productNames = (proposal: ResponseSessionOpeningProposalJson) =>
   new Map(proposal.items.map((item) => [item.productId, item.productName]));
+/** Products the proposal marks deactivated (v70): shown for acknowledgment, still in the vector. */
+const inactiveProducts = (proposal: ResponseSessionOpeningProposalJson) =>
+  new Set(proposal.items.filter((item) => item.isProductActive === false).map((i) => i.productId));
 
 /** Incoming acknowledgment: the immutable offered vector, observed differences only, or a dispute. */
 function HandoverReceipt({
@@ -711,10 +739,12 @@ function HandoverReceipt({
   // Its fields close while the acceptance or the dispute is on the way or its outcome is unknown
   // (`locked`): a retry sends what was sent, and its receipt replaces the form.
   const locked = accept.locked || dispute.locked || done !== null;
+  const inactive = inactiveProducts(proposal);
   const rows = handover.items.map((item) => ({
     productId: item.productId,
     productName: names.get(item.productId) ?? '',
     value: item.value,
+    inactive: inactive.has(item.productId),
   }));
   return (
     <RuledSection title="Receber o caixa" testID="handover-receive">
@@ -1054,6 +1084,7 @@ function CustodyException({
                   productId: v.productId,
                   productName: names.get(v.productId) ?? '',
                   value: v.value,
+                  inactive: inactiveProducts(proposal).has(v.productId),
                 }))}
                 input={input}
                 different={different}
@@ -1157,3 +1188,11 @@ function offeredVector(
     .filter((row) => !row.isCashVarianceProduct && row.closingValue != null)
     .map((row) => ({ productId: row.productId, value: row.closingValue! }));
 }
+
+const rowTitle = {
+  flexDirection: 'row' as const,
+  flexWrap: 'wrap' as const,
+  alignItems: 'center' as const,
+  columnGap: spacing.inline.sm,
+  rowGap: spacing.stack.xs,
+};

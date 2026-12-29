@@ -260,7 +260,7 @@ export function SettlementScreen() {
   });
   const [refusal, setRefusal] = useState<unknown>(null);
   const conflict =
-    intent.state.phase === 'refused' && intent.state.failure.kind === 'conflict'
+    intent.state.phase === 'refused' && intent.state.failure.rereadFirst
       ? intent.state.failure
       : null;
   if (conflict !== refusal) {

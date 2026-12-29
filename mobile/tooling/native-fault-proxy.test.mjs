@@ -146,6 +146,40 @@ test("a fault's trigger is a request of the same app", async () => {
   assert.equal((await send(ANDROID, 'GET', '/report/x')).status, 503);
 });
 
+test("a fault's triggers in a list apply in their order", async () => {
+  await arm({
+    mode: 'fail-read',
+    method: 'GET',
+    pattern: '^/report/x$',
+    client: 'ios',
+    after: [
+      { method: 'GET', pattern: '^/report/first$' },
+      { method: 'GET', pattern: '^/report/second$' },
+    ],
+  });
+  // The second before the first does not count; the first alone is not enough.
+  await send(IOS, 'GET', '/report/second');
+  await send(IOS, 'GET', '/report/first');
+  assert.equal((await send(IOS, 'GET', '/report/x')).status, 200);
+  await send(IOS, 'GET', '/report/second');
+  assert.equal((await send(IOS, 'GET', '/report/x')).status, 503);
+});
+
+test("a fault's wait leaves the requests right after its trigger alone", async () => {
+  await arm({
+    mode: 'fail-read',
+    method: 'GET',
+    pattern: '^/report/x$',
+    client: 'ios',
+    after: { method: 'GET', pattern: '^/report/first$' },
+    waitMs: 400,
+  });
+  await send(IOS, 'GET', '/report/first');
+  assert.equal((await send(IOS, 'GET', '/report/x')).status, 200);
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  assert.equal((await send(IOS, 'GET', '/report/x')).status, 503);
+});
+
 test('a lost response reaches the server once and never the app, which sent it', async () => {
   await arm({ mode: 'lose', method: 'POST', pattern: '^/entry$', client: 'android' });
   const since = new Date().toISOString();

@@ -2,6 +2,7 @@ import { useCallback, useRef, useState, type ReactNode, type RefObject } from 'r
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import type { View } from 'react-native';
 import {
+  getAccount,
   getAccountAccountId,
   type ResponseAccountJson,
   type ResponseTerminalJson,
@@ -21,6 +22,13 @@ import {
   usePutTerminalCashboxAccountId,
 } from '@loto/api/queries';
 import { accountTypeLabels } from '@loto/core';
+import {
+  LostCreateNotice,
+  beforeSend,
+  matchingIds,
+  readLostCreate,
+  type LostCreateReading,
+} from '@/data/lost-create';
 import { useSession, useScopedApiClient } from '@/session/provider';
 import { useShell } from '@/shell/provider';
 import {
@@ -422,9 +430,9 @@ function AccountCreate({
   const terminal = usePostAccountTerminal({ request: { client } });
   const written = useConfirmedWrite(command, onClose);
   const [problem, setProblem] = useState<string | null>(null);
-  const [checkedName, setCheckedName] = useState<string | null>(null);
-  const checked =
-    checkedName === null ? null : accounts.filter((a) => a.name.trim() === checkedName);
+  const [checked, setChecked] = useState<LostCreateReading | null>(null);
+  /** The active accounts with this name right before the request left (a lost answer's baseline). */
+  const before = useRef<ReadonlySet<string> | null>(null);
   const draft = useAdminDraft(`admin/account/new/${type}`, isAccountInput, async () => {
     return engine.getSnapshot().branch?.role !== 'Member';
   });
@@ -446,6 +454,13 @@ function AccountCreate({
     void command.run(
       async () => {
         const { request } = composed;
+        const name = candidate.name.trim();
+        before.current = matchingIds(
+          (await beforeSend(() => getAccount({ client }))).data.accounts,
+          (a) => a.name.trim() === name,
+          (a) => a.id,
+        );
+        setChecked(null);
         const result =
           request.route === 'bank'
             ? await bank.mutateAsync({ data: request.data })
@@ -466,14 +481,23 @@ function AccountCreate({
     );
   };
   const reconcile = () =>
-    void refetch()
-      .then(() => {
+    void Promise.all([refetch(), written.confirmed ? null : getAccount({ client })])
+      .then(([, fresh]) => {
         command.clear();
         // A confirmed create only settles and closes; it never becomes sendable again.
-        if (written.confirmed) return written.recovered();
-        // Unknown outcome: the reread names possible matches; nothing is resent and the input
-        // stays for review.
-        setCheckedName(inputRef.current.name.trim());
+        if (written.confirmed || !fresh) return written.recovered();
+        // Unknown outcome: the reread says what changed since the request left; nothing is resent
+        // and the input stays for review.
+        const name = inputRef.current.name.trim();
+        setChecked(
+          readLostCreate(
+            before.current,
+            fresh.data.accounts,
+            (a) => a.name.trim() === name,
+            (a) => a.id,
+            (a) => `${a.name} (${accountTypeLabels[a.type]})`,
+          ),
+        );
       })
       .catch(() => undefined);
   const busy = command.pending;
@@ -515,18 +539,7 @@ function AccountCreate({
           }}
         />
         {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
-        {checked ? (
-          <Notice
-            kind="info"
-            testID="account-reconciled"
-            title={
-              checked.length
-                ? `Contas ativas com este nome: ${checked.map((a) => `${a.name} (${accountTypeLabels[a.type]})`).join('; ')}.`
-                : 'Nenhuma conta ativa com este nome na releitura.'
-            }
-            body="Confira antes de salvar de novo; nada é reenviado automaticamente."
-          />
-        ) : null}
+        <LostCreateNotice reading={checked} noun="conta" testID="account-reconciled" />
         <CommandNotices
           command={command}
           receipt="Conta criada no servidor."

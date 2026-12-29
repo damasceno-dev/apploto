@@ -3,6 +3,8 @@ import type { Role } from '@loto/api';
 export type DestinationKey =
   | 'queue'
   | 'approval'
+  | 'past-shift-new'
+  | 'past-shift-move'
   | 'today'
   | 'open'
   | 'close'
@@ -81,6 +83,24 @@ export const destinations: readonly Destination[] = [
     'approval',
     '/gestao/conferencia/:id',
     'Conferência do fechamento',
+    'management',
+    7,
+    undefined,
+    'queue',
+  ),
+  item(
+    'past-shift-new',
+    '/gestao/turnos/registrar',
+    'Registrar turno esquecido',
+    'management',
+    7,
+    undefined,
+    'queue',
+  ),
+  item(
+    'past-shift-move',
+    '/gestao/turnos/:id/reposicionar',
+    'Reposicionar turno',
     'management',
     7,
     undefined,

@@ -1,6 +1,6 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { useState } from 'react';
-import { AccessibilityInfo, Keyboard, Platform } from 'react-native';
+import { AccessibilityInfo, Dimensions, Keyboard, Platform } from 'react-native';
 import {
   Badge,
   Button,
@@ -380,5 +380,60 @@ describe('data display', () => {
     expect(styleOf(screen.getByText('Tudo certo — nada pendente de aprovação.')).color).toBe(
       light.sem.text.primary,
     );
+  });
+});
+
+describe('a word split across lines is fitted from one line report', () => {
+  // The report the iPhone SE gave at the largest size (accessibility XXXL) for this title inside
+  // the Novo operador dialog.
+  const report = [
+    { text: 'Resultado ', width: 236 },
+    { text: 'não ', width: 94 },
+    { text: 'confirmad', width: 228 },
+    { text: 'o', width: 28 },
+  ];
+
+  test('one report lowers the size to where the split word fits the widest line', async () => {
+    const original = Dimensions.get('window');
+    Dimensions.set({ window: { width: 375, height: 667, scale: 2, fontScale: 3.571 } });
+    try {
+      renderThemed(<Notice kind="warning" title="Resultado não confirmado" />);
+      const title = await screen.findByText('Resultado não confirmado');
+      // The size is given as the size itself (iOS measures a text again only when its size
+      // changes), and the OS scale is not applied on top of it.
+      expect(title.props.allowFontScaling).toBe(false);
+      const before = styleOf(title).fontSize as number;
+      fireEvent(title, 'textLayout', { nativeEvent: { lines: report } });
+      const fitted = screen.getByText('Resultado não confirmado');
+      const after = styleOf(fitted).fontSize as number;
+      // "confirmado" was 256 pt wide at `before`; at `after` it is narrower than the 228 pt line.
+      expect((256 * after) / before).toBeLessThanOrEqual(228);
+      expect(after).toBeGreaterThanOrEqual(16);
+      expect(fitted.props.allowFontScaling).toBe(false);
+      expect(styleOf(fitted).lineHeight).toBeCloseTo((after / 16) * 24, 5);
+    } finally {
+      Dimensions.set({ window: original });
+    }
+  });
+
+  test('a report without a split word leaves the size alone', async () => {
+    const original = Dimensions.get('window');
+    Dimensions.set({ window: { width: 375, height: 667, scale: 2, fontScale: 3.571 } });
+    try {
+      renderThemed(<Notice kind="warning" title="Resultado não confirmado" />);
+      const title = await screen.findByText('Resultado não confirmado');
+      const before = styleOf(title).fontSize;
+      fireEvent(title, 'textLayout', {
+        nativeEvent: {
+          lines: [
+            { text: 'Resultado não ', width: 300 },
+            { text: 'confirmado', width: 256 },
+          ],
+        },
+      });
+      expect(styleOf(screen.getByText('Resultado não confirmado')).fontSize).toBe(before);
+    } finally {
+      Dimensions.set({ window: original });
+    }
   });
 });

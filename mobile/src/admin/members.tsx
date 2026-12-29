@@ -1,9 +1,8 @@
 import { useCallback, useRef, useState, type RefObject } from 'react';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import type { View } from 'react-native';
+import { View } from 'react-native';
 import {
   getBranchUsers,
-  getInvitation,
   type InvitationStatus,
   type ResponseBranchUserJson,
   type ResponseInvitationJson,
@@ -65,11 +64,20 @@ import {
   useConfirmedWrite,
   useFreshGate,
 } from './common';
+import { CancelInvitationDialog, isCancelledInvitation } from '@/team/cancel-invitation';
+import { pendingInvitations } from '@/team/common';
+import {
+  LostCreateNotice,
+  beforeSend,
+  readLostCreate,
+  matchingIds,
+  type LostCreateReading,
+} from '@/data/lost-create';
 
 export const OFFBOARD_IS_GUIDED =
   'Remover acesso abre o desligamento guiado. O acesso só muda quando esse fluxo for concluído.';
-export const NO_INVITATION_WITHDRAWAL =
-  'Um convite pendente não pode ser cancelado pela filial: ele vale até a data indicada. Reenviar invalida o link anterior.';
+export const INVITATION_WITHDRAWAL =
+  'Um convite pendente pode ser cancelado: o link deixa de valer. Reenviar também invalida o link anterior e começa um novo prazo.';
 export const SMTP_NOT_INBOX =
   'O servidor de e-mail aceitou a mensagem; isso não confirma a chegada na caixa de entrada.';
 const statusFilters = ['Pending', 'Accepted', 'Declined', 'Expired', 'all'] as const;
@@ -138,6 +146,7 @@ export function MembersScreen() {
   const [roleTarget, setRoleTarget] = useState<ResponseBranchUserJson | null>(null);
   const [inviting, setInviting] = useState(false);
   const [reissuing, setReissuing] = useState<ResponseInvitationJson | null>(null);
+  const [cancelling, setCancelling] = useState<ResponseInvitationJson | null>(null);
   const [receipt, setReceipt] = useState<DeliveryReceipt | null>(null);
   const toast = useToast();
   /** The notice stays at the top; a toast also reaches a person scrolled down at the row. */
@@ -279,7 +288,7 @@ export function MembersScreen() {
         </>
       ) : (
         <>
-          <AppText variant="helper">{NO_INVITATION_WITHDRAWAL}</AppText>
+          <AppText variant="helper">{INVITATION_WITHDRAWAL}</AppText>
           <FormField label="Situação">
             <Select
               testID="invitation-status-filter"
@@ -321,6 +330,7 @@ export function MembersScreen() {
                   zone={auditZone}
                   disabled={!reads}
                   onReissue={() => setReissuing(invitation)}
+                  onCancel={() => setCancelling(invitation)}
                 />
               ))}
               {envelope.totalCount > envelope.pageSize ? (
@@ -364,6 +374,14 @@ export function MembersScreen() {
           }}
         />
       ) : null}
+      {cancelling ? (
+        <CancelInvitationDialog
+          invitation={cancelling}
+          visible
+          onClose={() => setCancelling(null)}
+          refetch={refetchInvitations}
+        />
+      ) : null}
       {reissuing && operators.data ? (
         <ReissueDialog
           invitation={reissuing}
@@ -389,14 +407,17 @@ function InvitationRow({
   zone,
   disabled,
   onReissue,
+  onCancel,
 }: {
   invitation: ResponseInvitationJson;
   operators: readonly ResponseOperatorJson[];
   zone: string;
   disabled: boolean;
   onReissue: () => void;
+  onCancel: () => void;
 }) {
   const until = formatInstant(invitation.expiresAt, zone);
+  const cancelled = isCancelledInvitation(invitation);
   return (
     <GroupedRow title={invitation.email} testID={`invitation-row-${invitation.id}`}>
       <AppText>{`Função: ${roleLabels[invitation.role]}`}</AppText>
@@ -405,14 +426,24 @@ function InvitationRow({
           {`Operador: ${operatorName(invitation.operatorId, operators)}`}
         </AppText>
       ) : null}
-      <Badge
-        kind="status"
-        domain="invitation-status"
-        value={invitation.status}
-        context="Situação:"
-      />
+      {cancelled ? (
+        <View testID={`invitation-cancelled-${invitation.id}`}>
+          <Badge kind="feedback" tone="neutral" label="Cancelado" context="Situação:" />
+        </View>
+      ) : (
+        <Badge
+          kind="status"
+          domain="invitation-status"
+          value={invitation.status}
+          context="Situação:"
+        />
+      )}
       <AppText testID={`invitation-expiry-${invitation.id}`}>
-        {invitation.status === 'Expired' ? `Expirou em ${until}` : `Válido até ${until}`}
+        {cancelled
+          ? `Cancelado em ${formatInstant(invitation.cancelledAt!, zone)}`
+          : invitation.status === 'Expired'
+            ? `Expirou em ${until}`
+            : `Válido até ${until}`}
       </AppText>
       <Badge
         kind="status"
@@ -426,9 +457,16 @@ function InvitationRow({
         </AppText>
       ) : null}
       {invitation.status === 'Pending' ? (
-        <AppText variant="helper">{`Não pode ser cancelado; vale até ${until}.`}</AppText>
+        <Button
+          variant="link"
+          label="Cancelar convite"
+          accessibilityLabel={`Cancelar convite para ${invitation.email}`}
+          testID={`invitation-cancel-${invitation.id}`}
+          disabled={disabled}
+          onPress={onCancel}
+        />
       ) : null}
-      {reissuable(invitation) ? (
+      {reissuable(invitation) && !cancelled ? (
         <Button
           variant="link"
           label="Reenviar convite"
@@ -591,17 +629,23 @@ function InvitationEditor({
   const [input, setInput] = useState(base);
   const inputRef = useRef(input);
   const written = useConfirmedWrite(command, onClose);
-  const [found, setFound] = useState<readonly ResponseInvitationJson[] | null>(null);
+  const [found, setFound] = useState<LostCreateReading | null>(null);
+  /** The pending invitations for this e-mail right before the request left (a lost answer's baseline). */
+  const before = useRef<ReadonlySet<string> | null>(null);
   const draft = useAdminDraft('admin/invitation/new', isInvitationInput, async () => {
     const role = engine.getSnapshot().branch?.role;
     return role === 'Admin' || role === 'Manager';
   });
   const roles = assignableRoles(snapshot.branch?.role ?? 'Member');
+  /** A kept role this person can no longer assign (their own role changed since it was typed). */
+  const [refusedRole, setRefusedRole] = useState<Role | null>(null);
+  const assignable = (role: InvitationInput['role']) => role !== '' && roles.includes(role as Role);
   const available = unlinkedOperators(operators);
   const change = (next: InvitationInput) => {
     inputRef.current = next;
     setInput(next);
     setFound(null);
+    setRefusedRole(null);
     void draft.keep(next, base);
   };
   const cancel = () => {
@@ -610,8 +654,19 @@ function InvitationEditor({
   };
   const submit = () => {
     const candidate = inputRef.current;
+    // Checked against the role this person has now, not when the text was typed or kept.
+    if (!assignable(candidate.role)) {
+      if (candidate.role !== '') setRefusedRole(candidate.role as Role);
+      return;
+    }
     void command.run(
       async () => {
+        const email = candidate.email.trim().toLowerCase();
+        before.current = matchingIds(
+          await beforeSend(() => pendingInvitations(engine.client())),
+          (i) => i.email.toLowerCase() === email,
+          (i) => i.id,
+        );
         const result = await issue.mutateAsync({ data: invitationPayload(candidate) });
         // The HTTP result is confirmed before any reread; it is reported even if the reread fails.
         onReceipt(result.data);
@@ -626,8 +681,9 @@ function InvitationEditor({
     );
   };
   /**
-   * Unknown outcome: reread pending invitations for this e-mail; never issue a second one. After
-   * a confirmed issue the reread only settles the receipt and closes.
+   * Unknown outcome: reread the pending invitations for this e-mail and say what changed since the
+   * request left, never that it was issued (no read proves whose invitation it is). Nothing is sent
+   * again. After a confirmed issue the reread only settles the receipt and closes.
    */
   const reconcile = () =>
     void (async () => {
@@ -637,12 +693,17 @@ function InvitationEditor({
         return written.settle();
       }
       const email = inputRef.current.email.trim().toLowerCase();
-      const pending = await getInvitation(
-        { Status: 'Pending', Page: 1, PageSize: 100 },
-        { client: engine.client() },
-      );
+      const pending = await pendingInvitations(engine.client());
       await refetch();
-      setFound(pending.data.items.filter((i) => i.email.toLowerCase() === email));
+      setFound(
+        readLostCreate(
+          before.current,
+          pending,
+          (i) => i.email.toLowerCase() === email,
+          (i) => i.id,
+          (i) => i.email,
+        ),
+      );
       command.clear();
     })().catch(() => undefined);
   return (
@@ -662,7 +723,10 @@ function InvitationEditor({
             loading={command.pending}
             loadingLabel="Enviando…"
             disabled={
-              command.blocked || written.confirmed || input.email.trim() === '' || input.role === ''
+              command.blocked ||
+              written.confirmed ||
+              input.email.trim() === '' ||
+              !assignable(input.role)
             }
             onPress={submit}
             fullWidth
@@ -684,29 +748,25 @@ function InvitationEditor({
           draft={draft}
           locked={command.locked}
           onRestore={() => {
-            const value = draft.retained!.input;
+            const kept = draft.retained!.input;
+            const allowed = kept.role === '' || assignable(kept.role);
+            const value = allowed ? kept : { ...kept, role: '' as const, operatorId: '' };
             inputRef.current = value;
             setInput(value);
+            setRefusedRole(allowed ? null : (kept.role as Role));
             draft.dismissRetained();
           }}
         />
-        {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
-        {found ? (
+        {refusedRole ? (
           <Notice
-            kind="info"
-            testID="invitation-reconciled"
-            title={
-              found.length
-                ? `Já existe convite pendente para este e-mail, válido até ${formatInstant(found[0]!.expiresAt, Intl.DateTimeFormat().resolvedOptions().timeZone)}.`
-                : 'Nenhum convite pendente para este e-mail na releitura.'
-            }
-            body={
-              found.length
-                ? 'O primeiro envio chegou ao servidor. Use Reenviar na lista se precisar de um link novo.'
-                : 'Confira antes de enviar de novo; nada é reenviado automaticamente.'
-            }
+            kind="warning"
+            title={`A função guardada (${roleLabels[refusedRole]}) não pode ser atribuída com o seu acesso atual.`}
+            body="Escolha outra função antes de enviar."
+            testID="invitation-role-refused"
           />
         ) : null}
+        {draft.problem ? <Notice kind="warning" title={draft.problem} /> : null}
+        <LostCreateNotice reading={found} noun="convite" testID="invitation-reconciled" />
         <CommandNotices
           command={command}
           receipt="Convite registrado no servidor."

@@ -1,15 +1,24 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import type { View } from 'react-native';
+import { View } from 'react-native';
 import {
   getProduct,
   getProductProductId,
+  getProductProductIdUsage,
   putProductProductId,
   type ResponseProductJson,
 } from '@loto/api';
+import { useQuery } from '@tanstack/react-query';
 import { useDeleteProductProductId, useGetProduct, usePostProduct } from '@loto/api/queries';
-import { formatCount } from '@loto/core';
+import {
+  dailyCloseStatusLabels,
+  formatBrlWire,
+  formatCount,
+  formatDate,
+  parseCalendarDate,
+} from '@loto/core';
 import { outcomeUnknown } from '@/data/failures';
 import { useSession, useScopedApiClient } from '@/session/provider';
+import { spacing } from '@/theme/style';
 import {
   AppText,
   Button,
@@ -508,24 +517,43 @@ function ProductDeactivation({
   refetch: () => Promise<void>;
 }) {
   const client = useScopedApiClient();
+  const { snapshot } = useSession();
   const toast = useToast();
   const command = useAdminCommand();
   const remove = useDeleteProductProductId({ request: { client } });
   const [done, setDone] = useState(false);
+  // The unapproved closes that still count this product (v70): read before the confirmation is
+  // offered, and named in it. A failed read offers a new reading, never a blind deactivation.
+  const usage = useQuery({
+    queryKey: ['admin', snapshot.scope, 'product-usage', product.id],
+    queryFn: async ({ signal }) =>
+      (await getProductProductIdUsage(product.id, { client, signal })).data,
+    enabled: visible && !isSystemProduct(product),
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
   useEffect(() => {
     if (done && !command.postWriteError) onClose();
   }, [done, command.postWriteError, onClose]);
+  const closes = usage.data?.unapprovedCloses ?? [];
+  const day = (value: string) => {
+    const parsed = parseCalendarDate(value.slice(0, 10));
+    return parsed ? formatDate(parsed) : value;
+  };
   return (
     <ConfirmDialog
       visible={visible}
       title={`Desativar ${product.name}`}
       destructive
-      busy={command.pending}
-      busyLabel="Desativando…"
-      confirmLabel="Desativar produto"
+      busy={command.pending || usage.isFetching}
+      busyLabel={usage.isFetching ? 'Conferindo fechamentos…' : 'Desativando…'}
+      confirmLabel={usage.isError ? 'Ler fechamentos de novo' : 'Desativar produto'}
       consequence={PRODUCT_DEACTIVATION}
       onDismiss={onClose}
       onConfirm={() => {
+        if (usage.isError) return void usage.refetch();
+        if (!usage.data) return;
         if (command.blocked || done || isSystemProduct(product)) return;
         void command.run(
           () => remove.mutateAsync({ productId: product.id }),
@@ -538,6 +566,38 @@ function ProductDeactivation({
         );
       }}
     >
+      {usage.isError ? (
+        <Notice
+          kind="danger"
+          testID="product-usage-error"
+          title="Não foi possível conferir os fechamentos que contam este produto."
+          body="Nada foi desativado. Leia de novo antes de decidir."
+          messages={errorMessages(usage.error)}
+        />
+      ) : usage.data ? (
+        closes.length === 0 ? (
+          <AppText testID="product-usage-none">
+            Nenhum fechamento pendente de aprovação conta este produto.
+          </AppText>
+        ) : (
+          <View style={{ gap: spacing.stack.xs }} testID="product-usage">
+            <AppText variant="body-strong">
+              {usage.data.unapprovedCloseCount === 1
+                ? '1 fechamento ainda não aprovado conta este produto:'
+                : `${usage.data.unapprovedCloseCount} fechamentos ainda não aprovados contam este produto:`}
+            </AppText>
+            {closes.map((close) => (
+              <AppText key={close.dailyCloseId} testID={`product-usage-${close.dailyCloseId}`}>
+                {`${day(close.date)} · ${close.accountName} · ${dailyCloseStatusLabels[close.status]} · ${formatBrlWire(close.value)}`}
+              </AppText>
+            ))}
+            <AppText variant="helper">
+              Esses fechamentos mantêm o valor contado e podem corrigi-lo até a aprovação. Os
+              próximos fechamentos não mostram o produto.
+            </AppText>
+          </View>
+        )
+      ) : null}
       <CommandNotices
         command={command}
         receipt="Produto desativado no servidor."

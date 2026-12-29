@@ -32,21 +32,22 @@ This file is the general milestone list for the `mobile/` area. Detailed phases 
 
 ### Milestone overview
 
-| #         | Name                           | Main precondition                            | Output                                                                            |
-| --------- | ------------------------------ | -------------------------------------------- | --------------------------------------------------------------------------------- |
-| **M1**    | Expo Scaffold                  | Shared M1                                    | `@loto/mobile` in the workspace, Metro + pnpm, lint/style baseline, Hermes probe  |
-| **M2**    | Session & Data Plumbing        | Shared M2, Web M2, design 0.4.2              | Secure-store session, renewal, query layer, cross-screen pattern plumbing         |
-| **M3**    | Design System Implementation   | Design M2 + M3, Web M3                       | NativeWind token theme, themes, primitive components, in-app gallery              |
-| **M4**    | Entry & Navigation Shell       | Mobile M2 + M3, Shared M3, Design M4 (shell) | Login, Branch picker, Gestão ↔ Meu turno shell, deep-link gate                    |
-| **M5**    | Operator Day                   | Mobile M4, Design M4 (day close)             | Operator Day Cockpit, Open day, Close day, Fix & resubmit                         |
-| **M6**    | Transactions Ledger            | Mobile M5, Design M4 (ledger)                | Create, Edit, list, installment plan, client statement, payment                   |
-| **M7**    | Manager Work Queue & Approvals | Mobile M5 + M6, Design M4 (queue)            | Manager Work Queue, Daily-close approval                                          |
-| **M8**    | Reports & Month Lock           | Mobile M7, Design M4 (reports)               | Six management reports, adapted for small screens                                 |
-| **M9**    | Time & Self-Service            | Mobile M4, Design M4 (time)                  | Clock in / out, Time-entry management, both self-service summaries                |
-| **M10**   | Admin & Configuration          | Mobile M4, Design M4 (admin)                 | The nine admin/configuration screens                                              |
-| **M11**   | Account & Onboarding           | Server M8, design 0.4.6                      | The auth & account screen set, guided employee flows, link requests               |
-| **M11.5** | Design Conformance             | Mobile M11, design blueprints                | Every mobile screen matches its blueprint; special fees on the employee statement |
-| **M12**   | Store Release                  | Server M9                                    | Build profiles, store submission, update policy, crash reporting                  |
+| #         | Name                           | Main precondition                            | Output                                                                             |
+| --------- | ------------------------------ | -------------------------------------------- | ---------------------------------------------------------------------------------- |
+| **M1**    | Expo Scaffold                  | Shared M1                                    | `@loto/mobile` in the workspace, Metro + pnpm, lint/style baseline, Hermes probe   |
+| **M2**    | Session & Data Plumbing        | Shared M2, Web M2, design 0.4.2              | Secure-store session, renewal, query layer, cross-screen pattern plumbing          |
+| **M3**    | Design System Implementation   | Design M2 + M3, Web M3                       | NativeWind token theme, themes, primitive components, in-app gallery               |
+| **M4**    | Entry & Navigation Shell       | Mobile M2 + M3, Shared M3, Design M4 (shell) | Login, Branch picker, Gestão ↔ Meu turno shell, deep-link gate                     |
+| **M5**    | Operator Day                   | Mobile M4, Design M4 (day close)             | Operator Day Cockpit, Open day, Close day, Fix & resubmit                          |
+| **M6**    | Transactions Ledger            | Mobile M5, Design M4 (ledger)                | Create, Edit, list, installment plan, client statement, payment                    |
+| **M7**    | Manager Work Queue & Approvals | Mobile M5 + M6, Design M4 (queue)            | Manager Work Queue, Daily-close approval                                           |
+| **M8**    | Reports & Month Lock           | Mobile M7, Design M4 (reports)               | Six management reports, adapted for small screens                                  |
+| **M9**    | Time & Self-Service            | Mobile M4, Design M4 (time)                  | Clock in / out, Time-entry management, both self-service summaries                 |
+| **M10**   | Admin & Configuration          | Mobile M4, Design M4 (admin)                 | The nine admin/configuration screens                                               |
+| **M11**   | Account & Onboarding           | Server M8, design 0.4.6                      | The auth & account screen set, guided employee flows, link requests                |
+| **M11.5** | Design Conformance             | Mobile M11, design blueprints                | Every mobile screen matches its blueprint; special fees on the employee statement  |
+| **M12**   | Store Release                  | Server M9                                    | Build profiles, store submission, update policy, crash reporting                   |
+| **M13**   | Contract follow-ups            | Server M12, Web M13 (spec v70)               | Deactivated products, invitation cancel, coded refusals, past shifts, lost creates |
 
 Feature scope, catalog gates, and screen behavior for M4–M11 are defined once, in the same-numbered web milestone; the entries below add only what is specific to mobile.
 
@@ -1052,24 +1053,24 @@ Put native evidence in a persistent directory with permissions `0700` outside Gi
 
 ### Phases & Criteria
 
-| Phase | Scope | Local status | Acceptance criterion |
-| --- | --- | --- | --- |
-| 12.1 | Environment build profiles & bundle identifiers | Planned (local) | Distinct `development`, `staging` (preview), and `production` profiles aligned with server M9 environments; non-overlapping iOS/Android IDs; production bundles reject all DEV probes via `tooling/check-bundles.mjs --production`. |
-| 12.2 | Signing & credentials boundary | Blocked (owner accounts) | iOS distribution cert/profiles and Android upload keystore managed outside Git; Play App Signing enabled; zero `.jks`/`.p8`/`.p12` files in repo. |
-| 12.3 | pt-BR store listings & privacy disclosures | Planned (local) | App Store Connect and Google Play metadata drafted in pt-BR, privacy policy URL hosted on Registro.br domain, Data Safety / App Privacy accurate, reviewer demo account prepared. |
-| 12.4 | OTA update policy | Planned (local) | Explicit rule separating JS-only OTA updates from mandatory store releases; runtimeVersion policy pinned to native fingerprint/SDK. |
-| 12.5 | Crash reporting | Planned (local) | Sentry hook disabled without DSN; PII scrubbing (`CPF`, tokens, passwords, capability links) verified before enabling in Staging/Production. |
-| 12.6 | Spine device test matrix | Pending physical devices | All spine journeys verified on target iOS and Android devices in light/dark themes and enlarged text before store submission. |
+| Phase | Scope                                           | Local status             | Acceptance criterion                                                                                                                                                                                                                |
+| ----- | ----------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 12.1  | Environment build profiles & bundle identifiers | Planned (local)          | Distinct `development`, `staging` (preview), and `production` profiles aligned with server M9 environments; non-overlapping iOS/Android IDs; production bundles reject all DEV probes via `tooling/check-bundles.mjs --production`. |
+| 12.2  | Signing & credentials boundary                  | Blocked (owner accounts) | iOS distribution cert/profiles and Android upload keystore managed outside Git; Play App Signing enabled; zero `.jks`/`.p8`/`.p12` files in repo.                                                                                   |
+| 12.3  | pt-BR store listings & privacy disclosures      | Planned (local)          | App Store Connect and Google Play metadata drafted in pt-BR, privacy policy URL hosted on Registro.br domain, Data Safety / App Privacy accurate, reviewer demo account prepared.                                                   |
+| 12.4  | OTA update policy                               | Planned (local)          | Explicit rule separating JS-only OTA updates from mandatory store releases; runtimeVersion policy pinned to native fingerprint/SDK.                                                                                                 |
+| 12.5  | Crash reporting                                 | Planned (local)          | Sentry hook disabled without DSN; PII scrubbing (`CPF`, tokens, passwords, capability links) verified before enabling in Staging/Production.                                                                                        |
+| 12.6  | Spine device test matrix                        | Pending physical devices | All spine journeys verified on target iOS and Android devices in light/dark themes and enlarged text before store submission.                                                                                                       |
 
 ### Store-Release Plan
 
 #### 1. Build profiles per environment (aligned with Server M9)
 
-| Profile | Target | `EXPO_PUBLIC_API_BASE_URL` | `EXPO_PUBLIC_ACCOUNT_LINK_HOST` | Distribution | DEV probes / fault injection |
-| --- | --- | --- | --- | --- | --- |
-| `development` | Local developer devices/simulators | Local loopback / LAN dev API | unset | Development client (`expo-dev-client`) | Allowed (`__DEV__` only) |
-| `staging` | Internal QA (TestFlight / Play Internal) | `https://api-staging.<domain>` | `staging.<domain>` | Internal store tracks | Stripped (`--production` bundle gate) |
-| `production` | Pilot shop & live users | `https://api.<domain>` | `app.<domain>` | App Store / Google Play Production | Stripped (`--production` bundle gate) |
+| Profile       | Target                                   | `EXPO_PUBLIC_API_BASE_URL`     | `EXPO_PUBLIC_ACCOUNT_LINK_HOST` | Distribution                           | DEV probes / fault injection          |
+| ------------- | ---------------------------------------- | ------------------------------ | ------------------------------- | -------------------------------------- | ------------------------------------- |
+| `development` | Local developer devices/simulators       | Local loopback / LAN dev API   | unset                           | Development client (`expo-dev-client`) | Allowed (`__DEV__` only)              |
+| `staging`     | Internal QA (TestFlight / Play Internal) | `https://api-staging.<domain>` | `staging.<domain>`              | Internal store tracks                  | Stripped (`--production` bundle gate) |
+| `production`  | Pilot shop & live users                  | `https://api.<domain>`         | `app.<domain>`                  | App Store / Google Play Production     | Stripped (`--production` bundle gate) |
 
 - Every `staging` and `production` build must pass `pnpm --filter @loto/mobile exec expo export --platform all --source-maps --output-dir dist/ci-proof` and `node tooling/check-bundles.mjs dist/ci-proof --production`.
 - `EXPO_PUBLIC_API_BASE_URL` enforces HTTPS in release builds (`src/config/api.ts`).
@@ -1078,11 +1079,11 @@ Put native evidence in a persistent directory with permissions `0700` outside Gi
 
 Replace the placeholder `com.example.lotero.development` in `mobile/app.config.ts` once the Registro.br domain (`<domain>.com.br`) is registered:
 
-| Environment | iOS `bundleIdentifier` | Android `package` | Universal / App Link host |
-| --- | --- | --- | --- |
-| `development` | `br.com.<domain>.lotero.dev` | `br.com.<domain>.lotero.dev` | none |
-| `staging` | `br.com.<domain>.lotero.staging` | `br.com.<domain>.lotero.staging` | `staging.<domain>.com.br` |
-| `production` | `br.com.<domain>.lotero` | `br.com.<domain>.lotero` | `app.<domain>.com.br` |
+| Environment   | iOS `bundleIdentifier`           | Android `package`                | Universal / App Link host |
+| ------------- | -------------------------------- | -------------------------------- | ------------------------- |
+| `development` | `br.com.<domain>.lotero.dev`     | `br.com.<domain>.lotero.dev`     | none                      |
+| `staging`     | `br.com.<domain>.lotero.staging` | `br.com.<domain>.lotero.staging` | `staging.<domain>.com.br` |
+| `production`  | `br.com.<domain>.lotero`         | `br.com.<domain>.lotero`         | `app.<domain>.com.br`     |
 
 - Deep links (`/invitation`, `/reset-password`) require hosting `/.well-known/apple-app-site-association` (iOS) and `/.well-known/assetlinks.json` (Android) on the HTTPS domain served by Caddy.
 
@@ -1123,12 +1124,13 @@ Replace the placeholder `com.example.lotero.development` in `mobile/app.config.t
 
 Verify every spine flow on physical devices before production store submission:
 
-| Platform | Target tier | OS baseline | Themes & text scale |
-| --- | --- | --- | --- |
-| iOS | Compact phone (375 pt width, e.g., iPhone SE / mini) + current standard iPhone | iOS 17+ / current iOS | Light & dark, default & largest Accessibility Dynamic Type |
-| Android | Mid-range 64-bit device + current Pixel/Samsung (edge-to-edge Android 15+) | Android 13–15+ | Light & dark, default & 200% font scale |
+| Platform | Target tier                                                                    | OS baseline           | Themes & text scale                                        |
+| -------- | ------------------------------------------------------------------------------ | --------------------- | ---------------------------------------------------------- |
+| iOS      | Compact phone (375 pt width, e.g., iPhone SE / mini) + current standard iPhone | iOS 17+ / current iOS | Light & dark, default & largest Accessibility Dynamic Type |
+| Android  | Mid-range 64-bit device + current Pixel/Samsung (edge-to-edge Android 15+)     | Android 13–15+        | Light & dark, default & 200% font scale                    |
 
 **Spine flows to pass on every matrix entry:**
+
 1. Login, branch picker, session renewal across background/foreground, logout and secure-store wipe.
 2. Operator day (`/turno/hoje`): open cashbox, register transaction (dinheiro + fiado + cheque), blind count, submit close, custody handover.
 3. Manager queue (`/gestao/fila`): inspect variance, approve/reject/reopen close, verify reports and month-lock readiness.
@@ -1149,3 +1151,72 @@ Verify every spine flow on physical devices before production store submission:
 
 - `pnpm --filter @loto/mobile typecheck`, `lint`, `format:check`, `test`, and production bundle export/verification (`expo export --platform all --source-maps` + `check-bundles.mjs --production`) are verified in the CI/final verification runs recorded below.
 - External EAS builds, Apple/Google signing, and physical-device store submissions are **not run** locally (no external accounts).
+
+---
+
+## Milestone 13 — Contract follow-ups
+
+**Scope:** spec v70 (server Milestone 12, Web Milestone 13 _Mobile changes_), the lost-answer review of every create and invite, the visual defects left by M11.5 and the local part of the store release (M12). Plataforma and the Access import stay web only.
+
+| #    | Criterion                                                                                                                                                                                                                                                                                                                                                                | Status | Evidence                                                                                                                                                                      |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 13.1 | Close day / Fix & resubmit mark a deactivated product (**Desativado**), keep it correctable while the server says it is editable and never send it blank (the save waits and names it); the whole-count protection remains only for a server without `isProductActive`; opening and handover rows mark an inherited deactivated value, which the acknowledgment includes | Done   | `day/contracts.ts`, `day/count.ts`, `day/close.tsx`, `day/open.tsx`, `ledger/opening.tsx`; Jest `contract-follow-ups`; N01                                                    |
+| 13.2 | Products reads `GET /product/{id}/usage` before the deactivation is offered and names the unapproved closes; a failed read offers a new reading only                                                                                                                                                                                                                     | Done   | `admin/products.tsx`; Jest `admin-ui` (Products)                                                                                                                              |
+| 13.3 | **Cancelar convite** on Membros da filial and Desligar funcionário sends the `issueRevision` shown; a lost answer is settled by `GET /invitation/{id}` (only a cancellation stamped by this user is this attempt's); **Cancelado** label; no Reenviar on a cancelled invitation                                                                                          | Done   | `team/cancel-invitation.tsx`, `admin/members.tsx`, `team/offboard.tsx`; Jest; N02, N04                                                                                        |
+| 13.4 | A lost accept, registration or Google answer is settled by the preview's `branchId`; **Abrir {filial}** opens exactly that branch; without a session the person signs in first                                                                                                                                                                                           | Done   | `account/invitation.tsx`; N03; A07-lost-writes and A20-invite-fault updated                                                                                                   |
+| 13.5 | Decisions read `errorCode` (Google proof, e-mail mismatch, unusable link, stale versions); busy coordination and locked periods are refusals, not stale data; a 401 without a code is decided by status                                                                                                                                                                  | Done   | `account/forms.tsx`, `google.tsx`, `password.tsx`, `invitation.tsx`, `data/failures.ts`, `admin/common.tsx`, `ledger/detail.tsx`; Jest; N04                                   |
+| 13.6 | **Registrar turno esquecido** (Fila) and **Reposicionar turno** (close of an eligible shift), Manager/Admin; zone from `GET /branch/current`; kept stored instants; order on instants; frozen Idempotency-Key for declare; rearrange bound to its read's version; lost rearrange settled by reading the shift                                                            | Done   | `manager/past-shift.tsx`, `manager/branch-offset.ts`, routes `/gestao/turnos/registrar`, `/gestao/turnos/:id/reposicionar`; Jest `past-shift-contracts`, `past-shift-ui`; N05 |
+| 13.7 | A lost create (operator, client, account, category, type, invitation, guided invite) is never confirmed from a read: the records matching before the send are the baseline, and the read describes what appeared without claiming it                                                                                                                                     | Done   | `data/lost-create.tsx` and the seven screens; Jest three-case tests; N06                                                                                                      |
+| 13.8 | Cash-difference means as BRL; whole words in headings, labels, buttons, the compact top bar and the drawer; a paused action says why                                                                                                                                                                                                                                     | Done   | `data/money.ts`, `ui/text.tsx`, `ui/paused.tsx`, `ui/button.tsx`; N07                                                                                                         |
+| 13.9 | Build profiles (`LOTO_APP_ENV`), identifiers and link host from configuration with a named failure, `eas.json`, update rule (`runtimeVersion` fingerprint, updates off unless a release names `LOTO_UPDATES_URL`), crash reporting off without `EXPO_PUBLIC_SENTRY_DSN` and never sending the message, version label                                                     | Done   | `app.config.ts`, `eas.json`, `config/release.ts`, `config/crash-reporting.ts`; tooling `release-config.test.mjs`; N08                                                         |
+
+### Choices
+
+- Past shifts are built on mobile at the owner's request, although the blueprint names them a desk task; layout follows the blueprint in one column.
+- Crash reports use the Sentry envelope endpoint over `fetch` (no SDK dependency) and send only trusted values: the error's built-in class (never `error.name`) and, for each engine frame after the error's exact header, a known bundle file name, line and column (no function names, no other file names, never the message); native crashes are not covered.
+- `expo-updates` is not installed (no new dependency): the update rule is the fingerprint runtime policy plus updates off by default.
+- Means with more than two decimals are rounded half away from zero to cents for display (this replaces the M7 choice of showing them exactly).
+- Lost creates carry no idempotency key or author, so no read can prove a record is this attempt's: they stay unconfirmed. This includes the operator created from **Solicitações de vínculo**.
+- Stale-data recovery ("os dados mudaram", reread flows that say so) is chosen only from the server's stale codes (the fourteen `*_STALE*` codes and `INVITATION_CHANGED`); any other 409, coded or not, is shown with the server's words and still keeps the screen from sending again until it reads again (`rereadFirst`). An unusable invitation link is decided by `SECURITY_TOKEN_INVALID` alone.
+- Date and time fields commit `null` for a text that does not parse, so no form keeps an earlier value behind what is shown; the past-shift forms send exactly what the fields show at submit time, or nothing.
+- Every text keeps whole words by default (all variants): a line report that splits a word, punctuation included, sets the text's size to the one at which the split words fit the widest reported line, never below the regular size. The fitted size is given as the font size and line height themselves with the OS scale off for that text, because iOS does not measure a text again when only its `maxFontSizeMultiplier` changes (it drew the smaller text in the earlier, taller box and repeated the earlier line report). The date field caps its own text size so a whole date fits its width.
+- A kept invitation draft whose role the person can no longer assign is restored without that role, and the send is checked against the role the person has now.
+- An invitation's completion state (invited branch, awaited sign-in) lives only while its code is the invitation link the app holds, so it ends with the link: leaving by the screen's button, by the native back gesture or Android's back button (any navigation that removes the route), acceptance, decline or a replacing link; and after 15 minutes. Kept while signed out, it belongs to the first account that reads it; another account or a sign-out then ends it.
+- A calendar choice replaces whatever the date field showed (a pending or invalid entry ends), so the past-shift forms send the chosen day.
+- `babel.config.cjs` lists the NativeWind steps itself and resolves `@babel/plugin-transform-react-jsx` from `babel-preset-expo`: `react-native-css-interop` names that plugin without depending on it, so the bundle only built where pnpm's command shim added its hidden store to `NODE_PATH` (not in Xcode's bundle phase). The bundle produced is byte-identical to the previous configuration's.
+- Build and app apply one API address rule (`apiUrlProblem`); staging uses the `.staging` identifier, `staging.` link host and `api-staging.` API, and production uses none of them.
+- N08 is a configured staging build with synthetic settings, installed under the owned `nativeproof` id and stamped with the source digest it was bundled from; a release profile without its configuration does not build (tooling test). The version and environment are also shown on the sign-in screen.
+- A proof stack may issue tokens of up to 30 minutes (`LOTO_STACK_TOKEN_MINUTES`; the final proof uses 30, since N07's four stages outlasted 15 minutes on a loaded host); the default stays one minute.
+- Native proof budgets: a phase may run 25 minutes (a loaded host stopped phases at 12/16 minutes while every step still passed); N07's search for the deactivated close row has 300 s and A22's checklist search 90 s on iOS (iOS reads the whole long screen at each scroll step at the largest size, and these searches ran one step short).
+- The Google proof journeys (A11) leave the password field on iOS by tapping the proof's heading: Maestro's keyboard dismissal (a short swipe) does not close this secure field's keyboard, while a tap outside any control does (`keyboardShouldPersistTaps="handled"`).
+- A08-native-back proves on both systems that leaving an invitation by the native back (the iOS edge swipe, Android's back button) ends its link: without the route's `beforeRemove` listener Android's back left the link held (the journey failed), with it the journey passes.
+- Stopping a proof stack removes its containers with their anonymous volumes (`docker rm -f -v`): a forced removal keeps a `--rm` container's volumes, so every stopped stack had left its database volume behind until Docker's disk was full and a new stack's database could not start.
+- N07 pauses writes by holding the account menu's quiet recheck: its self-context read (`GET /operator/self-context`, which background clock polls never send) is held from 5 s after the shift list's read (`GET /session`), so the screen's own link check that reads self-context right with it is left alone; writes stay held until the read answers and the screen is not covered. The fault proxy's trigger may be a list of requests answered in order, and may wait (`waitMs`) before the fault applies. Holding a clock read instead depended on which read came first: when a background poll (every 45 s) was held, the menu's read and the next polls went through and writes never paused (seen in the proxy log of failed iOS runs), and on Android the menu's recheck sends no `GET /branch/my-branches` to tell it apart; holding more than one read kept the next link waiting (**Verificando destino…**).
+- A Google sign-in from an invitation keeps the invited branch and the awaited sign-in before it is sent, as the password registration does: the sign-in opens the invitation screen again in the new session, where the used link reads as unusable, and the kept state lets that screen confirm access by id and open the branch.
+- N03's verifier binds each opening of the invited branch to its own operation: one opening between the lost accept and the registration, one after the lost registration, each with the invited branch's id.
+
+### Real checks
+
+- 2026-12-26, final source: mobile typecheck (app and tests), lint and format:check pass; Jest 49 suites / 1,606 tests; tooling 100/100 (`release-config.test.mjs` included: release profiles fail without identifiers, link host or HTTPS API; the contract verifier fails while any N journey is missing).
+- Production bundles: `expo export --platform all --source-maps` and `check-bundles.mjs --production` pass on both systems (no probe, gallery or fault-injection marker; one React runtime each).
+- Smoke before any change (Part 1), both systems, owned stack: operator day (open, count, Conferir, submit), manager approval (API reads Approved) and invitation A05-register with readback.
+- 2026-12-29, final source after the third review: typecheck, lint (no warnings) and format:check pass; Jest 50 suites / 1,647 tests; tooling tests 105/105; production bundles (`expo export --platform all --source-maps` + `check-bundles.mjs --production`) pass on both systems.
+- 2026-12-29, native proof on the final source and tooling, each group on its own fresh stack started with `LOTO_STACK_TOKEN_MINUTES=30` and no other seeding, every journey on its first attempt: N05 ran first on an empty stack on each system and prepared its locked month itself; N01–N06 pass on iOS (iPhone 17 Pro) and Android (API 36 emulator); N07 passes on its own fresh stack on each system (iOS on the iPhone SE); N08 passes on both systems (staging profile; on iOS an ordinary `xcodebuild` Release build for the simulator with Xcode's own bundle phase, signed ad hoc). `check-account-proof.mjs --contracts` verifies 16 of 16 records.
+- 2026-12-29, affected existing journeys on the same final source and tooling, both systems, every journey on its first attempt: A05-register, A06-existing, A06-mismatch, A07-lost-writes, A07-decline, A08-new-link, A08-native-back, A13-role-and-partial, A17-own-request, A20-invite-fault, A20-team-fault, A20-create-not-delivered and A22-native-layout (iOS on the iPhone SE) on one fresh stack; with the provider fixture A09-expired, A09-cancel-unavailable, A10-invite-google, A10-existing-google, A10-invalid-claims, A11-password-proof and A11-cancel-reissue; A09-not-configured with the ordinary build; A07-unusable on a stack started with `--account-expiry-proof`. The verifier accepts 44 of 44 records.
+- Screenshots outside Git: N07 records eleven changed screens in light and dark at the default and largest size on both systems; the lost operator create (unconfirmed and after reading again) and the invitation's unconfirmed registration and its sign-in-to-check state were captured at the largest size, light and dark, on the iPhone SE and on Android.
+
+### Open items
+
+- External: Apple, Google, Expo and Sentry accounts, signing, store listings, hosted app-link files and a physical-device matrix (M12.2, M12.3, M12.6) remain owner steps; `expo-updates` is added when an update channel exists.
+- On iOS the paused reason is read by VoiceOver as the button's hint, which Maestro cannot read: the native proof asserts the paused button and keeps the screenshot; Android asserts the text.
+- Midnight (`dayChanged`) pause wording is covered by Jest only; the native proof exercises the session-check pause.
+- Crash reporting covers JavaScript errors only (no native crash capture without the SDK).
+- Spoken VoiceOver/TalkBack and physical devices are not done for this milestone.
+- Mobile M11.5 step 6 (full report and account matrices) stays deferred to the pre-deploy batch.
+- At the largest size the compact top bar shortens long titles with an ellipsis (`Registrar turno esque…`); the page heading below shows the whole title. The cancel dialog title takes the first screen on the iPhone SE and the dialog scrolls to its buttons.
+- `BANKING_STATE_CONFLICT` ("O estado da operação bancária mudou…") has no error code on the server; the banking screens read again on any such refusal.
+- With one-minute tokens a write sent on an expired token is refused with 401 and is not renewed and sent again (the Mobile M8 token-expiry follow-up); the native proof runs on a stack with 15-minute tokens.
+- iOS N08 builds the staging profile for the simulator with `xcodebuild`, signed ad hoc (app-link entitlements need a signature; no account is used). A store build through EAS was not tried.
+- After a lost create the typed form stays kept on the device; signing out then asks first (**Sair e manter os dados**), as it should.
+- N07 runs on its own fresh stack: on a stack where the other N journeys ran first, the close form at the largest size lists every product they created, and its search for the deactivated row ran out before reaching it.
+- Docker's disk on this machine is nearly full of dangling volumes from earlier stacks of every lane (the database volumes this batch's stacks had left were removed; stopping a stack now removes its own).

@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { View } from 'react-native';
-import { getOperatorOperatorId, type ResponseOperatorJson } from '@loto/api';
+import { getOperator, getOperatorOperatorId, type ResponseOperatorJson } from '@loto/api';
+import {
+  LostCreateNotice,
+  beforeSend,
+  readLostCreate,
+  matchingIds,
+  type LostCreateReading,
+} from '@/data/lost-create';
 import {
   useDeleteOperatorOperatorId,
   useGetBranchUsers,
@@ -375,6 +382,9 @@ function OperatorEditor({
   const create = usePostOperator({ request: { client } });
   const update = usePutOperatorOperatorId({ request: { client } });
   const [saved, setSaved] = useState(false);
+  const [found, setFound] = useState<LostCreateReading | null>(null);
+  /** The operators with this name right before a create left (a lost answer's baseline). */
+  const before = useRef<ReadonlySet<string> | null>(null);
   const [unlinking, setUnlinking] = useState(false);
   const draft = useAdminDraft(`admin/operator/${id ?? 'new'}`, isOperatorInput, async () => {
     if (engine.getSnapshot().branch?.role === 'Member') return false;
@@ -399,6 +409,14 @@ function OperatorEditor({
     void command.run(
       async () => {
         const data = operatorPayload(candidate);
+        if (!id) {
+          before.current = matchingIds(
+            (await beforeSend(() => getOperator({ client }))).data.operators,
+            (o) => o.name === data.name,
+            (o) => o.id,
+          );
+          setFound(null);
+        }
         const result = id
           ? await update.mutateAsync({ operatorId: id, data })
           : await create.mutateAsync({ data });
@@ -472,11 +490,26 @@ function OperatorEditor({
           command={command}
           receipt="Operador salvo no servidor."
           reconcile={() =>
-            void refetch()
-              .then(() => command.clear())
-              .catch(() => undefined)
+            void (async () => {
+              if (!id && command.uncertain) {
+                const name = operatorPayload(inputRef.current).name;
+                const { data } = await getOperator({ client });
+                setFound(
+                  readLostCreate(
+                    before.current,
+                    data.operators,
+                    (o) => o.name === name,
+                    (o) => o.id,
+                    (o) => o.name,
+                  ),
+                );
+              }
+              await refetch();
+              command.clear();
+            })().catch(() => undefined)
           }
         />
+        <LostCreateNotice reading={found} noun="operador" testID="operator-reconciled" />
         <FormField label="Nome" required>
           <TextField
             testID="operator-name"

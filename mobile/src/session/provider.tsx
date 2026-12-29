@@ -20,6 +20,7 @@ import {
 import { configureApiClient, clearApiClientConfiguration, type ApiClient } from '@loto/api';
 import { clockRefreshMs, SessionEngine } from './engine';
 import { readApiConfiguration } from '../config/api';
+import { releaseLabel } from '../config/release';
 import {
   nativeCredentials,
   nativeDeviceStore,
@@ -191,8 +192,15 @@ export function AppSessionProvider({ children }: { children: ReactNode }) {
     return (
       <View className="flex-1">
         <SafeAreaView edges={['top', 'left', 'right']} className="px-4">
-          <Text accessibilityRole="alert" className="text-helper text-sem-feedback-danger-fg">
+          <Text
+            accessibilityRole="alert"
+            testID="config-error"
+            className="text-helper text-sem-feedback-danger-fg"
+          >
             {runtime.error}
+          </Text>
+          <Text testID="app-version" className="text-helper text-sem-text-muted">
+            {releaseLabel()}
           </Text>
         </SafeAreaView>
         {__DEV__ ? children : null}

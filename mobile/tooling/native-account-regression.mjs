@@ -216,7 +216,9 @@ export const compactLayout = {
           layoutScroll(label('Configuração inicial')),
           see(label('Configuração inicial'), `${theme}-checklist`),
           shot('checklist'),
-          scrollTo(label('Conforme o uso')),
+          // The checklist is long at the largest size and iOS reads the whole screen at every
+          // scroll step: from where the previous search stops, 23 s was one step short.
+          layoutScroll(label('Conforme o uso'), platform === 'ios' ? { timeout: 90000 } : {}),
           shot('checklist-optional'),
           ...finish,
         ];

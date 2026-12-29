@@ -339,6 +339,13 @@ export function QueueScreen() {
           onValueChange={(next) => goDate(String(next))}
           testID="queue-day-stepper"
         />
+        <Button
+          variant="link"
+          label="Registrar turno esquecido"
+          testID="queue-past-shift"
+          accessibilityLabel={`Registrar turno esquecido em ${formatDateWithWeekday(parsed)}`}
+          onPress={() => void shell.navigate(`/gestao/turnos/registrar?date=${date}`, true)}
+        />
         {!scopeInHeader ? (
           <AppText testID="queue-date-context" variant="helper">
             {dateContext}

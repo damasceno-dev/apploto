@@ -3,6 +3,13 @@ import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import type { View } from 'react-native';
 import { getClientClientId, type ResponseClientJson } from '@loto/api';
 import {
+  LostCreateNotice,
+  beforeSend,
+  readLostCreate,
+  matchingIds,
+  type LostCreateReading,
+} from '@/data/lost-create';
+import {
   useDeleteClientClientId,
   useGetClient,
   usePostClient,
@@ -250,7 +257,9 @@ function ClientEditor({
   const create = usePostClient({ request: { client } });
   const update = usePutClientClientId({ request: { client } });
   const [saved, setSaved] = useState<ResponseClientJson | null>(null);
-  const [matches, setMatches] = useState<readonly ResponseClientJson[] | null>(null);
+  const [matches, setMatches] = useState<LostCreateReading | null>(null);
+  /** The clients with this name or CPF right before a create left (a lost answer's baseline). */
+  const before = useRef<ReadonlySet<string> | null>(null);
   const draft = useAdminDraft(`admin/client/${id ?? 'new'}`, isClientInput, async () => {
     if (!id) return true;
     const fresh = await getClientClientId(id, { client: engine.client() });
@@ -275,10 +284,14 @@ function ClientEditor({
         if (id) setSaved((await getClientClientId(id, { client })).data);
         else
           setMatches(
-            current.filter(
+            readLostCreate(
+              before.current,
+              current,
               (c) =>
                 c.name.trim() === candidate.name.trim() ||
                 (!!candidate.cpf && c.cpf === candidate.cpf),
+              (c) => c.id,
+              (c) => `${c.name} · ${formatPhone(c.phone)}`,
             ),
           );
         command.clear();
@@ -293,6 +306,12 @@ function ClientEditor({
     void command.run(
       async () => {
         const data = clientPayload(candidate);
+        if (!id)
+          before.current = matchingIds(
+            await beforeSend(refetch),
+            (c) => c.name.trim() === data.name.trim() || (!!data.cpf && c.cpf === data.cpf),
+            (c) => c.id,
+          );
         const result = id
           ? await update.mutateAsync({ clientId: id, data })
           : await create.mutateAsync({ data });
@@ -363,21 +382,7 @@ function ClientEditor({
           receipt="Cliente salvo no servidor."
           reconcile={reconcile}
         />
-        {matches ? (
-          <Notice
-            kind={matches.length ? 'warning' : 'info'}
-            title={
-              matches.length
-                ? 'A lista atual já tem cliente com este nome ou CPF.'
-                : 'A lista atual não mostra este cliente.'
-            }
-            body={
-              matches.length
-                ? `${matches.map((m) => `${m.name} · ${formatPhone(m.phone)}`).join('; ')}. Confira antes de salvar de novo; nada é reenviado automaticamente.`
-                : 'Nada é reenviado automaticamente. Salve de novo somente se o cliente ainda não existir.'
-            }
-          />
-        ) : null}
+        <LostCreateNotice reading={matches} noun="cliente" testID="client-reconciled" />
         <FormField label="Nome" required>
           <TextField
             testID="client-name"
