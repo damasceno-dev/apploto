@@ -14,12 +14,18 @@ namespace WebApi.Test.People;
 public class PeopleControllerSpecialDrawTest(ServerWebApplicationFactory factory)
 {
     private readonly HttpClient client=factory.CreateClient();
+    private static DateTime SameMonthStartDay()
+    {
+        var today=SessionFlow.LocalToday();
+        return today.AddDays(1).Month==today.Month?today:today.AddDays(-1);
+    }
+
     [Fact]
     public async Task PostedOfficialSpecialFee_ExplicitAllocation_UnknownRemainder_RetirementAndCancellation_DoNotChangeFinancialSource()
     {
-        var today=SessionFlow.LocalToday();
+        var today=SameMonthStartDay();
         using var clock=factory.FreezeBranchLocalTime(today.AddHours(10));
-        var s=await FinancialDayScenario.CreateAsync(factory,client,"M98Draw");
+        var s=await FinancialDayScenario.CreateAsync(factory,client,"M98Draw",businessDate:today);
         var session=await s.StartAsync();
         await s.SaveOkAsync(session,1050,fields:FinancialDayScenario.Fields(bolao:35,special:15));
         await client.ConferAsync(session,s.MemberA.Token);
@@ -66,9 +72,9 @@ public class PeopleControllerSpecialDrawTest(ServerWebApplicationFactory factory
     [Fact]
     public async Task StatementCutoff_ShowsSpecialFeeAsPublishedThen_NotItsLaterRevision()
     {
-        var today=SessionFlow.LocalToday();
+        var today=SameMonthStartDay();
         using var clock=factory.FreezeBranchLocalTime(today.AddHours(10));
-        var s=await FinancialDayScenario.CreateAsync(factory,client,"M98FeeCutoff");
+        var s=await FinancialDayScenario.CreateAsync(factory,client,"M98FeeCutoff",businessDate:today);
         var session=await s.StartAsync();
         await s.SaveOkAsync(session,1050,fields:FinancialDayScenario.Fields(bolao:35,special:15));
         await client.ConferAsync(session,s.MemberA.Token);
@@ -107,9 +113,9 @@ public class PeopleControllerSpecialDrawTest(ServerWebApplicationFactory factory
     [Fact]
     public async Task StatementCutoff_DoesNotReportAFeeSubmittedAfterIt_AsOfficial()
     {
-        var today=SessionFlow.LocalToday();
+        var today=SameMonthStartDay();
         using var clock=factory.FreezeBranchLocalTime(today.AddHours(10));
-        var s=await FinancialDayScenario.CreateAsync(factory,client,"M98FeeLate");
+        var s=await FinancialDayScenario.CreateAsync(factory,client,"M98FeeLate",businessDate:today);
         var session=await s.StartAsync();
         await s.SaveOkAsync(session,1050,fields:FinancialDayScenario.Fields(bolao:35,special:15));
         clock.AdvanceTo(today.AddDays(1).AddHours(10));
@@ -126,9 +132,9 @@ public class PeopleControllerSpecialDrawTest(ServerWebApplicationFactory factory
     [Fact]
     public async Task StatementCutoff_ZeroFeeSubmittedLater_StaysUnofficialAtTheEarlierCutoff()
     {
-        var today=SessionFlow.LocalToday();
+        var today=SameMonthStartDay();
         using var clock=factory.FreezeBranchLocalTime(today.AddHours(10));
-        var s=await FinancialDayScenario.CreateAsync(factory,client,"M98ZeroLate");
+        var s=await FinancialDayScenario.CreateAsync(factory,client,"M98ZeroLate",businessDate:today);
         var session=await s.StartAsync();
         await s.SaveOkAsync(session,1050,fields:FinancialDayScenario.Fields(bolao:35,special:15));
         await s.SaveOkAsync(session,1035,fields:FinancialDayScenario.Fields(bolao:35,special:0));
@@ -147,9 +153,9 @@ public class PeopleControllerSpecialDrawTest(ServerWebApplicationFactory factory
     [Fact]
     public async Task StatementCutoff_ZeroFeeSubmittedByTheCutoff_StaysOfficial()
     {
-        var today=SessionFlow.LocalToday();
+        var today=SameMonthStartDay();
         using var clock=factory.FreezeBranchLocalTime(today.AddHours(10));
-        var s=await FinancialDayScenario.CreateAsync(factory,client,"M98ZeroOnTime");
+        var s=await FinancialDayScenario.CreateAsync(factory,client,"M98ZeroOnTime",businessDate:today);
         var session=await s.StartAsync();
         await s.SaveOkAsync(session,1050,fields:FinancialDayScenario.Fields(bolao:35,special:15));
         await s.SaveOkAsync(session,1035,fields:FinancialDayScenario.Fields(bolao:35,special:0));
