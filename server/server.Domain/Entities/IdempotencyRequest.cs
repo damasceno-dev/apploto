@@ -7,6 +7,7 @@ public class IdempotencyRequest : EntityBase
     public string PayloadHash { get; set; } = string.Empty;
     public Guid ResourceId { get; set; }
     public string ResponseEnvelope { get; set; } = string.Empty;
+    public Guid[] ReferencedUserIds { get; set; } = [];
     public DateTime ExpiresAt { get; set; }
 
     public Guid BranchId { get; init; }

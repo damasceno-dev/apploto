@@ -52,6 +52,9 @@ public static class ObservabilityExtensions
         context.Response.ContentType = "application/json; charset=utf-8";
         context.Response.Headers.CacheControl = "no-store";
 
+        // Public health routes reflect only process/database readiness, never security-mail queue
+        // state, counts, or timestamps (which could reveal account existence during SMTP outages
+        // or bounces). Non-PII security-mail health and counts live exclusively in /app/mail-status.
         var payload = JsonSerializer.Serialize(new
         {
             status = report.Status.ToString(),

@@ -1165,6 +1165,10 @@ namespace server.Infrastructure.Migrations
 
                     b.HasIndex("BranchId", "Status");
 
+                    b.HasIndex("CustodianUserIdAtStart", "CustodianOperatorId")
+                        .HasDatabaseName("IX_DailyCloses_ActiveCustody")
+                        .HasFilter("\"Active\" = true AND \"CustodyState\" = 0");
+
                     b.HasIndex("BranchId", "AccountId", "Sequence")
                         .IsUnique()
                         .HasDatabaseName("IX_DailyCloses_BranchId_AccountId_Sequence")
@@ -1288,7 +1292,8 @@ namespace server.Infrastructure.Migrations
 
                     b.HasIndex("ActorOperatorId");
 
-                    b.HasIndex("ActorUserId");
+                    b.HasIndex("ActorUserId")
+                        .HasDatabaseName("IX_DailyCloseReviewEvents_ActorUserId");
 
                     b.HasIndex("DailyCloseId");
 
@@ -2231,6 +2236,12 @@ namespace server.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.PrimitiveCollection<Guid[]>("ReferencedUserIds")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid[]")
+                        .HasDefaultValueSql("'{}'::uuid[]");
+
                     b.Property<Guid>("ResourceId")
                         .HasColumnType("uuid");
 
@@ -2246,6 +2257,11 @@ namespace server.Infrastructure.Migrations
                     b.HasIndex("BranchId");
 
                     b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("ReferencedUserIds")
+                        .HasDatabaseName("IX_IdempotencyRequests_ReferencedUserIds");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("ReferencedUserIds"), "gin");
 
                     b.HasIndex("UserId");
 
@@ -2899,6 +2915,108 @@ namespace server.Infrastructure.Migrations
                     b.HasIndex("UserId", "SessionId");
 
                     b.ToTable("RefreshTokens", (string)null);
+                });
+
+            modelBuilder.Entity("server.Domain.Entities.SecurityMailJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DispatchStartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("InvitationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("InvitationIssueRevision")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("LastAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastErrorCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("LockedBy")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("LockedUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("MaxAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("PurgeAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RecipientEmail")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompletedAt")
+                        .HasDatabaseName("IX_SecurityMailJobs_Failed")
+                        .HasFilter("\"Status\" = 4");
+
+                    b.HasIndex("InvitationId")
+                        .HasDatabaseName("IX_SecurityMailJobs_InvitationId_Pending")
+                        .HasFilter("\"InvitationId\" IS NOT NULL AND \"Status\" IN (1, 2)");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("IX_SecurityMailJobs_UserId_Pending")
+                        .HasFilter("\"UserId\" IS NOT NULL AND \"Status\" IN (1, 2)");
+
+                    b.HasIndex("LockedUntil", "Id")
+                        .HasDatabaseName("IX_SecurityMailJobs_Lease")
+                        .HasFilter("\"Status\" = 2");
+
+                    b.HasIndex("NextAttemptAt", "Id")
+                        .HasDatabaseName("IX_SecurityMailJobs_Due")
+                        .HasFilter("\"Status\" = 1");
+
+                    b.HasIndex("PurgeAt", "Id")
+                        .HasDatabaseName("IX_SecurityMailJobs_PurgeAt")
+                        .HasFilter("\"Status\" IN (3, 4, 5)");
+
+                    b.ToTable("SecurityMailJobs", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SecurityMailJobs_Counts", "\"AttemptCount\" >= 0 AND \"MaxAttempts\" >= 1");
+
+                            t.HasCheckConstraint("CK_SecurityMailJobs_RecipientEmailScope", "(\"Kind\" = 3 AND \"Status\" IN (1, 2)) OR \"RecipientEmail\" IS NULL");
+
+                            t.HasCheckConstraint("CK_SecurityMailJobs_Target", "(\"Kind\" = 1 AND \"UserId\" IS NOT NULL AND \"InvitationId\" IS NULL AND \"InvitationIssueRevision\" IS NULL) OR (\"Kind\" = 2 AND \"InvitationId\" IS NOT NULL AND \"InvitationIssueRevision\" >= 1 AND \"UserId\" IS NULL) OR (\"Kind\" = 3 AND \"UserId\" IS NOT NULL AND \"InvitationId\" IS NULL AND \"InvitationIssueRevision\" IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("server.Domain.Entities.SessionCountAttempt", b =>
@@ -5586,6 +5704,23 @@ namespace server.Infrastructure.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("server.Domain.Entities.SecurityMailJob", b =>
+                {
+                    b.HasOne("server.Domain.Entities.Invitation", "Invitation")
+                        .WithMany()
+                        .HasForeignKey("InvitationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("server.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Invitation");
 
                     b.Navigation("User");
                 });

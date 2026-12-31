@@ -1,8 +1,10 @@
 # Lotero — Screen Catalog (semantic)
 
 <!--
-Synced against loto-specs: v72
+Synced against loto-specs: v73
 -->
+
+> **v73 reconciliation (2026-12-30):** Durable PostgreSQL security e-mail delivery (`SecurityMailJobs`). No OpenAPI route, DTO, or enum changes: `MailDeliveryStatus` (`Pending`, `Sent`, `Failed`) keeps its existing contract and pt-BR labels, with `Pending` now representing durable background retries after transient SMTP failures before settling to `Sent` or `Failed`. Web Plataforma and Add employee surface `Pending` delivery clearly, and the public `/privacidade` page records the bounded 60-minute temporary address retention for account-deletion confirmations and the 24h/7d job purge windows.
 
 > **v70 reconciliation (2026-12-20; independently accepted 2026-12-25):** Reconciled against the v70 contracts and Web M13: gap **AA** (deactivated products in a close: review `IsProductActive`/`IsEditable`, guarded save, opening proposal `IsProductActive`, `GET /product/{id}/usage`), **AC** (`POST /invitation/{id}/cancel`, `GET /invitation/{id}`, cancelled = `Expired` + `CancelledAt`), **AB** (`GET /platform/onboarding`), the preview's `BranchId`, the optional `ErrorCode`, the two new past-shift entries (**Registrar turno esquecido**, **Reposicionar turno**) and the time-entry writer serialization. AA, AB and AC are resolved for Web; Mobile adopts them in its next lane.
 

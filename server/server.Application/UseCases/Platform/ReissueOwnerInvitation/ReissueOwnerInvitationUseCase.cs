@@ -17,7 +17,7 @@ public sealed class ReissueOwnerInvitationUseCase(IAuthenticationService authent
     {
         var actor = await authentication.GetAuthenticatedUser();
         var candidate = await records.Get(requestId) ?? throw new NotFoundException(ResourcesErrorMessages.ONBOARDING_NOT_FOUND);
-        var token = SecurityRules.NewToken();
+        Guid? jobId;
         await using (var scope = await SecurityRules.Acquire(coordination, SecurityRules.EmailKey(actor.Email),
             SecurityRules.EmailKey(candidate.OwnerInvitation.Email), SecurityRules.BranchKey(candidate.BranchId)))
         {
@@ -36,17 +36,18 @@ public sealed class ReissueOwnerInvitationUseCase(IAuthenticationService authent
                 throw new ConflictException(ResourcesErrorMessages.ONBOARDING_REQUEST_CONFLICT);
             var owner = await users.GetByEmail(invite.Email);
             if (owner is { Active: false }) throw new ConflictException(ResourcesErrorMessages.INVITATION_TARGET_UNAVAILABLE);
-            invite.TokenHash = SecurityRules.Hash(token);
+            var now = workflow.Now();
+            invite.TokenHash = SecurityRules.Hash(SecurityRules.NewToken());
             invite.IssueRevision++;
-            invite.ExpiresAt = workflow.Now().Add(workflow.InvitationLifetime);
+            invite.ExpiresAt = now.Add(workflow.InvitationLifetime);
             invite.Status = InvitationStatus.Pending;
             invite.RespondedAt = null;
-            invite.DeliveryStatus = MailDeliveryStatus.Pending;
+            jobId = await workflow.QueueDelivery(invite, now, supersedeExisting: true);
             await unitOfWork.Commit();
             await scope.Complete();
         }
-        candidate = await records.Get(requestId) ?? throw new NotFoundException(ResourcesErrorMessages.ONBOARDING_NOT_FOUND);
-        await workflow.Deliver(candidate.OwnerInvitation, token);
+        await workflow.TryDeliverNow(jobId);
+        candidate = await records.GetAsNoTracking(requestId) ?? throw new NotFoundException(ResourcesErrorMessages.ONBOARDING_NOT_FOUND);
         return OperateBranchUseCase.Map(candidate, workflow.Now());
     }
 }

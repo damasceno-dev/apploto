@@ -34,4 +34,6 @@ Na pasta do projeto, substitua o caminho e o nome do projeto Compose pelos da in
 infra/scripts/check-first-day.sh /caminho/da/instalacao.env loto-prod
 ```
 
-Compare a lotérica, a data e o valor com o movimento registrado. Confira o horário de aprovação em UTC. Se a tabela vier vazia, os dados divergirem ou faltar a mensagem “Cópia de conferência removida”, peça ao suporte para investigar antes de liberar o uso.
+Compare a lotérica, a data e o valor com o movimento registrado. Confira o horário de aprovação em UTC, a saúde de `/health/ready` (banco) e `/app/mail-status` (`saude=Healthy` sem falhas inesperadas), e confirme que a cópia restaurada mostra zero envios pendentes e zero endereços temporários (`Suprimidos na restauração` sem vazamento). Se a tabela vier vazia, os dados divergirem ou faltar a mensagem “Cópia de conferência removida”, peça ao suporte para investigar antes de liberar o uso.
+
+Se algum convite, redefinição de senha ou confirmação de exclusão não chegar, siga o guia [Quando um e-mail de segurança não chega](mail-operations.md).

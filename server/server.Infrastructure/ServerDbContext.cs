@@ -11,6 +11,7 @@ public class ServerDbContext(DbContextOptions<ServerDbContext> options)
     public DbSet<GoLiveImport> GoLiveImports => Set<GoLiveImport>();
     public DbSet<GoLiveOpening> GoLiveOpenings => Set<GoLiveOpening>();
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
+    public DbSet<SecurityMailJob> SecurityMailJobs => Set<SecurityMailJob>();
 public DbSet<RecoveryThrottle> RecoveryThrottles => Set<RecoveryThrottle>();
     public DbSet<LoginThrottle> LoginThrottles => Set<LoginThrottle>();
 public DbSet<OperatorLinkRequest> OperatorLinkRequests => Set<OperatorLinkRequest>();
@@ -85,5 +86,29 @@ public DbSet<Invitation> Invitations => Set<Invitation>();
     {
         base.OnModelCreating(modelBuilder);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ServerDbContext).Assembly);
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        SyncIdempotencyReferencedUserIds();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        SyncIdempotencyReferencedUserIds();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void SyncIdempotencyReferencedUserIds()
+    {
+        foreach (var entry in ChangeTracker.Entries<IdempotencyRequest>())
+        {
+            if (entry.State == EntityState.Added ||
+                (entry.State == EntityState.Modified && entry.Property(x => x.ResponseEnvelope).IsModified))
+            {
+                entry.Entity.ReferencedUserIds = server.Domain.Services.IdempotencyEnvelopeUserIds.Extract(entry.Entity.ResponseEnvelope);
+            }
+        }
     }
 }

@@ -68,12 +68,13 @@ public sealed class AccountSecurityRollbackHttpTest(ServerWebApplicationFactory 
     public async Task FailedRecoveryCommit_ShouldSendNothing_AndRollbackThrottle()
     {
         var user = await factory.SeedUserAsync();
-        await using (var failure = await M8WriteFailure.Install(factory, "PasswordResetTokens", "UserId", user.Id))
+        await using (var failure = await M8WriteFailure.Install(factory, "SecurityMailJobs", "UserId", user.Id))
         {
             using var failed = await _client.PostAsJsonAsync("/user/forgot-password", new { email = user.Email });
             failed.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
         }
         factory.SecurityMail.Messages.Any(m => m.Recipient == user.Email).ShouldBeFalse();
+        (await factory.ReadDb(db => db.SecurityMailJobs.CountAsync(j => j.UserId == user.Id))).ShouldBe(0);
         (await factory.ReadDb(db => db.PasswordResetTokens.CountAsync(t => t.UserId == user.Id))).ShouldBe(0);
         (await factory.ReadDb(db => db.RecoveryThrottles.CountAsync(t => t.KeyHash == SecurityRules.Hash(user.Email)))).ShouldBe(0);
         (await factory.RequestRecovery(_client, user)).ShouldNotBeEmpty();

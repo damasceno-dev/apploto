@@ -18,7 +18,7 @@ public sealed class BootstrapPlatformOperatorUseCaseTest
     public async Task EmptyDatabase_ShouldCreateOnlyPasswordlessPlatformUserAndHashedSetupToken()
     {
         var ctx = Create(0);
-        ctx.Mail.Send(Email, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
+        ctx.Mail.Send(Email, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SecurityMailSendResult.Sent());
         var id = await ctx.UseCase.Execute("Operador", Email, true);
         await ctx.Users.Received(1).Register(Arg.Is<User>(u => u.Id == id && u.Email == Email &&
             u.Name == "Operador" && u.Password == string.Empty && u.IsPlatformOperator && u.EmailVerifiedAt == null));
@@ -86,7 +86,7 @@ public sealed class BootstrapPlatformOperatorUseCaseTest
         var ctx = Create(1);
         var prior = new User { Name = "Operador", Email = Email, IsPlatformOperator = true, Password = string.Empty };
         ctx.Users.GetByEmail(Email).Returns(prior);
-        ctx.Mail.Send(Email, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(false);
+        ctx.Mail.Send(Email, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SecurityMailSendResult.Permanent("SMTP_PERMANENT_ERROR"));
         var error = await Should.ThrowAsync<ConflictException>(() => ctx.UseCase.Execute("Operador", Email, true));
         error.Message.ShouldBe(ResourcesErrorMessages.BOOTSTRAP_DELIVERY_FAILED);
         await ctx.Security.Received(1).InvalidateRecovery(prior.Id);

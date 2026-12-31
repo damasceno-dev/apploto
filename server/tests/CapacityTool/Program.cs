@@ -21,6 +21,7 @@ internal static class CapacityCli
             Console.WriteLine("  load-peak      --base-url <url> --connection <conn> --summary-file <path> --out-dir <dir>");
             Console.WriteLine("  load-steady    --base-url <url> --connection <conn> --summary-file <path> --out-dir <dir> [--web-url <url>] [--duration 300] [--concurrency 10]");
             Console.WriteLine("  load-fault     --base-url <url> --connection <conn> --summary-file <path> --out-dir <dir> [--fault-cmd <bash>]");
+            Console.WriteLine("  measure-open   --base-url <url> --connection <conn> --summary-file <path> --out-dir <dir> [--web-url <url>] [--idempotency-count 10000] [--bff-duration 45] [--bff-concurrency 6]");
             return 0;
         }
 
@@ -150,6 +151,18 @@ internal static class CapacityCli
                     var summary = await ReadSummaryAsync();
                     map.TryGetValue("fault-cmd", out var faultCmd);
                     await LoadAndFaultRunner.RunFaultAsync(Required("base-url"), ConnectionArg(), summary, Required("out-dir"), faultCmd);
+                    return 0;
+                }
+                case "measure-open":
+                {
+                    var summary = await ReadSummaryAsync();
+                    map.TryGetValue("web-url", out var webUrl);
+                    var idemCount = map.TryGetValue("idempotency-count", out var ic) ? int.Parse(ic) : 10000;
+                    var bffDur = map.TryGetValue("bff-duration", out var bd) ? int.Parse(bd) : 45;
+                    var bffConc = map.TryGetValue("bff-concurrency", out var bc) ? int.Parse(bc) : 6;
+                    await OpenMeasurementsRunner.RunAsync(
+                        Required("base-url"), ConnectionArg(), summary, Required("out-dir"),
+                        webUrl, idemCount, bffDur, bffConc);
                     return 0;
                 }
                 default:

@@ -50,8 +50,8 @@ public sealed class BootstrapPlatformOperatorUseCase(IUsersRepository users, IAc
             }
             await scope.Complete();
         }
-        if (token is not null && !await mail.Send(email, "Ative sua conta de operação", 
-            "Para definir sua senha, abra: " + options.Link("reset-password", token)))
+        if (token is not null && !(await mail.Send(email, "Ative sua conta de operação",
+            "Para definir sua senha, abra: " + options.Link("reset-password", token))).IsSent)
             throw new ConflictException(ResourcesErrorMessages.BOOTSTRAP_DELIVERY_FAILED);
         return id;
     }

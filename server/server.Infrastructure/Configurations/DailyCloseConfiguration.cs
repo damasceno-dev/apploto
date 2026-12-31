@@ -131,6 +131,10 @@ internal class DailyCloseConfiguration : IEntityTypeConfiguration<DailyClose>
             .HasDatabaseName("IX_DailyCloses_BranchId_AccountId_ActiveCustody")
             .HasFilter("\"Active\" = true AND \"MappingState\" = 0 AND \"CustodyState\" = 0");
 
+        builder.HasIndex(dailyClose => new { dailyClose.CustodianUserIdAtStart, dailyClose.CustodianOperatorId })
+            .HasDatabaseName("IX_DailyCloses_ActiveCustody")
+            .HasFilter("\"Active\" = true AND \"CustodyState\" = 0");
+
         builder.HasIndex(dailyClose => new { dailyClose.BranchId, dailyClose.Date, dailyClose.AccountId });
         builder.HasIndex(dailyClose => new { dailyClose.BranchId, dailyClose.Status });
         builder.HasIndex(dailyClose => new { dailyClose.BranchId, dailyClose.AccountId, dailyClose.Status });

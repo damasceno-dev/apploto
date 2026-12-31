@@ -260,4 +260,111 @@ public sealed class AccountDeletionHttpTest(ServerWebApplicationFactory factory)
         (await factory.ReadDb(db => db.BranchUsers.AnyAsync(x => x.UserId == user.Id && x.Active))).ShouldBeFalse();
         (await factory.ReadDb(db => db.RefreshTokens.AnyAsync(x => x.UserId == user.Id))).ShouldBeFalse();
     }
+
+    [Fact]
+    public async Task EnvelopeSearchIndex_RedactsIdenticallyAndUsesGinIndex_IncludingLargeGoLiveUpload()
+    {
+        var (_, branch, _, adminToken) = await factory.SeedFullBranchContextAsync("EnvelopeGin");
+        var admin = await factory.SeedUserAsync();
+        await factory.SeedBranchUserAsync(admin.Id, branch.Id, Role.Admin);
+        var victim = await factory.SeedUserAsync($"gin-{Guid.NewGuid():N}@example.invalid", "Nome Gin Exclusão");
+        await factory.SeedBranchUserAsync(victim.Id, branch.Id, Role.Member);
+
+        // 1. Prove a 50,000-row GoLive import upload (>1 MB saved ResponseEnvelope) returns HTTP 200
+        // and does not fail PostgreSQL indexing limits.
+        var goLiveRequest = CommonTestUtilities.Requests.RequestGoLiveImportJsonBuilder.BuildWindows();
+        var rowsBuilder = new System.Text.StringBuilder(50_000 * 80);
+        for (var r = 1; r <= 50_000; r++)
+        {
+            rowsBuilder.Append(r)
+                .Append(",2026/11/01 00:00:00,125.50,9,2,Linha ")
+                .Append(r)
+                .Append(",1,2026/12/01 00:00:00,,1,Negativo,,,,,2026/11/01 00:00:00\n");
+        }
+        CommonTestUtilities.Requests.RequestGoLiveImportJsonBuilder.ReplaceTable(goLiveRequest, "TblLancamentos", rowsBuilder.ToString());
+        using var goLiveResp = await client.PostAuthAsync("/go-live/imports", goLiveRequest, adminToken, Guid.NewGuid().ToString("N"));
+        goLiveResp.StatusCode.ShouldBe(HttpStatusCode.OK, await goLiveResp.Content.ReadAsStringAsync());
+
+        // 2. Prove both ordinary and >2 MB envelopes referencing victim are indexed via ReferencedUserIds
+        // GIN array_ops and redacted identically while unrelated rows stay untouched.
+        var matchingId = Guid.NewGuid();
+        var largeMatchingId = Guid.NewGuid();
+        var unrelatedId = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        var largePadding = new string('x', 1_500_000);
+        await factory.UpdateDb(async db =>
+        {
+            db.IdempotencyRequests.Add(new IdempotencyRequest
+            {
+                Id = matchingId,
+                BranchId = branch.Id,
+                UserId = admin.Id,
+                Endpoint = "POST /session/approve",
+                Key = $"gin-match-{Guid.NewGuid():N}",
+                PayloadHash = new string('a', 64),
+                ResourceId = Guid.NewGuid(),
+                ResponseEnvelope = $$"""{"openedByUserId":"{{victim.Id}}","openedByUserName":"{{victim.Name}}","operatorName":"Operador Preservado","totalCounted":512.40}""",
+                ExpiresAt = now.AddHours(24),
+                CreatedAt = now
+            });
+            db.IdempotencyRequests.Add(new IdempotencyRequest
+            {
+                Id = largeMatchingId,
+                BranchId = branch.Id,
+                UserId = admin.Id,
+                Endpoint = "POST /go-live/imports",
+                Key = $"gin-large-{Guid.NewGuid():N}",
+                PayloadHash = new string('c', 64),
+                ResourceId = Guid.NewGuid(),
+                ResponseEnvelope = $$"""{"actorUserId":"{{victim.Id}}","actorUserName":"{{victim.Name}}","payload":"{{largePadding}}"}""",
+                ExpiresAt = now.AddHours(24),
+                CreatedAt = now
+            });
+            db.IdempotencyRequests.Add(new IdempotencyRequest
+            {
+                Id = unrelatedId,
+                BranchId = branch.Id,
+                UserId = admin.Id,
+                Endpoint = "POST /session/approve",
+                Key = $"gin-other-{Guid.NewGuid():N}",
+                PayloadHash = new string('b', 64),
+                ResourceId = Guid.NewGuid(),
+                ResponseEnvelope = $$"""{"openedByUserId":"{{admin.Id}}","openedByUserName":"{{admin.Name}}","notes":"unrelated {{victim.Name}}"}""",
+                ExpiresAt = now.AddHours(24),
+                CreatedAt = now
+            });
+            await db.SaveChangesAsync();
+        });
+
+        await using (var conn = new NpgsqlConnection(factory.DisposableConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = new NpgsqlCommand("""
+                SET LOCAL enable_seqscan = off;
+                EXPLAIN (FORMAT JSON)
+                SELECT "Id", "ResponseEnvelope" FROM "IdempotencyRequests"
+                WHERE "ReferencedUserIds" @> ARRAY[@subject]::uuid[]
+                """, conn);
+            cmd.Parameters.AddWithValue("subject", victim.Id);
+            var plan = (string)(await cmd.ExecuteScalarAsync())!;
+            plan.ShouldContain("IX_IdempotencyRequests_ReferencedUserIds");
+        }
+
+        using var deleted = await Delete(victim);
+        deleted.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        var redacted = await factory.ReadDb(db => db.IdempotencyRequests.AsNoTracking().SingleAsync(x => x.Id == matchingId));
+        redacted.ResponseEnvelope.ShouldNotContain(victim.Name);
+        redacted.ResponseEnvelope.ShouldContain("Conta exclu");
+        redacted.ResponseEnvelope.ShouldContain("Operador Preservado");
+        redacted.ResponseEnvelope.ShouldContain("512.40");
+
+        var redactedLarge = await factory.ReadDb(db => db.IdempotencyRequests.AsNoTracking().SingleAsync(x => x.Id == largeMatchingId));
+        redactedLarge.ResponseEnvelope.ShouldNotContain(victim.Name);
+        redactedLarge.ResponseEnvelope.ShouldContain("Conta exclu");
+
+        var untouched = await factory.ReadDb(db => db.IdempotencyRequests.AsNoTracking().SingleAsync(x => x.Id == unrelatedId));
+        untouched.ResponseEnvelope.ShouldContain(admin.Name);
+        untouched.ResponseEnvelope.ShouldContain($"unrelated {victim.Name}");
+    }
 }

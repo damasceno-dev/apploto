@@ -55,5 +55,7 @@ internal class DailyCloseReviewEventConfiguration : IEntityTypeConfiguration<Dai
 
         builder.HasIndex(reviewEvent => new { reviewEvent.BranchId, reviewEvent.DailyCloseId, reviewEvent.OccurredAt })
             .HasDatabaseName("IX_DailyCloseReviewEvents_BranchId_DailyCloseId_OccurredAt");
+        builder.HasIndex(reviewEvent => reviewEvent.ActorUserId)
+            .HasDatabaseName("IX_DailyCloseReviewEvents_ActorUserId");
     }
 }

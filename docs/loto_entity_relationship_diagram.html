@@ -3,7 +3,7 @@
 Sync group: loto-backend-docs
 Canonical source: docs/loto-specs.md
 Coverage: Entities, keys, relationships, and cardinality only.
-Spec revision: v72
+Spec revision: v73
 -->
 <html lang="en">
 <head>
@@ -387,6 +387,22 @@ Spec revision: v72
     "    datetime expiresAt \"UTC\"\n" +
     "    datetime consumedAt \"nullable UTC\"\n" +
     "    boolean active\n" +
+    "  }\n" +
+    "\n" +
+    "  SecurityMailJob {\n" +
+    "    uuid id PK\n" +
+    "    int kind \"v73 PasswordReset/Invitation/AccountDeletion\"\n" +
+    "    int status \"Pending/Sending/Sent/Failed/Cancelled\"\n" +
+    "    uuid userId FK \"nullable\"\n" +
+    "    uuid invitationId FK \"nullable\"\n" +
+    "    int invitationIssueRevision \"nullable\"\n" +
+    "    string recipientEmail \"AccountDeletion pending only, max 60m\"\n" +
+    "    datetime expiresAt \"UTC\"\n" +
+    "    int attemptCount\n" +
+    "    int maxAttempts\n" +
+    "    datetime nextAttemptAt \"UTC\"\n" +
+    "    datetime purgeAt \"UTC retention\"\n" +
+    "    string lastErrorCode \"non-PII\"\n" +
     "  }\n" +
     "\n" +
     "  RecoveryThrottle {\n" +

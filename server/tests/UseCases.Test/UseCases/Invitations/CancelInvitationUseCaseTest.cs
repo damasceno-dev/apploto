@@ -130,8 +130,9 @@ public sealed class CancelInvitationUseCaseTest
         var unitOfWork = Substitute.For<IUnitOfWork>();
         var time = Substitute.For<TimeProvider>();
         time.GetUtcNow().Returns(Now);
-        var workflow = new InvitationWorkflow(memberships, Substitute.For<IOperatorsRepository>(), onboarding, coordination,
-            unitOfWork, time, Options, Substitute.For<ISecurityMailSender>());
+        var workflow = new InvitationWorkflow(memberships, Substitute.For<IOperatorsRepository>(), onboarding,
+            Substitute.For<ISecurityMailJobRepository>(), Substitute.For<ISecurityMailSender>(),
+            Substitute.For<ISecurityMailWakeup>(), time, Options, server.Domain.Models.SecurityMailDeliveryOptions.Default);
         var useCase = new CancelInvitationUseCase(auth, memberships, onboarding, coordination, unitOfWork, workflow);
         return new Context(actor, invitation, onboarding, coordination, unitOfWork, useCase);
     }

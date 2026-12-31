@@ -61,6 +61,76 @@ public sealed class ObservabilityTest(ServerWebApplicationFactory factory)
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         doc.RootElement.GetProperty("status").GetString().ShouldBe("Healthy");
         doc.RootElement.GetProperty("checks").GetProperty("database").GetString().ShouldBe("Healthy");
+        doc.RootElement.GetProperty("checks").TryGetProperty("securityMail", out _).ShouldBeFalse();
+        doc.RootElement.TryGetProperty("details", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task HealthReady_ShouldStayHealthyAndUnchanged_WhenSecurityMailHasDelayedOrFailedJobs()
+    {
+        await factory.UpdateDb(db => db.SecurityMailJobs.ExecuteDeleteAsync());
+        var client = factory.CreateClient();
+        var baseline = await (await client.GetAsync("/health/ready")).Content.ReadAsStringAsync();
+
+        var user = await factory.SeedUserAsync($"health-fail-{Guid.NewGuid():N}@example.invalid", "Health Fail");
+        var now = DateTime.UtcNow;
+        var pendingJobId = Guid.NewGuid();
+        var failedJobId = Guid.NewGuid();
+        await factory.UpdateDb(async db =>
+        {
+            db.SecurityMailJobs.AddRange(
+                new server.Domain.Entities.SecurityMailJob
+                {
+                    Id = pendingJobId,
+                    Kind = server.Domain.Entities.Enums.SecurityMailKind.PasswordReset,
+                    Status = server.Domain.Entities.Enums.SecurityMailJobStatus.Pending,
+                    UserId = user.Id,
+                    ExpiresAt = now.AddMinutes(30),
+                    AttemptCount = 1,
+                    MaxAttempts = 6,
+                    NextAttemptAt = now.AddMinutes(5),
+                    PurgeAt = now.AddDays(7),
+                    LastErrorCode = "SMTP_CONNECT_FAILED",
+                    CreatedAt = now.AddSeconds(-130)
+                },
+                new server.Domain.Entities.SecurityMailJob
+                {
+                    Id = failedJobId,
+                    Kind = server.Domain.Entities.Enums.SecurityMailKind.PasswordReset,
+                    Status = server.Domain.Entities.Enums.SecurityMailJobStatus.Failed,
+                    UserId = user.Id,
+                    ExpiresAt = now.AddMinutes(30),
+                    AttemptCount = 6,
+                    MaxAttempts = 6,
+                    NextAttemptAt = now,
+                    CompletedAt = now,
+                    PurgeAt = now.AddDays(7),
+                    LastErrorCode = "SMTP_CONNECT_FAILED",
+                    CreatedAt = now.AddMinutes(-10)
+                });
+            await db.SaveChangesAsync();
+        });
+        try
+        {
+            // Public /health/ready must reflect database readiness only so anonymous callers cannot
+            // infer account existence during SMTP outages or bounces. Mail health lives in /app/mail-status.
+            var response = await client.GetAsync("/health/ready");
+            response.StatusCode.ShouldBe(HttpStatusCode.OK);
+            var json = await response.Content.ReadAsStringAsync();
+            json.ShouldBe(baseline);
+            json.ShouldNotContain(user.Email);
+            using var doc = JsonDocument.Parse(json);
+            doc.RootElement.GetProperty("status").GetString().ShouldBe("Healthy");
+            doc.RootElement.GetProperty("checks").GetProperty("database").GetString().ShouldBe("Healthy");
+            doc.RootElement.GetProperty("checks").TryGetProperty("securityMail", out _).ShouldBeFalse();
+            doc.RootElement.TryGetProperty("details", out _).ShouldBeFalse();
+        }
+        finally
+        {
+            await factory.UpdateDb(db => db.SecurityMailJobs
+                .Where(j => j.Id == pendingJobId || j.Id == failedJobId)
+                .ExecuteDeleteAsync());
+        }
     }
 
     [Fact]

@@ -8,6 +8,8 @@ internal sealed class OperatedOnboardingRepository(ServerDbContext db) : IOperat
 {
     public Task<OperatedOnboarding?> Get(Guid requestId) => db.OperatedOnboardings
         .Include(x => x.Branch).Include(x => x.OwnerInvitation).SingleOrDefaultAsync(x => x.RequestId == requestId);
+    public Task<OperatedOnboarding?> GetAsNoTracking(Guid requestId) => db.OperatedOnboardings.AsNoTracking()
+        .Include(x => x.Branch).Include(x => x.OwnerInvitation).SingleOrDefaultAsync(x => x.RequestId == requestId);
     public async Task Add(OperatedOnboarding record) => await db.OperatedOnboardings.AddAsync(record);
     public async Task<(IReadOnlyList<OperatedOnboarding> Items, int Total)> ListNewestFirstAsNoTracking(int page, int pageSize, CancellationToken ct = default)
     {

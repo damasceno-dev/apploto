@@ -34,8 +34,8 @@ public sealed class OperateBranchUseCase(
             Products = request.AdditionalProducts.Select(x => x.Trim()),
             Operators = request.Operators.Select(x => new { Name = x.Name.Trim(), x.TerminalIndexes })
         }));
-        var token = SecurityRules.NewToken();
         OperatedOnboarding record;
+        Guid? jobId;
         await using (var scope = await SecurityRules.Acquire(coordination, "onboarding:" + request.RequestId.ToString("N"),
             SecurityRules.EmailKey(actor.Email), SecurityRules.EmailKey(email)))
         {
@@ -90,8 +90,9 @@ public sealed class OperateBranchUseCase(
             }
             var now = workflow.Now();
             var invite = new Invitation { BranchId = branch.Id, Email = email, Role = Role.Admin,
-                IssuedByUserId = fresh.Id, TokenHash = SecurityRules.Hash(token), ExpiresAt = now.Add(workflow.InvitationLifetime), CreatedAt = now };
+                IssuedByUserId = fresh.Id, TokenHash = SecurityRules.Hash(SecurityRules.NewToken()), ExpiresAt = now.Add(workflow.InvitationLifetime), CreatedAt = now };
             await invitations.AddInvitation(invite);
+            jobId = await workflow.QueueDelivery(invite, now);
             record = new OperatedOnboarding { RequestId = request.RequestId, BranchId = branch.Id,
                 PlatformUserId = fresh.Id, OwnerInvitationId = invite.Id, RequestHash = hash,
                 Branch = branch, OwnerInvitation = invite, CreatedAt = now };
@@ -99,7 +100,8 @@ public sealed class OperateBranchUseCase(
             await unitOfWork.Commit();
             await scope.Complete();
         }
-        await workflow.Deliver(record.OwnerInvitation, token);
+        await workflow.TryDeliverNow(jobId);
+        record = await onboardings.GetAsNoTracking(request.RequestId) ?? record;
         return new OperatedBranchResult(Map(record, workflow.Now()), true);
     }
 

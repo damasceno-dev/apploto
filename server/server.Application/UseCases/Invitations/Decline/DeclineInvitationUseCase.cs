@@ -19,8 +19,10 @@ public sealed class DeclineInvitationUseCase(
         if (invitation.ExpiresAt <= workflow.Now()) throw InvitationWorkflow.InvalidToken();
         if (invitation.Status == InvitationStatus.Declined) { await scope.Complete(); return; }
         workflow.RequirePending(invitation);
+        var now = workflow.Now();
         invitation.Status = InvitationStatus.Declined;
-        invitation.RespondedAt = workflow.Now();
+        invitation.RespondedAt = now;
+        await workflow.CancelPendingMail(invitation.Id, "CANCELLED", now);
         await unitOfWork.Commit();
         await scope.Complete();
     }

@@ -6,14 +6,17 @@ namespace WebApi.Test.Infrastructure;
 /// <summary>Isolated fake sender for HTTP tests. Actual SMTP is tested separately over loopback.</summary>
 internal sealed class SecurityMailCapture : ISecurityMailSender
 {
+    public bool IsEnabled { get; set; } = true;
     public readonly ConcurrentQueue<(string Recipient, string Body)> Messages = new();
     public readonly ConcurrentDictionary<string, bool> FailRecipients = new();
 
-    public Task<bool> Send(string recipient, string subject, string body, CancellationToken ct = default)
+    public Task<SecurityMailSendResult> Send(string recipient, string subject, string body, CancellationToken ct = default)
     {
-        if (FailRecipients.ContainsKey(recipient)) return Task.FromResult(false);
+        if (!IsEnabled) return Task.FromResult(SecurityMailSendResult.Disabled());
+        if (FailRecipients.ContainsKey(recipient))
+            return Task.FromResult(SecurityMailSendResult.Permanent("SMTP_PERMANENT_ERROR"));
         Messages.Enqueue((recipient, body));
-        return Task.FromResult(true);
+        return Task.FromResult(SecurityMailSendResult.Sent());
     }
 
     public async Task<string> WaitToken(string email, int index = 0)
