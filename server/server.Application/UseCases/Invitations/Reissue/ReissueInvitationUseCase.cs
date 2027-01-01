@@ -25,8 +25,8 @@ public sealed class ReissueInvitationUseCase(
         if (request is not null) SecurityValidation.Validate(new ReissueInvitationFluentValidation(), request);
         var actor = await authentication.GetAuthenticatedBranchUser();
         var candidate = await onboarding.GetInvitation(id, actor.BranchId) ?? throw InvitationWorkflow.NotFound();
-        var token = SecurityRules.NewToken();
         Invitation invitation;
+        Guid? jobId;
         await using (var scope = await SecurityRules.Acquire(coordination, SecurityRules.BranchKey(actor.BranchId), SecurityRules.EmailKey(candidate.Email)))
         {
             actor = await SecurityRules.FreshActor(memberships, actor);
@@ -50,16 +50,17 @@ public sealed class ReissueInvitationUseCase(
             if (operatorId.HasValue && invitation.Role != Role.Member)
                 throw new OnValidationException([ResourcesErrorMessages.INVITATION_OPERATOR_ROLE_INVALID]);
             await workflow.RequireAvailableOperator(operatorId, actor.BranchId);
+            var now = workflow.Now();
             invitation.OperatorId = operatorId;
-            invitation.TokenHash = SecurityRules.Hash(token);
+            invitation.TokenHash = SecurityRules.Hash(SecurityRules.NewToken());
             invitation.IssueRevision++;
-            invitation.ExpiresAt = workflow.Now().Add(options.InvitationLifetime);
+            invitation.ExpiresAt = now.Add(options.InvitationLifetime);
             invitation.Status = InvitationStatus.Pending;
             invitation.RespondedAt = null;
-            invitation.DeliveryStatus = MailDeliveryStatus.Pending;
+            jobId = await workflow.QueueDelivery(invitation, now, supersedeExisting: true);
             await unitOfWork.Commit();
             await scope.Complete();
         }
-        return await workflow.Deliver(invitation, token);
+        return await workflow.TryDeliverAndRead(invitation.Id, invitation.BranchId, jobId);
     }
 }

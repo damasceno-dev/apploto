@@ -5,6 +5,7 @@ using server.Communication.Responses;
 using server.Domain.Entities;
 using server.Domain.Entities.Enums;
 using server.Domain.Interfaces;
+using server.Domain.Models;
 using server.Exceptions;
 using server.Exceptions.Exceptions;
 
@@ -14,11 +15,12 @@ public sealed class InvitationWorkflow(
     IBranchUsersRepository memberships,
     IOperatorsRepository operators,
     IOnboardingRepository onboarding,
-    ISecurityCoordination coordination,
-    IUnitOfWork unitOfWork,
+    ISecurityMailJobRepository mailJobs,
+    ISecurityMailSender mailSender,
+    ISecurityMailWakeup mailWakeup,
     TimeProvider time,
     AccountSecurityOptions options,
-    ISecurityMailSender mail)
+    SecurityMailDeliveryOptions deliveryOptions)
 {
     public async Task<BranchUser> Join(Invitation invitation, User user)
     {
@@ -27,16 +29,18 @@ public sealed class InvitationWorkflow(
         var op = await RequireAvailableOperator(invitation.OperatorId, invitation.BranchId);
         if (op is not null && await operators.ExistsActiveLinkedByUserIdAndBranchId(user.Id, invitation.BranchId))
             throw new ConflictException(ResourcesErrorMessages.OPERATOR_USER_ALREADY_LINKED);
+        var now = Now();
         if (membership is null)
         {
-            membership = new BranchUser { BranchId = invitation.BranchId, UserId = user.Id, Role = invitation.Role, CreatedAt = Now() };
+            membership = new BranchUser { BranchId = invitation.BranchId, UserId = user.Id, Role = invitation.Role, CreatedAt = now };
             await memberships.Add(membership);
         }
         else { membership.Active = true; membership.Role = invitation.Role; }
         if (op is not null) op.UserId = user.Id;
         invitation.Status = InvitationStatus.Accepted;
         invitation.AcceptedByUserId = user.Id;
-        invitation.RespondedAt = Now();
+        invitation.RespondedAt = now;
+        await CancelPendingMail(invitation.Id, "CANCELLED", now);
         return membership;
     }
 
@@ -49,21 +53,52 @@ public sealed class InvitationWorkflow(
         return op;
     }
 
-    public async Task<ResponseInvitationJson> Deliver(Invitation invitation, string token)
+    /// <summary>
+    /// Enqueues a durable invitation delivery job inside the caller's open transaction.
+    /// When mail is disabled, marks the invitation <see cref="MailDeliveryStatus.Failed"/> immediately
+    /// without queuing background retries so the app behaves identically with mail off.
+    /// </summary>
+    public async Task<Guid?> QueueDelivery(Invitation invitation, DateTime now, bool supersedeExisting = false)
     {
-        var hash = SecurityRules.Hash(token);
-        var sent = await mail.Send(invitation.Email, "Convite para a lotérica", "Para responder ao convite, abra: " + options.Link("invitation", token));
-        await using var scope = await SecurityRules.Acquire(coordination, SecurityRules.BranchKey(invitation.BranchId), SecurityRules.EmailKey(invitation.Email));
-        var current = await onboarding.GetInvitation(invitation.Id, invitation.BranchId) ?? throw NotFound();
-        // A concurrent reissue may have replaced this attempt; never overwrite its result.
-        if (current.TokenHash == hash)
+        if (supersedeExisting)
+            await CancelPendingMail(invitation.Id, "SUPERSEDED", now);
+
+        if (!mailSender.IsEnabled)
         {
-            current.DeliveryStatus = sent ? MailDeliveryStatus.Sent : MailDeliveryStatus.Failed;
-            await unitOfWork.Commit();
+            invitation.DeliveryStatus = MailDeliveryStatus.Failed;
+            return null;
         }
-        await scope.Complete();
+
+        invitation.DeliveryStatus = MailDeliveryStatus.Pending;
+        var job = new SecurityMailJob
+        {
+            Kind = SecurityMailKind.Invitation,
+            InvitationId = invitation.Id,
+            InvitationIssueRevision = invitation.IssueRevision,
+            ExpiresAt = invitation.ExpiresAt,
+            MaxAttempts = deliveryOptions.MaxAttempts,
+            NextAttemptAt = now,
+            CreatedAt = now,
+            PurgeAt = invitation.ExpiresAt.Add(deliveryOptions.FailedRetention)
+        };
+        await mailJobs.Add(job);
+        return job.Id;
+    }
+
+    public Task CancelPendingMail(Guid invitationId, string errorCode, DateTime now) =>
+        mailJobs.CancelPendingForInvitation(invitationId, errorCode, now, now.Add(deliveryOptions.CompletedRetention));
+
+    public async Task<ResponseInvitationJson> TryDeliverAndRead(Guid invitationId, Guid branchId, Guid? jobId)
+    {
+        if (jobId.HasValue)
+            await mailWakeup.TryDeliverNow(jobId.Value);
+        var current = await onboarding.GetInvitationAsNoTracking(invitationId, branchId) ?? throw NotFound();
         return Map(current);
     }
+
+    public Task TryDeliverNow(Guid? jobId) =>
+        jobId.HasValue ? mailWakeup.TryDeliverNow(jobId.Value) : Task.CompletedTask;
+
     public async Task<Invitation> FindCapability(string token) => await onboarding.GetInvitationByHash(SecurityRules.Hash(token)) ?? throw InvalidToken();
     public void RequirePending(Invitation invitation)
     {
@@ -86,5 +121,4 @@ public sealed class InvitationWorkflow(
         ExpiresAt = i.ExpiresAt, DeliveryStatus = i.DeliveryStatus, CancelledAt = i.CancelledAt, CancelledByUserId = i.CancelledByUserId,
         IssueRevision = i.IssueRevision
     };
-
 }

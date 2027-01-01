@@ -39,14 +39,27 @@ internal sealed class AccountDeletionRepository(ServerDbContext db) : IAccountDe
         var email = user.Email;
         await db.RefreshTokens.Where(x => x.UserId == id).ExecuteDeleteAsync();
         await db.PasswordResetTokens.Where(x => x.UserId == id).ExecuteDeleteAsync();
+        await db.SecurityMailJobs
+            .Where(x => (x.Status == SecurityMailJobStatus.Pending || x.Status == SecurityMailJobStatus.Sending) &&
+                (x.UserId == id || (x.InvitationId != null &&
+                    db.Invitations.Any(i => i.Id == x.InvitationId && (i.Email == email || i.IssuedByUserId == id)))))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.Status, SecurityMailJobStatus.Cancelled)
+                .SetProperty(x => x.RecipientEmail, (string?)null)
+                .SetProperty(x => x.LockedBy, (string?)null)
+                .SetProperty(x => x.LockedUntil, (DateTime?)null)
+                .SetProperty(x => x.CompletedAt, now)
+                .SetProperty(x => x.PurgeAt, now.AddHours(24))
+                .SetProperty(x => x.LastErrorCode, "RECIPIENT_ERASED"));
         await db.GoogleIdentities.Where(x => x.UserId == id).ExecuteDeleteAsync();
         await db.RecoveryThrottles.Where(x => x.KeyHash == recoveryKey).ExecuteDeleteAsync();
         await db.IdempotencyRequests.Where(x => x.UserId == id).ExecuteDeleteAsync();
         // An approval made by another user can contain this user's name. Keep the original key,
         // amounts, timestamps and resource versions so the approval is still replayable.
         var subject = id.ToString();
-        var envelopes = await db.IdempotencyRequests.AsNoTracking()
-            .Where(x => x.ResponseEnvelope.Contains(subject))
+        var envelopes = await db.IdempotencyRequests
+            .FromSqlInterpolated($"""SELECT * FROM "IdempotencyRequests" WHERE "ReferencedUserIds" @> ARRAY[{id}]::uuid[]""")
+            .AsNoTracking()
             .Select(x => new { x.Id, x.ResponseEnvelope }).ToListAsync();
         foreach (var envelope in envelopes)
         {

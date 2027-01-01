@@ -1,6 +1,7 @@
 using System.Text.Json;
 using server.Domain.Entities;
 using server.Domain.Interfaces;
+using server.Domain.Services;
 using server.Exceptions;
 using server.Exceptions.Exceptions;
 
@@ -91,6 +92,7 @@ public sealed class FinancialCommandIdempotency(
             request.PayloadHash = payloadHash;
             request.ResourceId = Guid.Empty;
             request.ResponseEnvelope = string.Empty;
+            request.ReferencedUserIds = [];
             request.CreatedAt = utcNow;
             request.ExpiresAt = utcNow.Add(Retention);
         }
@@ -118,6 +120,7 @@ public sealed class FinancialCommandIdempotency(
     {
         context.Request.ResourceId = resourceId;
         context.Request.ResponseEnvelope = JsonSerializer.Serialize(response, JsonOptions);
+        context.Request.ReferencedUserIds = IdempotencyEnvelopeUserIds.Extract(context.Request.ResponseEnvelope);
     }
 
     internal static void EnsureValidKey(string? key)

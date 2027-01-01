@@ -11,6 +11,7 @@ using server.Application.UseCases.Users.ForgotPassword;
 using server.Application.UseCases.Users.ResetPassword;
 using server.Communication.Requests;
 using server.Domain.Entities;
+using server.Domain.Entities.Enums;
 using server.Domain.Interfaces;
 using server.Exceptions;
 using server.Exceptions.Exceptions;
@@ -91,28 +92,34 @@ public sealed class AccountSecurityUseCaseTest
     }
 
     [Fact]
-    public async Task ForgotPassword_ShouldUseServerUtcHashedCapabilityAndQueueOnlyAfterCommit()
+    public async Task ForgotPassword_ShouldCommitDurableJobWithoutPlaintextCapabilityAndWakeAfterCommit()
     {
         var ctx = Create();
         ctx.Users.GetByEmail(ctx.User.Email).Returns(ctx.User);
         await ctx.ForgotPassword.Execute(new RequestForgotPasswordJson { Email = ctx.User.Email });
-        await ctx.Security.Received(1).AddReset(Arg.Is<PasswordResetToken>(t => t.UserId == ctx.User.Id && t.TokenHash.Length == 64 &&
-            t.CreatedAt == Now.UtcDateTime && t.ExpiresAt == Now.UtcDateTime.AddMinutes(30)));
+        await ctx.Security.Received(1).InvalidateRecovery(ctx.User.Id);
+        await ctx.MailJobs.Received(1).Add(Arg.Is<SecurityMailJob>(j =>
+            j.Kind == SecurityMailKind.PasswordReset &&
+            j.UserId == ctx.User.Id &&
+            j.RecipientEmail == null &&
+            j.CreatedAt == Now.UtcDateTime &&
+            j.ExpiresAt == Now.UtcDateTime.AddMinutes(30)));
         Received.InOrder(() =>
         {
             ctx.Work.Commit();
-            ctx.Mail.TryEnqueue(ctx.User.Email, Arg.Is<string>(body => body.StartsWith("Para redefinir sua senha, abra: https://app.example.invalid/reset-password#token=")));
+            ctx.Scope.Complete();
+            ctx.MailWakeup.Notify();
         });
     }
 
     [Fact]
-    public async Task FailedRecoveryCommit_ShouldNotQueuePlaintextCapability()
+    public async Task FailedRecoveryCommit_ShouldNotWakeWorker()
     {
         var ctx = Create();
         ctx.Users.GetByEmail(ctx.User.Email).Returns(ctx.User);
         ctx.Work.Commit().ThrowsAsync(new InvalidOperationException("test commit failed"));
         await Should.ThrowAsync<InvalidOperationException>(() => ctx.ForgotPassword.Execute(new RequestForgotPasswordJson { Email = ctx.User.Email }));
-        ctx.Mail.DidNotReceive().TryEnqueue(Arg.Any<string>(), Arg.Any<string>());
+        ctx.MailWakeup.DidNotReceive().Notify();
     }
 
     [Theory]
@@ -143,21 +150,26 @@ public sealed class AccountSecurityUseCaseTest
         var scope = Substitute.For<ISecurityScope>();
         var coordination = SecurityCoordinationBuilder.Build(scope);
         var work = new UnitOfWorkBuilder().Build();
-        var mail = Substitute.For<IRecoveryMailQueue>();
+        var mailJobs = Substitute.For<ISecurityMailJobRepository>();
+        var mailSender = Substitute.For<ISecurityMailSender>();
+        mailSender.IsEnabled.Returns(true);
+        var mailWakeup = Substitute.For<ISecurityMailWakeup>();
         var clock = new FixedUtcTimeProvider(Now);
         var options = new AccountSecurityOptions(new Uri("https://app.example.invalid/"), TimeSpan.FromMinutes(30), TimeSpan.FromHours(72), TimeSpan.FromSeconds(60));
+        var deliveryOptions = server.Domain.Models.SecurityMailDeliveryOptions.Default;
         var loginThrottles = new LoginThrottleRepositoryBuilder().Build();
-        var updater = new AccountPasswordUpdater(security, loginThrottles, password);
-        return new(user, users, security, loginThrottles, coordination, scope, work, mail,
+        var updater = new AccountPasswordUpdater(security, loginThrottles, mailJobs, deliveryOptions, clock, password);
+        return new(user, users, security, loginThrottles, coordination, scope, work, mailJobs, mailWakeup,
             new ChangeUserPasswordUseCase(auth, security, coordination, work, password, updater,
                 new LoginAttemptGuard(loginThrottles, Substitute.For<IClientNetworkProvider>(),
                     new LoginProtectionOptions(60, 5, 10, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10)), clock)),
             new LogoutUserUseCase(auth, security, coordination, work),
-            new ForgotUserPasswordUseCase(users, security, coordination, work, clock, options, mail),
+            new ForgotUserPasswordUseCase(users, security, mailJobs, mailSender, mailWakeup, coordination, work, clock, options, deliveryOptions),
             new ResetUserPasswordUseCase(users, security, coordination, work, clock, updater));
     }
     private sealed record Context(User User, IUsersRepository Users, IAccountSecurityRepository Security,
-        ILoginThrottleRepository LoginThrottles, ISecurityCoordination Coordination, ISecurityScope Scope, IUnitOfWork Work, IRecoveryMailQueue Mail,
+        ILoginThrottleRepository LoginThrottles, ISecurityCoordination Coordination, ISecurityScope Scope, IUnitOfWork Work,
+        ISecurityMailJobRepository MailJobs, ISecurityMailWakeup MailWakeup,
         ChangeUserPasswordUseCase ChangePassword, LogoutUserUseCase Logout,
         ForgotUserPasswordUseCase ForgotPassword, ResetUserPasswordUseCase ResetPassword);
 }

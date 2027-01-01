@@ -16,11 +16,31 @@ namespace WebApi.Test.AccountSecurity;
 
 /// <summary>The backend acceptance journey uses real HTTP, PostgreSQL and captured local SMTP, never fake mail.</summary>
 [Collection(ServerApiCollection.Name)]
-public sealed class M8LocalAcceptanceJourneyTest(ServerWebApplicationFactory factory) : IAsyncLifetime
+public sealed class M8LocalAcceptanceJourneyTest : IAsyncLifetime
 {
+    private readonly IsolatedFactory factory = new();
     private readonly LocalMailpitCapture _capture = new();
-    public Task InitializeAsync() => _capture.StartAsync();
-    public Task DisposeAsync() => _capture.DisposeAsync().AsTask();
+
+    public async Task InitializeAsync()
+    {
+        await factory.InitializeAsync();
+        await _capture.StartAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _capture.DisposeAsync();
+        await factory.DisposeAsync();
+    }
+
+    private sealed class IsolatedFactory : ServerWebApplicationFactory
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureServices(services => services.RemoveAll<Microsoft.Extensions.Hosting.IHostedService>());
+        }
+    }
 
     [Fact]
     public async Task AccountRecoveryRequestResolutionAndBothInviteAcceptPaths_ShouldWorkThroughRealLocalMail()
@@ -29,7 +49,8 @@ public sealed class M8LocalAcceptanceJourneyTest(ServerWebApplicationFactory fac
         {
             services.RemoveAll<ISecurityMailSender>();
             services.AddSingleton<ISecurityMailSender>(new SmtpSecurityMailSender(new SecurityMailOptions(true, "127.0.0.1",
-                _capture.GetMappedPublicPort(1025), "no-reply@loto.invalid", true, null, null)));
+                _capture.SmtpLoopbackPort, "no-reply@loto.invalid", true, null, null)));
+            services.AddHostedService(provider => provider.GetRequiredService<SecurityMailWorkerHostedService>());
         }));
         using var client = host.CreateClient();
         host.Services.GetRequiredService<ISecurityMailSender>().ShouldBeOfType<SmtpSecurityMailSender>();

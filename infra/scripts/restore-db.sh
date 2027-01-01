@@ -7,10 +7,10 @@ set -euo pipefail
 # Runs psql inside a single transaction (--single-transaction -v ON_ERROR_STOP=1).
 #
 # Usage:
-#   ./infra/scripts/restore-db.sh <env-file> <backup-file> [--target-db <db>] [--confirm-overwrite] [--skip-checksum] [--compose-file <path>] [--compose-project <name>]
+#   ./infra/scripts/restore-db.sh <env-file> <backup-file> [--target-db <db>] [--confirm-overwrite] [--skip-checksum] [--keep-pending-mail] [--compose-file <path>] [--compose-project <name>]
 
 if [[ $# -lt 2 ]]; then
-  echo "Usage: $0 <env-file> <backup-file> [--target-db <db>] [--confirm-overwrite] [--skip-checksum] [--compose-file <path>] [--compose-project <name>]" >&2
+  echo "Usage: $0 <env-file> <backup-file> [--target-db <db>] [--confirm-overwrite] [--skip-checksum] [--keep-pending-mail] [--compose-file <path>] [--compose-project <name>]" >&2
   exit 1
 fi
 
@@ -21,6 +21,7 @@ shift 2
 TARGET_DB=""
 CONFIRM_OVERWRITE="false"
 SKIP_CHECKSUM="false"
+KEEP_PENDING_MAIL="false"
 COMPOSE_FILE=""
 COMPOSE_PROJECT=""
 
@@ -36,6 +37,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --skip-checksum)
       SKIP_CHECKSUM="true"
+      shift
+      ;;
+    --keep-pending-mail)
+      KEEP_PENDING_MAIL="true"
       shift
       ;;
     --compose-file)
@@ -151,6 +156,15 @@ if [[ -n "$COMPOSE_FILE" ]]; then
 
   migrations_count="$(docker compose "${compose_args[@]}" exec -T postgres \
     psql -tAc 'SELECT COUNT(*) FROM "__EFMigrationsHistory";' -U "$SERVER_DB_USERNAME" -d "$TARGET_DB" | tr -d '[:space:]')"
+
+  if [[ "$KEEP_PENDING_MAIL" != "true" ]]; then
+    suppressed_mail="$(docker compose "${compose_args[@]}" exec -T postgres \
+      psql -v ON_ERROR_STOP=1 -tAc "DO \$\$ BEGIN IF to_regclass('public.\"SecurityMailJobs\"') IS NOT NULL THEN UPDATE \"SecurityMailJobs\" SET \"Status\" = 5, \"RecipientEmail\" = NULL, \"LockedBy\" = NULL, \"LockedUntil\" = NULL, \"CompletedAt\" = COALESCE(\"CompletedAt\", NOW()), \"PurgeAt\" = NOW() + INTERVAL '24 hours', \"LastErrorCode\" = 'RESTORE_SUPPRESSED' WHERE \"Status\" IN (1, 2); UPDATE \"Invitations\" SET \"DeliveryStatus\" = 2 WHERE \"DeliveryStatus\" = 0 AND \"Status\" = 0 AND \"CancelledAt\" IS NULL AND \"Id\" IN (SELECT \"InvitationId\" FROM \"SecurityMailJobs\" WHERE \"LastErrorCode\" = 'RESTORE_SUPPRESSED' AND \"InvitationId\" IS NOT NULL); END IF; END \$\$; SELECT CASE WHEN to_regclass('public.\"SecurityMailJobs\"') IS NULL THEN 0 ELSE (SELECT COUNT(*) FROM \"SecurityMailJobs\" WHERE \"LastErrorCode\" = 'RESTORE_SUPPRESSED') END;" \
+      -U "$SERVER_DB_USERNAME" -d "$TARGET_DB" | tr -d '[:space:]')"
+    echo "Pending security mail suppressed in restored database (RESTORE_SUPPRESSED=${suppressed_mail}; pass --keep-pending-mail to preserve)."
+  else
+    echo "Pending security mail preserved in restored database (--keep-pending-mail)."
+  fi
 else
   db_host="${SERVER_DB_HOST:-127.0.0.1}"
   db_port="${SERVER_DB_PORT:-5432}"
@@ -163,6 +177,15 @@ else
 
   migrations_count="$(PGPASSFILE="$pgpass_file" \
     psql -tAc 'SELECT COUNT(*) FROM "__EFMigrationsHistory";' -h "$db_host" -p "$db_port" -U "$SERVER_DB_USERNAME" -d "$TARGET_DB" | tr -d '[:space:]')"
+
+  if [[ "$KEEP_PENDING_MAIL" != "true" ]]; then
+    suppressed_mail="$(PGPASSFILE="$pgpass_file" \
+      psql -v ON_ERROR_STOP=1 -tAc "DO \$\$ BEGIN IF to_regclass('public.\"SecurityMailJobs\"') IS NOT NULL THEN UPDATE \"SecurityMailJobs\" SET \"Status\" = 5, \"RecipientEmail\" = NULL, \"LockedBy\" = NULL, \"LockedUntil\" = NULL, \"CompletedAt\" = COALESCE(\"CompletedAt\", NOW()), \"PurgeAt\" = NOW() + INTERVAL '24 hours', \"LastErrorCode\" = 'RESTORE_SUPPRESSED' WHERE \"Status\" IN (1, 2); UPDATE \"Invitations\" SET \"DeliveryStatus\" = 2 WHERE \"DeliveryStatus\" = 0 AND \"Status\" = 0 AND \"CancelledAt\" IS NULL AND \"Id\" IN (SELECT \"InvitationId\" FROM \"SecurityMailJobs\" WHERE \"LastErrorCode\" = 'RESTORE_SUPPRESSED' AND \"InvitationId\" IS NOT NULL); END IF; END \$\$; SELECT CASE WHEN to_regclass('public.\"SecurityMailJobs\"') IS NULL THEN 0 ELSE (SELECT COUNT(*) FROM \"SecurityMailJobs\" WHERE \"LastErrorCode\" = 'RESTORE_SUPPRESSED') END;" \
+      -h "$db_host" -p "$db_port" -U "$SERVER_DB_USERNAME" -d "$TARGET_DB" | tr -d '[:space:]')"
+    echo "Pending security mail suppressed in restored database (RESTORE_SUPPRESSED=${suppressed_mail}; pass --keep-pending-mail to preserve)."
+  else
+    echo "Pending security mail preserved in restored database (--keep-pending-mail)."
+  fi
 fi
 
 end_ms="$(python3 -c 'import time; print(int(time.time() * 1000))' 2>/dev/null || echo $(( $(date +%s) * 1000 )))"

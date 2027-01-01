@@ -31,9 +31,10 @@ public static class InfraDependencyInjection
         services.AddSingleton<ISecurityMailSender, SmtpSecurityMailSender>();
         services.AddSingleton<IGoogleIdentityVerifier>(_ => new GoogleIdentityVerifier(
             configuration.GetSection("GoogleIdentity:ClientIds").Get<string[]>() ?? []));
-        services.AddSingleton<RecoveryMailQueue>();
-        services.AddSingleton<IRecoveryMailQueue>(provider => provider.GetRequiredService<RecoveryMailQueue>());
-        services.AddHostedService(provider => provider.GetRequiredService<RecoveryMailQueue>());
+        services.AddScoped<SecurityMailProcessor>();
+        services.AddSingleton<SecurityMailWorkerHostedService>();
+        services.AddSingleton<ISecurityMailWakeup>(provider => provider.GetRequiredService<SecurityMailWorkerHostedService>());
+        services.AddHostedService(provider => provider.GetRequiredService<SecurityMailWorkerHostedService>());
         AddRepositories(services, configuration);
         AddIdempotencyRequestCleanup(services, configuration);
         AddSecurityThrottleCleanup(services, configuration);
@@ -188,6 +189,8 @@ public static class InfraDependencyInjection
         services.AddScoped<ISecurityCoordination, SecurityCoordination>();
         services.AddScoped<IAccountDeletionRepository, AccountDeletionRepository>();
         services.AddScoped<IAccountSecurityRepository, AccountSecurityRepository>();
+        services.AddScoped<ISecurityMailJobRepository, SecurityMailJobRepository>();
+        services.AddScoped<ISecurityMailHealthReader, SecurityMailJobRepository>();
         services.AddScoped<ILoginThrottleRepository, LoginThrottleRepository>();
         services.AddScoped<IOnboardingRepository, OnboardingRepository>();
         services.AddScoped<IOperatedOnboardingRepository, OperatedOnboardingRepository>();
