@@ -31,7 +31,7 @@ public sealed class CancelInvitationUseCase(
         var candidate = await onboarding.GetInvitation(id, actor.BranchId) ?? throw InvitationWorkflow.NotFound();
         // What the caller decided on: a reissue that commits while this cancel waits replaces the capability, and
         // then that reissue is the command that won (review round 1).
-        var decidedTokenHash = candidate.TokenHash;
+        var decidedIssueRevision = candidate.IssueRevision;
         var decidedCancelledAt = candidate.CancelledAt;
         await using var scope = await SecurityRules.Acquire(coordination, SecurityRules.BranchKey(actor.BranchId), SecurityRules.EmailKey(candidate.Email));
         actor = await SecurityRules.FreshActor(memberships, actor);
@@ -41,7 +41,7 @@ public sealed class CancelInvitationUseCase(
             return workflow.Map(invitation);
         if (invitation.Status == InvitationStatus.Accepted)
             throw new ConflictException(ResourcesErrorMessages.INVITATION_ALREADY_ACCEPTED);
-        if (decidedCancelledAt is null && invitation.TokenHash != decidedTokenHash)
+        if (decidedCancelledAt is null && invitation.IssueRevision != decidedIssueRevision)
             throw new ConflictException(ResourcesErrorMessages.INVITATION_CHANGED);
         // The revision the person saw (review round 2): a confirmation left open while the link was reissued must not
         // revoke a link its sender never saw, even when the reissue committed before this request arrived.
@@ -52,9 +52,11 @@ public sealed class CancelInvitationUseCase(
             throw new ConflictException(ResourcesErrorMessages.INVITATION_NOT_PENDING);
         // Stored as Expired: every capability path (preview, accept, register, Google, decline) already refuses it
         // exactly like any unusable link, and the stamp below tells the branch it was cancelled.
+        var now = workflow.Now();
         invitation.Status = InvitationStatus.Expired;
-        invitation.CancelledAt = workflow.Now();
+        invitation.CancelledAt = now;
         invitation.CancelledByUserId = actor.UserId;
+        await workflow.CancelPendingMail(invitation.Id, "CANCELLED", now);
         await unitOfWork.Commit();
         await scope.Complete();
         return workflow.Map(invitation);

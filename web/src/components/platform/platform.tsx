@@ -134,7 +134,7 @@ export function Platform() {
           onLeave={() => go({ kind: 'home' })}
         />
       ) : (
-        <Result onboarding={view.onboarding} onBack={() => go({ kind: 'home' })} />
+        <OnboardingResult onboarding={view.onboarding} onBack={() => go({ kind: 'home' })} />
       )}
     </div>
   );
@@ -820,7 +820,7 @@ function Review({
   );
 }
 
-function Result({
+export function OnboardingResult({
   onboarding: initial,
   onBack,
 }: {
@@ -843,6 +843,17 @@ function Result({
     const read = await getPlatformOnboardingRequestId(onboarding.requestId, { client });
     setOnboarding(read.data);
     return read.data;
+  };
+  const refreshDelivery = async () => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await reread();
+    } catch (error) {
+      setFailure(classifyMutationError(error));
+    } finally {
+      setBusy(false);
+    }
   };
   const reissue = async () => {
     setBusy(true);
@@ -928,6 +939,24 @@ function Result({
         <Notice kind="warning" title="Conta excluída. Este convite não pode ser reenviado." />
       ) : onboarding.deliveryStatus === 'Failed' ? (
         <Notice kind="warning" title="O servidor de e-mail não aceitou o convite. Reenvie." />
+      ) : onboarding.deliveryStatus === 'Pending' ? (
+        <Notice
+          kind="info"
+          title="O envio do convite está em andamento."
+          actions={
+            <Button
+              size="small"
+              variant="secondary"
+              loading={busy}
+              loadingLabel="Atualizando…"
+              onClick={() => void refreshDelivery()}
+            >
+              Atualizar envio
+            </Button>
+          }
+        >
+          O sistema tenta novamente automaticamente caso o servidor de e-mail esteja instável.
+        </Notice>
       ) : null}
       {failure ? (
         failure.kind === 'uncertain' ? (

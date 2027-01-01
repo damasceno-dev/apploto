@@ -7,7 +7,7 @@ internal sealed class M8WriteFailure(ServerWebApplicationFactory factory, string
 {
     public static async Task<M8WriteFailure> Install(ServerWebApplicationFactory factory, string table, string column, Guid value)
     {
-        if (!new[] { "Users", "RefreshTokens", "PasswordResetTokens", "Invitations", "BranchUsers", "Operators" }.Contains(table)
+        if (!new[] { "Users", "RefreshTokens", "PasswordResetTokens", "SecurityMailJobs", "Invitations", "BranchUsers", "Operators" }.Contains(table)
             || !new[] { "Id", "UserId", "BranchId" }.Contains(column)) throw new ArgumentException("Unsupported test trigger target.");
         var name = "m8_fail_" + Guid.NewGuid().ToString("N");
         await factory.ReadDb(async db =>

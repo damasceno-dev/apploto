@@ -7,7 +7,9 @@ using server.Application.Services.Security;
 using server.Application.UseCases.Users.DeleteAccount;
 using server.Communication.Requests;
 using server.Domain.Entities;
+using server.Domain.Entities.Enums;
 using server.Domain.Interfaces;
+using server.Domain.Models;
 using server.Exceptions.Exceptions;
 using Shouldly;
 using Xunit;
@@ -20,36 +22,54 @@ public sealed class DeleteAccountUseCaseTest
     private readonly IAccountDeletionRepository repository = Substitute.For<IAccountDeletionRepository>();
     private readonly ISecurityScope scope = Substitute.For<ISecurityScope>();
     private readonly IUnitOfWork work = new UnitOfWorkBuilder().Build();
-    private readonly IRecoveryMailQueue mail = Substitute.For<IRecoveryMailQueue>();
+    private readonly ISecurityMailJobRepository mailJobs = Substitute.For<ISecurityMailJobRepository>();
+    private readonly ISecurityMailSender mailSender = Substitute.For<ISecurityMailSender>();
+    private readonly ISecurityMailWakeup mailWakeup = Substitute.For<ISecurityMailWakeup>();
     private readonly LoginThrottleRepositoryBuilder budgets = new();
     private readonly RequestDeleteAccountJson request = new() { Receipt = Guid.NewGuid(), CurrentPassword = "Password123" };
 
-    private DeleteAccountUseCase CreateUseCase()
+    private DeleteAccountUseCase CreateUseCase(bool mailEnabled = true)
     {
         var passwords = new PasswordEncryption();
         user.Password = passwords.HashPassword(request.CurrentPassword!);
         var security = Substitute.For<IUsersRepository>();
         security.GetById(user.Id).Returns(user);
+        mailSender.IsEnabled.Returns(mailEnabled);
         var throttles = budgets.Build();
         return new(new AuthenticationServiceBuilder().GetAuthenticatedUser(user).Build(), security,
             repository, SecurityCoordinationBuilder.Build(scope), work, passwords,
             new LoginAttemptGuard(throttles, Substitute.For<IClientNetworkProvider>(),
                 new LoginProtectionOptions(60, 1, 2, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5)), TimeProvider.System),
-            throttles, Substitute.For<IGoogleIdentityVerifier>(), Substitute.For<IGoogleIdentityRepository>(), TimeProvider.System, mail);
+            throttles, Substitute.For<IGoogleIdentityVerifier>(), Substitute.For<IGoogleIdentityRepository>(),
+            TimeProvider.System, mailJobs, mailSender, mailWakeup, SecurityMailDeliveryOptions.Default);
     }
 
     [Fact]
-    public async Task ConfirmationFollowsCommit()
+    public async Task ConfirmationJobCommitsWithErasureAndWakesWorkerAfterCommit()
     {
         await CreateUseCase().Execute(request);
         Received.InOrder(() =>
         {
             scope.Complete();
             repository.Erase(user, SecurityRules.Hash(request.Receipt.ToString("N")), SecurityRules.Hash(user.Email), Arg.Any<DateTime>());
+            mailJobs.Add(Arg.Is<SecurityMailJob>(j =>
+                j.Kind == SecurityMailKind.AccountDeletion &&
+                j.UserId == user.Id &&
+                j.RecipientEmail == user.Email &&
+                j.ExpiresAt == j.CreatedAt.Add(SecurityMailDeliveryOptions.Default.DeletionConfirmationRetention)));
             work.Commit();
             scope.Complete();
-            mail.TryEnqueueDeletion(user.Email, Arg.Any<string>());
+            mailWakeup.Notify();
         });
+    }
+
+    [Fact]
+    public async Task WithMailDisabled_DoesNotQueueConfirmationOrStoreRecipientAddress()
+    {
+        await CreateUseCase(mailEnabled: false).Execute(request);
+        await mailJobs.DidNotReceiveWithAnyArgs().Add(default!);
+        mailWakeup.DidNotReceive().Notify();
+        await work.Received(1).Commit();
     }
 
     [Fact]
@@ -62,7 +82,8 @@ public sealed class DeleteAccountUseCaseTest
         budgets.Rows.Count.ShouldBe(2);
         await work.Received(1).Commit();
         await repository.DidNotReceiveWithAnyArgs().Erase(default!, default!, default!, default);
-        mail.DidNotReceiveWithAnyArgs().TryEnqueueDeletion(default!, default!);
+        await mailJobs.DidNotReceiveWithAnyArgs().Add(default!);
+        mailWakeup.DidNotReceive().Notify();
     }
 
     [Fact]
@@ -71,6 +92,7 @@ public sealed class DeleteAccountUseCaseTest
         repository.HasCustody(user.Id).Returns(true);
         await Should.ThrowAsync<ConflictException>(() => CreateUseCase().Execute(request));
         await work.DidNotReceive().Commit();
-        mail.DidNotReceiveWithAnyArgs().TryEnqueueDeletion(default!, default!);
+        await mailJobs.DidNotReceiveWithAnyArgs().Add(default!);
+        mailWakeup.DidNotReceive().Notify();
     }
 }

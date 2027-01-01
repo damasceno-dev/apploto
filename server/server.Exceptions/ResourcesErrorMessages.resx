@@ -1142,6 +1142,61 @@
 <data name="GOLIVE_SOURCE_DATE_INVALID" xml:space="preserve"><value>A data de origem está ausente ou é inválida. Resolva a evidência antes de ativar.</value></data>
   <data name="GOLIVE_OPENING_IMPORT_OWNED" xml:space="preserve"><value>Obrigações criadas pela importação são evidências de implantação e não podem ser substituídas ou canceladas pelos comandos manuais.</value></data>
   <data name="GOLIVE_IMPORT_INTERPRETATION_CONFLICT" xml:space="preserve"><value>Esta origem já foi recebida com outro perfil ou codificação. Use a interpretação registrada; a nova escolha não foi aplicada.</value></data>
+  <data name="GOLIVE_SOURCE_PROFILE" xml:space="preserve"><value>Escolha a versão da exportação (Windows ou Mestre 1.5.0) e a codificação (Windows CP1252 ou UTF-8).</value></data>
+  <data name="GOLIVE_SOURCE_FILE_COUNT" xml:space="preserve"><value>A exportação {0} tem {1} tabelas, mas foram recebidos {2} arquivos. Selecione todos os CSV da pasta tables, e só eles.</value></data>
+  <data name="GOLIVE_SOURCE_FILE_UNKNOWN" xml:space="preserve"><value>O arquivo {0} não pertence à exportação {1}. Envie somente os CSV da pasta tables, sem renomear.</value></data>
+  <data name="GOLIVE_SOURCE_FILE_MISSING" xml:space="preserve"><value>Falta o arquivo {0}. Selecione todos os CSV da pasta tables.</value></data>
+  <data name="GOLIVE_SOURCE_FILE_SIZE" xml:space="preserve"><value>O arquivo {0} passa do limite (16 MiB por arquivo e 64 MiB no total).</value></data>
+  <data name="GOLIVE_SOURCE_FILE_ENCODING" xml:space="preserve"><value>O arquivo {0} não pôde ser lido com a codificação escolhida. Troque a codificação e envie de novo.</value></data>
+  <data name="GOLIVE_SOURCE_FILE_HEADER" xml:space="preserve"><value>A primeira linha do arquivo {0} não tem as colunas esperadas. Esperado: {1}.</value></data>
+  <data name="GOLIVE_SOURCE_FILE_ROW" xml:space="preserve"><value>Arquivo {0}, linha {1}: {2}</value></data>
+  <data name="GOLIVE_SOURCE_REASON_COLUMNS" xml:space="preserve"><value>a quantidade de colunas não confere com a primeira linha.</value></data>
+  <data name="GOLIVE_SOURCE_REASON_ID" xml:space="preserve"><value>o identificador da primeira coluna falta, não é um número inteiro positivo ou se repete.</value></data>
+  <data name="GOLIVE_SOURCE_REASON_CSV" xml:space="preserve"><value>há aspas, separador ou caractere de controle malformado.</value></data>
+  <data name="GOLIVE_SOURCE_REASON_FIELD" xml:space="preserve"><value>um campo passa de 16.384 caracteres ou a linha tem colunas demais.</value></data>
+  <data name="GOLIVE_SOURCE_ROW_LIMIT" xml:space="preserve"><value>A exportação passa de 100.000 registros.</value></data>
+  <data name="GOLIVE_SOURCE_VERSION" xml:space="preserve"><value>Estes arquivos não são da versão Mestre 1.5.0: TblVersaoBE e TblVersaoFE precisam ter uma linha com 1.5.0. Confira a versão da exportação escolhida.</value></data>
+  <data name="GOLIVE_RESOLUTION_ROW" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="GOLIVE_RESOLUTION_ACTION" xml:space="preserve"><value>a ação {0} não é aceita para este tipo de registro.</value></data>
+  <data name="GOLIVE_RESOLUTION_REASON" xml:space="preserve"><value>informe o motivo (até 1.000 caracteres).</value></data>
+  <data name="GOLIVE_RESOLUTION_DISPOSITION" xml:space="preserve"><value>escolha como tratar a exclusão.</value></data>
+  <data name="GOLIVE_RESOLUTION_DUPLICATE" xml:space="preserve"><value>{0} aparece mais de uma vez no mapeamento.</value></data>
+  <data name="GOLIVE_RESOLUTION_UNKNOWN_ROW" xml:space="preserve"><value>este registro não existe nesta exportação.</value></data>
+  <data name="GOLIVE_RESOLUTION_VALUE" xml:space="preserve"><value>o valor de destino precisa ter no máximo 2 casas decimais e 12 dígitos.</value></data>
+  <data name="GOLIVE_RESOLUTION_HOURS" xml:space="preserve"><value>as horas de destino precisam ter no máximo 4 casas decimais.</value></data>
+  <data name="GOLIVE_RESOLUTION_YEAR" xml:space="preserve"><value>o ano precisa estar entre 1 e 9999.</value></data>
+  <data name="GOLIVE_RESOLUTION_ENUM" xml:space="preserve"><value>o campo, a situação do ponto ou a natureza do item escolhido não existe.</value></data>
+  <data name="GOLIVE_RESOLUTION_FIADO_PAIR" xml:space="preserve"><value>só uma conta Fiado pode ser associada, e somente a uma conta Terminal da exportação.</value></data>
+  <data name="GOLIVE_RESOLUTION_TARGET_MISSING" xml:space="preserve"><value>escolha o destino ({0}).</value></data>
+  <data name="GOLIVE_RESOLUTION_TERMINAL_ACCOUNT" xml:space="preserve"><value>a conta escolhida não pertence ao terminal físico escolhido.</value></data>
+  <data name="GOLIVE_RESOLUTION_LOCK" xml:space="preserve"><value>confirme a data de bloqueio exatamente como está na origem (ou em branco, se a origem está vazia), sem data futura, e marque a confirmação de integridade.</value></data>
+  <data name="GOLIVE_TYPE_SYSTEM_OWNED" xml:space="preserve"><value>o tipo {0} é gerado pelo sistema e não recebe histórico importado. Escolha um tipo comum ou exclua estes registros.</value></data>
+  <data name="GOLIVE_ROW_ACCOUNT_REQUIRED" xml:space="preserve"><value>Associe a conta de origem a uma conta ativa da filial.</value></data>
+  <data name="GOLIVE_ROW_OPERATOR_REQUIRED" xml:space="preserve"><value>Informe quem registrou (operador ativo).</value></data>
+  <data name="GOLIVE_ROW_FUTURE_DATE" xml:space="preserve"><value>A data de origem é posterior a hoje.</value></data>
+  <data name="GOLIVE_ROW_TERMINAL_ACCOUNT" xml:space="preserve"><value>Este destino exige uma conta de caixa (Terminal).</value></data>
+  <data name="GOLIVE_ROW_SEQUENCE_REQUIRED" xml:space="preserve"><value>Informe a sequência do turno deste caixa no dia (1 para o primeiro turno).</value></data>
+  <data name="GOLIVE_ROW_FIELD_REQUIRED" xml:space="preserve"><value>Escolha o campo de fechamento (relatório do terminal, tarifa bolão ou tarifa especial).</value></data>
+  <data name="GOLIVE_ROW_NEGATIVE_VALUE" xml:space="preserve"><value>Valor negativo só é aceito no relatório do terminal.</value></data>
+  <data name="GOLIVE_ROW_HISTORY_CONFIRMATION" xml:space="preserve"><value>Marque a confirmação de integridade do histórico depois de conferir custódia e limites.</value></data>
+  <data name="GOLIVE_ROW_SESSION_WINDOW" xml:space="preserve"><value>Informe início e fim do turno no mesmo dia da contagem, com fim depois do início e antes de agora.</value></data>
+  <data name="GOLIVE_ROW_TERMINAL_REQUIRED" xml:space="preserve"><value>Escolha o terminal físico desta conta de caixa.</value></data>
+  <data name="GOLIVE_ROW_PRODUCT_NOT_PHYSICAL" xml:space="preserve"><value>Este registro não é um produto físico de contagem. Use o campo de fechamento ou exclua com motivo.</value></data>
+  <data name="GOLIVE_ROW_CASHBOX_HAS_HISTORY" xml:space="preserve"><value>Esta conta de caixa já tem turnos ou contagens nesta filial; o histórico importado só entra num caixa sem uso.</value></data>
+  <data name="GOLIVE_ROW_SOURCE_STATUS" xml:space="preserve"><value>O lançamento tem situação preenchida na origem e não pode entrar como histórico.</value></data>
+  <data name="GOLIVE_ROW_PLAN_ORIGIN" xml:space="preserve"><value>A origem do parcelamento (lco_origem) não é um identificador válido.</value></data>
+  <data name="GOLIVE_ROW_VALUE_SIGN" xml:space="preserve"><value>O valor precisa ser maior que zero e o sinal Positivo ou Negativo.</value></data>
+  <data name="GOLIVE_ROW_TYPE_DIRECTION" xml:space="preserve"><value>O tipo escolhido precisa ser comum, ativo e ter a mesma direção do sinal de origem ({0}).</value></data>
+  <data name="GOLIVE_ROW_CLIENT_INACTIVE" xml:space="preserve"><value>O cliente escolhido não está ativo.</value></data>
+  <data name="GOLIVE_ROW_IMPORTED_DEBT" xml:space="preserve"><value>Dívida fiado histórica exige conta Fiado, cliente identificado, lançamento id_tipo 2 e o tipo Cliente (saída) sem papel mensal.</value></data>
+  <data name="GOLIVE_ROW_FIADO_SALE_ACTION" xml:space="preserve"><value>Venda fiado (id_tipo 2) entra como dívida fiado histórica ou como obrigação inicial.</value></data>
+  <data name="GOLIVE_ROW_CLIENT_REQUIRED" xml:space="preserve"><value>O tipo escolhido exige um cliente identificado.</value></data>
+  <data name="GOLIVE_ROW_PAID_DATE" xml:space="preserve"><value>A data de pagamento é anterior ao lançamento ou posterior a hoje.</value></data>
+  <data name="GOLIVE_ROW_INVALID_VALUE" xml:space="preserve"><value>O valor de origem não é um número válido.</value></data>
+  <data name="GOLIVE_SOURCE_LOCK_COVERS_OPERATIONS" xml:space="preserve"><value>A data de fechamento do Access ({0}) cobre turnos, lançamentos ou registros já feitos nesta filial pelo Lotero. A importação não pode bloqueá-los: confirme antes de começar a operar, ou grave no Access uma data de fechamento anterior a esses registros e exporte de novo.</value></data>
+  <data name="GOLIVE_ROW_TAB_REQUIRED" xml:space="preserve"><value>Movimento de fiado do Access (conta Fiado, ou tipo que exige cliente) só entra numa conta de fiado da filial com o cliente identificado.</value></data>
+  <data name="GOLIVE_CATALOG_QUARANTINED" xml:space="preserve"><value>{0}: marcado como histórico desconhecido. Resolva a associação ou exclua com outro tratamento antes de ativar.</value></data>
+  <data name="GOLIVE_PLAN_ROOT_MISSING" xml:space="preserve"><value>O parcelamento de cheque com origem {0} não tem a primeira parcela nesta exportação (ou ela pertence a outra origem). Confirme as parcelas com a lotérica: exclua com motivo e registre o cheque em Obrigações anteriores, se ainda estiver em mãos.</value></data>
   <data name="TIMEENTRY_STALE_WRITE" xml:space="preserve"><value>O registro de ponto mudou desde a sua leitura. Atualize e tente novamente.</value></data>
   <data name="TIMEENTRY_COORDINATION_BUSY" xml:space="preserve"><value>Outra alteração deste registro de ponto está em andamento. Tente novamente em instantes.</value></data>
   <data name="INVITATION_CANCELLED" xml:space="preserve"><value>Este convite foi cancelado. Envie um novo convite, se ainda for preciso.</value></data>

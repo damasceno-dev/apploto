@@ -55,8 +55,9 @@ public sealed class M8PlatformAndGoogleUseCaseTest
             Substitute.For<IOperatorsRepository>(), Substitute.For<IOperatorAccountsRepository>(),
             Substitute.For<IProductsRepository>(), null!,
             new InvitationWorkflow(Substitute.For<IBranchUsersRepository>(), Substitute.For<IOperatorsRepository>(),
-                Substitute.For<IOnboardingRepository>(), coordination, work, TimeProvider.System, Options,
-                Substitute.For<ISecurityMailSender>()), coordination, work, Substitute.For<ITerminalsRepository>());
+                Substitute.For<IOnboardingRepository>(), Substitute.For<ISecurityMailJobRepository>(),
+                Substitute.For<ISecurityMailSender>(), Substitute.For<ISecurityMailWakeup>(), TimeProvider.System,
+                Options, server.Domain.Models.SecurityMailDeliveryOptions.Default), coordination, work, Substitute.For<ITerminalsRepository>());
         var result = await useCase.Execute(request);
         result.Created.ShouldBeFalse();
         result.Response.BranchId.ShouldBe(branch.Id);

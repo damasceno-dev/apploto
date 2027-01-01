@@ -12,13 +12,18 @@ umask 077
 #    verifies /health/ready, and only then drops the old renamed database.
 #
 # Usage:
-#   ./infra/scripts/rollback.sh <env-file> --confirm-rollback [--state-dir <dir>] [--api-image <tag>] [--web-image <tag>] [--backup <path>] [--compose-file <path>] [--compose-project <name>]
+#   ./infra/scripts/rollback.sh <env-file> --confirm-rollback [--cancel-pending-mail] [--state-dir <dir>] [--api-image <tag>] [--web-image <tag>] [--backup <path>] [--compose-file <path>] [--compose-project <name>]
+#
+# Pending security mail policy on rollback:
+#   By default rollback passes --keep-pending-mail to restore-db.sh so messages that were waiting
+#   before a failed deploy are not lost. If SMTP was reachable and delivered messages between the
+#   deploy and this rollback, pass --cancel-pending-mail to suppress re-sending them.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INFRA_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 if [[ $# -lt 1 ]]; then
-  echo "Usage: $0 <env-file> --confirm-rollback [--state-dir <dir>] [--api-image <tag>] [--web-image <tag>] [--backup <path>] [--compose-file <path>] [--compose-project <name>]" >&2
+  echo "Usage: $0 <env-file> --confirm-rollback [--cancel-pending-mail] [--state-dir <dir>] [--api-image <tag>] [--web-image <tag>] [--backup <path>] [--compose-file <path>] [--compose-project <name>]" >&2
   exit 1
 fi
 
@@ -26,6 +31,7 @@ ENV_FILE="$1"
 shift
 
 CONFIRM_ROLLBACK="false"
+CANCEL_PENDING_MAIL="false"
 STATE_DIR=""
 API_IMAGE_OVERRIDE=""
 WEB_IMAGE_OVERRIDE=""
@@ -37,6 +43,10 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --confirm-rollback)
       CONFIRM_ROLLBACK="true"
+      shift
+      ;;
+    --cancel-pending-mail)
+      CANCEL_PENDING_MAIL="true"
       shift
       ;;
     --state-dir)
@@ -231,6 +241,9 @@ staging_created="true"
 
 echo "[rollback] Restoring and verifying backup '${ROLLBACK_BACKUP}' into staging database '${staging_db}'..."
 restore_args=("$ENV_FILE" "$ROLLBACK_BACKUP" --target-db "$staging_db" --compose-file "$COMPOSE_FILE")
+if [[ "$CANCEL_PENDING_MAIL" != "true" ]]; then
+  restore_args+=(--keep-pending-mail)
+fi
 if [[ -n "$COMPOSE_PROJECT" ]]; then
   restore_args+=(--compose-project "$COMPOSE_PROJECT")
 fi
@@ -246,6 +259,21 @@ safety_backup=""
 phase=stop
 echo "[rollback] Staging database verified. Stopping api and web..."
 docker compose "${compose_args[@]}" stop api web
+
+# Prevent sending waiting password resets or invitations to anyone who deleted their account
+# between the pre-deploy backup and this rollback.
+if [[ "$CANCEL_PENDING_MAIL" != "true" ]]; then
+  deleted_ids_csv="$(docker compose "${compose_args[@]}" exec -T postgres \
+    psql -v ON_ERROR_STOP=1 -tAc \
+    "SELECT COALESCE(string_agg(\"Id\"::text, ','), '') FROM \"Users\" WHERE \"Active\" = false AND \"DeletionReceiptHash\" IS NOT NULL;" \
+    -U "$SERVER_DB_USERNAME" -d "$SERVER_DB_NAME" | tr -d '[:space:]')"
+  if [[ -n "$deleted_ids_csv" && "$deleted_ids_csv" =~ ^[0-9a-fA-F,-]+$ ]]; then
+    cancelled_deleted="$(docker compose "${compose_args[@]}" exec -T postgres \
+      psql -v ON_ERROR_STOP=1 -tAc "DO \$\$ DECLARE deleted_ids uuid[] := string_to_array('${deleted_ids_csv}', ',')::uuid[]; BEGIN IF to_regclass('public.\"SecurityMailJobs\"') IS NOT NULL THEN UPDATE \"SecurityMailJobs\" SET \"Status\" = 5, \"RecipientEmail\" = NULL, \"LockedBy\" = NULL, \"LockedUntil\" = NULL, \"CompletedAt\" = COALESCE(\"CompletedAt\", NOW()), \"PurgeAt\" = NOW() + INTERVAL '24 hours', \"LastErrorCode\" = 'ROLLBACK_USER_DELETED' WHERE \"Status\" IN (1, 2) AND \"Kind\" IN (1, 2) AND (\"UserId\" = ANY(deleted_ids) OR (\"InvitationId\" IS NOT NULL AND \"InvitationId\" IN (SELECT i.\"Id\" FROM \"Invitations\" i WHERE i.\"IssuedByUserId\" = ANY(deleted_ids) OR i.\"Email\" IN (SELECT u.\"Email\" FROM \"Users\" u WHERE u.\"Id\" = ANY(deleted_ids))))); UPDATE \"Invitations\" SET \"DeliveryStatus\" = 2 WHERE \"DeliveryStatus\" = 0 AND \"Status\" = 0 AND \"CancelledAt\" IS NULL AND \"Id\" IN (SELECT \"InvitationId\" FROM \"SecurityMailJobs\" WHERE \"LastErrorCode\" = 'ROLLBACK_USER_DELETED' AND \"InvitationId\" IS NOT NULL); END IF; END \$\$; SELECT CASE WHEN to_regclass('public.\"SecurityMailJobs\"') IS NULL THEN 0 ELSE (SELECT COUNT(*) FROM \"SecurityMailJobs\" WHERE \"LastErrorCode\" = 'ROLLBACK_USER_DELETED') END;" \
+      -U "$SERVER_DB_USERNAME" -d "$staging_db" | tr -d '[:space:]')"
+    echo "[rollback] Cancelled pending mail for accounts deleted since backup (ROLLBACK_USER_DELETED=${cancelled_deleted})."
+  fi
+fi
 
 echo "[rollback] Taking pre-rollback safety backup of current live database '${SERVER_DB_NAME}'..."
 safety_backup_args=("$ENV_FILE" --compose-file "$COMPOSE_FILE" --prefix pre-rollback --print-path)

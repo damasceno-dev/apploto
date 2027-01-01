@@ -74,7 +74,7 @@ public sealed class LockSettingMonthUseCase(
 
         for (var month = intervalStart; month <= requestedMonth; month = month.AddMonths(1))
         {
-            var readiness = await EvaluateMonth(branchUser.BranchId, month, ct);
+            var readiness = await EvaluateMonth(branchUser.BranchId, month, hasLegacyCurrentOrFutureBoundary ? DateTime.MinValue : setting.LockDate.Date, ct);
             if (readiness.IsReady)
                 continue;
 
@@ -95,9 +95,15 @@ public sealed class LockSettingMonthUseCase(
         return setting.ToResponse();
     }
 
+    /// <summary>
+    /// Readiness of the still-open days of <paramref name="month"/>. Days at or before the current boundary are already
+    /// locked: only an activated go-live import can leave a mid-month boundary (the Access closing date), and the history
+    /// it covers is immutable imported evidence that cannot be reviewed again.
+    /// </summary>
     private async Task<MonthLockReadinessResult> EvaluateMonth(
         Guid branchId,
         DateTime month,
+        DateTime lockedThrough,
         CancellationToken ct)
     {
         var closes = await dailyClosesRepository.ListByBranchIdAndYearMonthAsNoTracking(
@@ -109,7 +115,10 @@ public sealed class LockSettingMonthUseCase(
             .ListActiveTerminalActivityPairsByBranchIdAndYearMonthAsNoTracking(
                 branchId, month.Year, month.Month, ct);
 
-        return readinessEvaluator.Evaluate(closes, transactionCounts, activityPairs);
+        return readinessEvaluator.Evaluate(
+            closes.Where(close => close.Date.Date > lockedThrough).ToList(),
+            transactionCounts.Where(row => row.Date.Date > lockedThrough).ToList(),
+            activityPairs.Where(row => row.Date.Date > lockedThrough).ToList());
     }
 
     private async Task<DateTime> ResolveInitialFloor(Guid branchId, DateTime branchCreatedAt, CancellationToken ct)

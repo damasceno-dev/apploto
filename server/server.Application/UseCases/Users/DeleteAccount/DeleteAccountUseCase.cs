@@ -1,7 +1,10 @@
 using server.Application.Services;
 using server.Application.Services.Security;
 using server.Communication.Requests;
+using server.Domain.Entities;
+using server.Domain.Entities.Enums;
 using server.Domain.Interfaces;
+using server.Domain.Models;
 using server.Exceptions;
 using server.Exceptions.Exceptions;
 
@@ -19,7 +22,10 @@ public sealed class DeleteAccountUseCase(
     IGoogleIdentityVerifier verifier,
     IGoogleIdentityRepository identities,
     TimeProvider time,
-    IRecoveryMailQueue mail)
+    ISecurityMailJobRepository mailJobs,
+    ISecurityMailSender mailSender,
+    ISecurityMailWakeup mailWakeup,
+    SecurityMailDeliveryOptions deliveryOptions)
 {
     public async Task Execute(RequestDeleteAccountJson request)
     {
@@ -53,6 +59,7 @@ public sealed class DeleteAccountUseCase(
             await scope.Complete();
         }
 
+        var enqueued = false;
         await using (var scope = await SecurityRules.Acquire(coordination, ISecurityCoordination.Deletion + identity.Id, SecurityRules.EmailKey(email)))
         {
             var user = await users.GetById(identity.Id) ?? throw new TokenWithoutUserException(ResourcesErrorMessages.TOKEN_WITHOUT_USER);
@@ -67,15 +74,33 @@ public sealed class DeleteAccountUseCase(
             if (await repository.HasCustody(user.Id))
                 throw new ConflictException(ResourcesErrorMessages.DELETE_CUSTODY);
 
+            var now = time.GetUtcNow().UtcDateTime;
             await throttles.RemoveAccount(LoginAttemptGuard.AccountKey(email));
             await throttles.RemoveAccount(LoginAttemptGuard.ProofKey(email));
             await repository.Erase(user, SecurityRules.Hash(request.Receipt.ToString("N")),
-                SecurityRules.Hash(email), time.GetUtcNow().UtcDateTime);
+                SecurityRules.Hash(email), now);
+            if (mailSender.IsEnabled)
+            {
+                // Temporary recipient address is retained only until confirmation is delivered or
+                // DeletionConfirmationRetention elapses (default 60 minutes), then erased.
+                var expiresAt = now.Add(deliveryOptions.DeletionConfirmationRetention);
+                await mailJobs.Add(new SecurityMailJob
+                {
+                    Kind = SecurityMailKind.AccountDeletion,
+                    UserId = user.Id,
+                    RecipientEmail = email,
+                    ExpiresAt = expiresAt,
+                    MaxAttempts = deliveryOptions.MaxAttempts,
+                    NextAttemptAt = now,
+                    CreatedAt = now,
+                    PurgeAt = expiresAt.Add(deliveryOptions.FailedRetention)
+                });
+                enqueued = true;
+            }
             await work.Commit();
             await scope.Complete();
         }
-        mail.TryEnqueueDeletion(email,
-            "Sua conta foi excluída e todos os acessos foram encerrados. A lotérica mantém seus registros de trabalho e financeiros.");
+        if (enqueued) mailWakeup.Notify();
     }
 
     private async Task<bool> VerifyGoogle(Guid id, RequestGoogleSignInJson? proof)

@@ -53,6 +53,34 @@ public sealed class LockSettingMonthUseCaseTest
     }
 
     [Fact]
+    public async Task Execute_ShouldIgnoreDaysAlreadyLockedByAMidMonthImportBoundary()
+    {
+        // An activated go-live import leaves the Access closing date (14/05) as the boundary; the migrated count of
+        // that day stays Draft, immutable and already locked. Only 15–31/05 decide whether May can be locked.
+        var ctx = BuildContext();
+        ctx.Setting.LockDate = new DateTime(2025, 5, 14);
+        var imported = ApprovedClose(ctx, new DateTime(2025, 5, 14));
+        imported.Status = DailyCloseStatus.Draft;
+        SetMonth(ctx, 2025, 5, closes: [imported, ApprovedClose(ctx, new DateTime(2025, 5, 20))]);
+
+        var response = await CreateUseCase(ctx).Execute(Request(2025, 5), ctx.Setting.Version);
+
+        response.LockDate.ShouldBe(new DateTime(2025, 5, 31));
+    }
+
+    [Fact]
+    public async Task Execute_ShouldStillBlockAnUnapprovedCloseAfterAMidMonthBoundary()
+    {
+        var ctx = BuildContext();
+        ctx.Setting.LockDate = new DateTime(2025, 5, 14);
+        var open = ApprovedClose(ctx, new DateTime(2025, 5, 15));
+        open.Status = DailyCloseStatus.Draft;
+        SetMonth(ctx, 2025, 5, closes: [open]);
+
+        await AssertConflict(ctx, ResourcesErrorMessages.SETTING_LOCK_MONTH_UNAPPROVED_CLOSE);
+    }
+
+    [Fact]
     public async Task Execute_ShouldReturnExactDraftTransactionKey()
     {
         var ctx = BuildContext();

@@ -52,18 +52,22 @@ export default function Page() {
             credencial. Por padrão, o link de recuperação vale por 30 minutos e o convite por 72
             horas. O desafio do Google vale por cinco minutos. Registros de sessão, desafios, links
             de recuperação e convites podem permanecer após vencerem. A exclusão remove as
-            credenciais e tira seu endereço dos convites.
+            credenciais e tira seu endereço dos convites. Registros técnicos da fila de envio de
+            e-mail não guardam senha, token, link ou conteúdo e são removidos automaticamente após
+            24 horas (envios concluídos ou cancelados) ou 7 dias (falhas).
           </p>
         </section>
         <section>
           <h2 className="type-section-title">Exclusão e prazos</h2>
           <p>
             Em Minha conta, escolha Excluir conta. Confirme com a senha ou, se não houver senha, com
-            o Google. Apagamos os dados de acesso, encerramos as sessões e enviamos uma confirmação.
-            Mantemos um identificador interno e o resumo protegido do comprovante para preservar o
-            histórico e permitir a verificação, sem prazo automático de remoção. Para evitar
-            lançamentos duplicados, o servidor também guarda respostas de operações financeiras,
-            normalmente por 24 a 48 horas.
+            o Google. Apagamos os dados de acesso, encerramos as sessões e registramos a confirmação
+            de exclusão na fila de envio. Quando o envio de e-mail está habilitado, o endereço
+            excluído fica guardado temporariamente na fila apenas até a confirmação ser entregue ou
+            até o limite de 60 minutos, sendo apagado em seguida. Mantemos um identificador interno
+            e o resumo protegido do comprovante para preservar o histórico e permitir a verificação,
+            sem prazo automático de remoção. Para evitar lançamentos duplicados, o servidor também
+            guarda respostas de operações financeiras, normalmente por 24 a 48 horas.
           </p>
           <p>
             O cadastro do funcionário, os registros financeiros, de clientes, de trabalho e de

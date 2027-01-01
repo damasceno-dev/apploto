@@ -1,7 +1,7 @@
 # Lotero — Product Framing (frontend)
 
 <!--
-Synced against loto-specs: v72
+Synced against loto-specs: v73
 -->
 
 > **v70 reconciliation (2026-12-20; independently accepted 2026-12-25):** Deactivated products stay correctable on a close that already counts them until approval and never appear on new closes (gap AA); Managers/Admins cancel pending invitations they may send (gap AC); Plataforma lists every onboarding from the server (gap AB); the invitation preview names the branch by id; refusals a client acts on carry an optional stable `ErrorCode` (decisions read the code, the message stays the server's); Managers/Admins record or move a past shift from the Web (**Registrar turno esquecido**, **Reposicionar turno**); time-entry writers serialize per employee day, so a tap without `If-Match` is never refused as stale. Web M13 delivers these screens; Mobile adopts them in its next lane.
@@ -180,3 +180,7 @@ The protected import desk is delivered for local Web use. Mobile M11's checklist
 [Web] DELETE_LAST_ADMIN supplies ResolutionBranchId. Open /f/{ResolutionBranchId}/gestao/membros even when another branch is selected. Migrate email-only records only for LegacyDeviceOwner. Block unresolved operations, warn about drafts across branches and other devices, then clear this account’s local records only after 204 or a confirmed receipt.
 
 Server M13 separates login erasure from employee records. Only the authenticated person may delete after proof. An inactive pseudonymous user preserves foreign keys. Custody, unresolved handovers and sole administrator or platform authority require resolution first. A subsequent invitation creates a separate principal. The lotérica keeps its employee names, approvals, hours, pay and financial history. Web M14 owns public guidance, privacy and support. Mobile owns its next-batch flow. Owner and legal review remain open.
+
+## Durable security e-mail delivery · v73
+
+Security e-mails (invitations, owner onboarding, password recovery and account-deletion confirmation) are committed in PostgreSQL (`SecurityMailJobs`) with the change that causes them and retried with growing waits by a deploy-safe worker. No OpenAPI DTO or enum changes: invitations and onboarding continue using `MailDeliveryStatus` (`Pending` while retrying in the background, `Sent` on SMTP 250 acceptance, `Failed` after permanent rejection, unknown outcome or exhausted attempts), and Web surfaces pending delivery status clearly. Account-deletion confirmation retains the erased address only until delivered or at most 60 minutes, then erases it; the public privacy page reflects this retention limit.

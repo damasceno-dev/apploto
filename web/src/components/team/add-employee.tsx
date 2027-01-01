@@ -23,6 +23,7 @@ import { countLabel } from '@/components/admin/contracts';
 import { OperationLink } from '@/components/operations/operational-navigation';
 import { useBase } from '@/components/reports/report-kit';
 import { ScreenHeader } from '@/components/shell/screen-header';
+import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox, Radio, RadioGroup } from '@/components/ui/choice';
 import { FormField } from '@/components/ui/form-field';
@@ -475,8 +476,11 @@ function Summary({
               ? 'Não foi possível verificar convites.'
               : invitations.length > 0
                 ? invitations.map((row) => (
-                    <span key={row.id}>
-                      Convite pendente até <AuditInstant value={row.expiresAt} /> ({row.email})
+                    <span key={row.id} className="inline-flex flex-wrap items-center gap-inline-sm">
+                      <span>
+                        Convite pendente até <AuditInstant value={row.expiresAt} /> ({row.email})
+                      </span>
+                      <StatusBadge domain="mail-delivery-status" value={row.deliveryStatus} />
                     </span>
                   ))
                 : 'Vincular login depois'}

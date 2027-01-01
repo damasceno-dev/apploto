@@ -74,15 +74,18 @@ public static class AccessReplayTool
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(output, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             var options = new JsonSerializerOptions { WriteIndented = true };
             using (var stream = new FileStream(Path.Combine(output, "box-days.json"), FileMode.CreateNew, FileAccess.Write))
-                JsonSerializer.Serialize(stream, new { ToolVersion = "m10-replay-2", MappingVersion = mappingVersion, parsed.Digest, Days = days }, options);
+                JsonSerializer.Serialize(stream, new { ToolVersion = "m10-replay-3", MappingVersion = mappingVersion, parsed.Digest, Days = days }, options);
             using (var stream = new FileStream(Path.Combine(output, "aggregates.json"), FileMode.CreateNew, FileAccess.Write))
                 JsonSerializer.Serialize(stream, new
                 {
-                    ToolVersion = "m10-replay-2",
+                    ToolVersion = "m10-replay-3",
                     parsed.Digest,
                     Days = days.Count,
                     Comparable = days.Count(x => x.AccessDifference.HasValue && x.AppDifference.HasValue),
                     ExactArithmeticMatches = days.Count(x => x.AccessDifference.HasValue && x.AppDifference.HasValue && x.AccessDifference == x.AppDifference),
+                    // The Access difference recomputed from the rows equals the one Access saved (prod 13) on these days.
+                    RecordedDifferenceAvailable = days.Count(x => x.AccessDifference.HasValue && decimal.TryParse(x.RecordedAccessDifference, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out _)),
+                    RecordedDifferenceMatches = days.Count(x => x.AccessDifference.HasValue && decimal.TryParse(x.RecordedAccessDifference, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var recorded) && (GoLiveSourceRules.FloatArtifactCents(x.RecordedAccessDifference!) ?? recorded) == x.AccessDifference),
                     MissingEvidence = days.GroupBy(x => x.Completeness).ToDictionary(x => x.Key, x => x.Count()),
                     OperationalReadiness = false
                 }, options);

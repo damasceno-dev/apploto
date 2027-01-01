@@ -27,8 +27,8 @@ public sealed class IssueInvitationUseCase(
             throw new OnValidationException([ResourcesErrorMessages.INVITATION_OPERATOR_ROLE_INVALID]);
         var actor = await authentication.GetAuthenticatedBranchUser();
         var email = await users.NormalizeEmail(request.Email);
-        var token = SecurityRules.NewToken();
         Invitation invitation;
+        Guid? jobId;
         await using (var scope = await SecurityRules.Acquire(coordination, SecurityRules.BranchKey(actor.BranchId), SecurityRules.EmailKey(email)))
         {
             actor = await SecurityRules.FreshActor(memberships, actor);
@@ -43,19 +43,21 @@ public sealed class IssueInvitationUseCase(
             {
                 if (previous.ExpiresAt > now) throw new ConflictException(ResourcesErrorMessages.INVITATION_PENDING_CONFLICT);
                 previous.Status = InvitationStatus.Expired;
+                await workflow.CancelPendingMail(previous.Id, "EXPIRED", now);
                 await unitOfWork.Commit(); // Retire the filtered unique slot inside this same transaction before insertion.
             }
             await workflow.RequireAvailableOperator(request.OperatorId, actor.BranchId);
             invitation = new Invitation
             {
                 BranchId = actor.BranchId, Email = email, Role = request.Role, OperatorId = request.OperatorId,
-                IssuedByUserId = actor.UserId, TokenHash = SecurityRules.Hash(token), CreatedAt = now,
+                IssuedByUserId = actor.UserId, TokenHash = SecurityRules.Hash(SecurityRules.NewToken()), CreatedAt = now,
                 ExpiresAt = now.Add(options.InvitationLifetime)
             };
             await onboarding.AddInvitation(invitation);
+            jobId = await workflow.QueueDelivery(invitation, now);
             await unitOfWork.Commit();
             await scope.Complete();
         }
-        return await workflow.Deliver(invitation, token);
+        return await workflow.TryDeliverAndRead(invitation.Id, invitation.BranchId, jobId);
     }
 }

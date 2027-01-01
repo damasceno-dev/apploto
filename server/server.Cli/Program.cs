@@ -25,11 +25,12 @@ if (args.Length > 0 && args[0] == "access-replay")
 
 if (args.Length == 0 || args.Contains("--help"))
 {
-    Console.WriteLine("Uso: loto-cli <bootstrap-platform|onboard|inspect|reissue|set-platform> --environment Development|Staging --connection <PostgreSQL> [opções] [--execute]");
-    Console.WriteLine("Em Production, bootstrap-platform exige --connection-env <nome-da-variável> para não expor a credencial no processo.");
+    Console.WriteLine("Uso: loto-cli <bootstrap-platform|onboard|inspect|reissue|set-platform|mail-status> --environment Development|Staging --connection <PostgreSQL> [opções] [--execute]");
+    Console.WriteLine("Em Production, bootstrap-platform e mail-status exigem --connection-env <nome-da-variável> para não expor a credencial no processo.");
     Console.WriteLine("bootstrap-platform: --name <nome> --email <email>; Production exige também --allow-production-bootstrap e --execute.");
     Console.WriteLine("onboard: --actor-user-id <guid> --request-file <json> [--demo-data]; inspect/reissue: --actor-user-id <guid> --request-id <guid>");
     Console.WriteLine("set-platform: --target-user-id <guid> --enabled true|false. Sem --execute, valida e mostra somente o plano.");
+    Console.WriteLine("mail-status: leitura somente da fila durável de e-mails de segurança (sem endereços ou tokens).");
     return;
 }
 
@@ -53,21 +54,22 @@ try
         ? value : throw new ArgumentException("Falta --" + name);
     var environment = Required("environment");
     var productionBootstrap = command == "bootstrap-platform" && environment == "Production" && allowProductionBootstrap && execute;
-    if (environment is not ("Development" or "Staging") && !productionBootstrap)
+    var productionReadOnly = command == "mail-status" && environment == "Production" && !execute;
+    if (environment is not ("Development" or "Staging") && !productionBootstrap && !productionReadOnly)
         throw new ArgumentException("Ambiente permitido: Development ou Staging; inicialização Production exige --allow-production-bootstrap e --execute.");
     if (values.ContainsKey("connection") == values.ContainsKey("connection-env"))
         throw new ArgumentException("Informe exatamente um de --connection ou --connection-env.");
     var connectionValue = values.ContainsKey("connection") ? Required("connection") :
         Environment.GetEnvironmentVariable(Required("connection-env")) ?? throw new ArgumentException("Variável de conexão não encontrada.");
-    if (productionBootstrap && !values.ContainsKey("connection-env"))
+    if ((productionBootstrap || productionReadOnly) && !values.ContainsKey("connection-env"))
         throw new ArgumentException("Production exige --connection-env.");
     var connection = new NpgsqlConnectionStringBuilder(connectionValue);
-    if (string.IsNullOrWhiteSpace(connection.Database) || (!productionBootstrap &&
+    if (string.IsNullOrWhiteSpace(connection.Database) || (!productionBootstrap && !productionReadOnly &&
         (connection.Database.Contains("loto_prod", StringComparison.OrdinalIgnoreCase) ||
         connection.Database.Contains("production", StringComparison.OrdinalIgnoreCase))))
         throw new ArgumentException("Banco de produção recusado.");
     if (allowProductionBootstrap && !productionBootstrap) throw new ArgumentException("--allow-production-bootstrap vale somente para inicialização Production com --execute.");
-    var actorId = command is "set-platform" or "bootstrap-platform" ? Guid.Empty : Guid.Parse(Required("actor-user-id"));
+    var actorId = command is "set-platform" or "bootstrap-platform" or "mail-status" ? Guid.Empty : Guid.Parse(Required("actor-user-id"));
     var requestId = command is "inspect" or "reissue" ? Guid.Parse(Required("request-id")) : Guid.Empty;
     var targetId = command == "set-platform" ? Guid.Parse(Required("target-user-id")) : Guid.Empty;
     var enabled = command == "set-platform" ? bool.Parse(Required("enabled")) : false;
@@ -93,7 +95,7 @@ try
         }
     }
     else if (demoData) throw new ArgumentException("--demo-data vale somente para onboard.");
-    if (command is not ("bootstrap-platform" or "onboard" or "inspect" or "reissue" or "set-platform")) throw new ArgumentException("Comando desconhecido.");
+    if (command is not ("bootstrap-platform" or "onboard" or "inspect" or "reissue" or "set-platform" or "mail-status")) throw new ArgumentException("Comando desconhecido.");
     var bootstrapName = command == "bootstrap-platform" ? Required("name") : string.Empty;
     var bootstrapEmail = command == "bootstrap-platform" ? Required("email") : string.Empty;
     Console.WriteLine($"Ambiente={environment}; banco={connection.Database}; comando={command}; executar={execute}; demonstração={demoData}");
@@ -111,9 +113,24 @@ try
     services.AddApplication();
     services.AddInfrastructure(config);
     services.AddSingleton(TimeProvider.System);
-    services.AddSingleton(AccountSecurityOptionsFactory.Create(
+    var securityOptions = AccountSecurityOptionsFactory.Create(
         config["AccountSecurity:ApplicationUrl"], config["AccountSecurity:ResetMinutes"],
-        config["AccountSecurity:InvitationHours"], config["AccountSecurity:RecoveryCooldownSeconds"]));
+        config["AccountSecurity:InvitationHours"], config["AccountSecurity:RecoveryCooldownSeconds"]);
+    services.AddSingleton(securityOptions);
+    services.AddSingleton<ISecurityMailLinkBuilder>(securityOptions);
+    services.AddSingleton(SecurityMailDeliveryOptionsFactory.Create(
+        config["SecurityMailDelivery:MaxAttempts"],
+        config["SecurityMailDelivery:BaseRetryDelaySeconds"],
+        config["SecurityMailDelivery:MaxRetryDelaySeconds"],
+        config["SecurityMailDelivery:PollIntervalMs"],
+        config["SecurityMailDelivery:LeaseDurationSeconds"],
+        config["SecurityMailDelivery:DeletionConfirmationRetentionMinutes"],
+        config["SecurityMailDelivery:CompletedRetentionHours"],
+        config["SecurityMailDelivery:FailedRetentionHours"],
+        config["SecurityMailDelivery:CleanupSweepIntervalMinutes"],
+        config["SecurityMailDelivery:CleanupBatchSize"],
+        config["SecurityMailDelivery:DegradedPendingAgeSeconds"],
+        config["SecurityMailDelivery:DegradedFailureWindowHours"]));
     services.AddScoped<IAuthenticationService>(_ => new CliAuthenticationService(actorId, _.GetRequiredService<IUsersRepository>()));
     await using var provider = services.BuildServiceProvider();
     await using var scope = provider.CreateAsyncScope();
@@ -149,6 +166,29 @@ try
         if (!execute) { await scope.ServiceProvider.GetRequiredService<ReadOperatedOnboardingUseCase>().Execute(requestId); return; }
         var result = await scope.ServiceProvider.GetRequiredService<ReissueOwnerInvitationUseCase>().Execute(requestId);
         Console.WriteLine($"BranchId={result.BranchId}; convite={result.OwnerInvitationStatus}; entrega={result.DeliveryStatus}");
+    }
+    else if (command == "mail-status")
+    {
+        var reader = scope.ServiceProvider.GetRequiredService<ISecurityMailHealthReader>();
+        var deliveryOptions = scope.ServiceProvider.GetRequiredService<server.Domain.Models.SecurityMailDeliveryOptions>();
+        var now = DateTime.UtcNow;
+        var snapshot = await reader.ReadSnapshot(now - deliveryOptions.DegradedFailureWindow);
+        var oldestPendingAgeSeconds = snapshot.OldestPendingAtUtc is { } oldestAt
+            ? Math.Max(0, (int)(now - oldestAt).TotalSeconds)
+            : 0;
+        var health = !snapshot.MailEnabled
+            ? "Healthy"
+            : snapshot.RecentFailedCount > 0 || oldestPendingAgeSeconds >= deliveryOptions.DegradedPendingAge.TotalSeconds
+                ? "Degraded"
+                : "Healthy";
+        Console.WriteLine($"saude={health}; habilitado={snapshot.MailEnabled}; pendentes={snapshot.PendingCount}; enviando={snapshot.SendingCount}; falhas_recentes={snapshot.RecentFailedCount}; falhas={snapshot.FailedCount} (recuperacao={snapshot.FailedPasswordResetCount}, convite={snapshot.FailedInvitationCount}, exclusao={snapshot.FailedAccountDeletionCount})");
+        if (snapshot.OldestPendingAtUtc is { } oldest)
+            Console.WriteLine($"pendente_mais_antigo_utc={oldest:O}");
+        if (snapshot.LastFailedAtUtc is { } lastFailed)
+            Console.WriteLine($"ultima_falha_utc={lastFailed:O}");
+        var failed = await reader.ListRecentFailed(20);
+        foreach (var item in failed)
+            Console.WriteLine($"falha id={item.Id} tipo={item.Kind} tentativas={item.AttemptCount}/{item.MaxAttempts} codigo={item.LastErrorCode ?? "-"} encerrado_utc={item.CompletedAtUtc:O} convite={item.InvitationId?.ToString() ?? "-"}");
     }
     else
     {

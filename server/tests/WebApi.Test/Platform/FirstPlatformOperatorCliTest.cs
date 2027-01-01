@@ -23,17 +23,17 @@ public sealed class FirstPlatformOperatorCliTest
         var email = $"first-{Guid.NewGuid():N}@example.invalid";
         (await factory.ReadDb(db => db.Users.CountAsync())).ShouldBe(0);
 
-        var invalid = await Run(factory.DisposableConnectionString, mail.GetMappedPublicPort(1025), "invalid-email", false);
+        var invalid = await Run(factory.DisposableConnectionString, mail.SmtpLoopbackPort, "invalid-email", false);
         invalid.Code.ShouldBe(1);
-        var preview = await Run(factory.DisposableConnectionString, mail.GetMappedPublicPort(1025), email, false);
+        var preview = await Run(factory.DisposableConnectionString, mail.SmtpLoopbackPort, email, false);
         preview.Code.ShouldBe(0, preview.Error);
         (await factory.ReadDb(db => db.Users.CountAsync())).ShouldBe(0);
 
-        var failedDelivery = await Run(factory.DisposableConnectionString, mail.GetMappedPublicPort(1025),
+        var failedDelivery = await Run(factory.DisposableConnectionString, mail.SmtpLoopbackPort,
             email, true, mailEnabled: false);
         failedDelivery.Code.ShouldBe(1);
         failedDelivery.Error.ShouldContain("não foi entregue");
-        var created = await Run(factory.DisposableConnectionString, mail.GetMappedPublicPort(1025), email, true);
+        var created = await Run(factory.DisposableConnectionString, mail.SmtpLoopbackPort, email, true);
         created.Code.ShouldBe(0, created.Error);
         created.Output.ShouldContain("ativação=enviada");
         var token = await mail.WaitToken(email);
@@ -62,7 +62,7 @@ public sealed class FirstPlatformOperatorCliTest
         onboarding.StatusCode.ShouldBe(HttpStatusCode.Created, await onboarding.Content.ReadAsStringAsync());
         (await factory.ReadDb(db => db.OperatedOnboardings.CountAsync())).ShouldBe(1);
 
-        var second = await Run(factory.DisposableConnectionString, mail.GetMappedPublicPort(1025),
+        var second = await Run(factory.DisposableConnectionString, mail.SmtpLoopbackPort,
             $"other-{Guid.NewGuid():N}@example.invalid", true);
         second.Code.ShouldBe(1);
         (await factory.ReadDb(db => db.Users.CountAsync())).ShouldBe(1);

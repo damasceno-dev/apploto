@@ -144,9 +144,14 @@ export function useCommand(
       setBusy(false);
     }
   };
+  // A definite refusal (nothing written, never uncertain) keeps its message and lets a corrected
+  // command go out with a new key; only an unsettled attempt blocks the desk.
+  const unsettled =
+    operation.record !== null &&
+    !(operation.record.status === 'rejected' && !operation.record.everUncertain);
   return {
     run,
-    busy: busy || !operation.ready || operation.record !== null,
+    busy: busy || !operation.ready || unsettled,
     feedback: (
       <>
         {messages.map((message, index) => (
@@ -158,7 +163,7 @@ export function useCommand(
             title="O registro de recuperação não está salvo neste dispositivo."
           />
         )}
-        {operation.record && (
+        {operation.record && unsettled && (
           <>
             <Notice kind="warning" title="Existe uma operação com resultado a conferir.">
               <p>

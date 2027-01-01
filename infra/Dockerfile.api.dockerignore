@@ -12,3 +12,4 @@
 **/appsettings.Staging.json
 **/appsettings.Production.json
 !infra/scripts/bootstrap-platform.sh
+!infra/scripts/mail-status.sh

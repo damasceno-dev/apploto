@@ -153,7 +153,8 @@ public sealed class AccountSecurityHttpTest(ServerWebApplicationFactory factory)
         using var failure = await _client.PostAsJsonAsync("/user/forgot-password", new { email = failed.Email });
         failure.StatusCode.ShouldBe(HttpStatusCode.Accepted);
         (await failure.Content.ReadAsStringAsync()).ShouldBeEmpty();
-        (await factory.ReadDb(db => db.PasswordResetTokens.CountAsync(t => t.UserId == failed.Id))).ShouldBe(1);
+        var failedJob = await factory.ReadDb(db => db.SecurityMailJobs.SingleAsync(j => j.UserId == failed.Id));
+        failedJob.Kind.ShouldBe(server.Domain.Entities.Enums.SecurityMailKind.PasswordReset);
         token.ShouldNotBeEmpty();
     }
 
