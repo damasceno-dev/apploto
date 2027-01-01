@@ -199,12 +199,19 @@ try {
         adb('reverse', `tcp:${port}`, `tcp:${port}`);
     // iOS may ask "Open in Lotero?" for the development URL opened above.
     const opened = platform === 'ios' && (index === 0 || phase.restart || themeChanged);
-    const list =
+    const commandsForPlatform =
       platform === 'android' && (index === 0 || phase.restart || visualDevice)
         ? [{ launchApp: { stopApp: true } }, ...phase.flow]
         : opened
           ? [{ tapOn: { text: 'Open', optional: true } }, ...phase.flow]
           : phase.flow;
+    // A fresh simulator asks separately for the development client and the product scheme.
+    const list =
+      platform === 'ios'
+        ? commandsForPlatform.flatMap((step) =>
+            step.openLink ? [step, { tapOn: { text: 'Open', optional: true } }] : [step],
+          )
+        : commandsForPlatform;
     const flow = path.join(dir, 'journey.yaml');
     await writeFile(
       flow,

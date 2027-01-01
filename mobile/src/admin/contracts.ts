@@ -695,4 +695,5 @@ export const reissueBody = (choice: ReissueChoice): RequestReissueInvitationJson
 /** Active operators without a login link (RequireAvailableOperator). */
 export const unlinkedOperators = (operators: readonly ResponseOperatorJson[]) =>
   operators.filter((o) => !o.userId);
-export const reissuable = (invitation: ResponseInvitationJson) => invitation.status !== 'Accepted';
+export const reissuable = (invitation: ResponseInvitationJson) =>
+  !invitation.recipientErased && invitation.status !== 'Accepted';

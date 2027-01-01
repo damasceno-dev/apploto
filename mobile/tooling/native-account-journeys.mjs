@@ -1,3 +1,4 @@
+import { deletionJourneys } from './native-deletion-journeys.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
@@ -746,6 +747,7 @@ const leaveProofField = (platform) =>
   platform === 'ios' ? tap(label('^Confirme sua senha do Lotero$')) : hide;
 
 export const journeys = {
+  ...deletionJourneys({ googleFixtureSession, planProvider, readGoogleProfile }),
   ...checklistJourneys,
   'A19-renewal': {
     transport: true,

@@ -254,7 +254,42 @@ for (const platform of ['ios', 'android']) {
   }
 }
 console.log(`${verified} recorded subjourneys verified; ${rejected} rejected.`);
-if (mode === '--contracts') {
+if (mode === '--deletion') {
+  const required = [
+    'D01-password',
+    'D02-google',
+    'D03-admin',
+    'D03-support',
+    'D03-platform',
+    'D03-custody',
+    'D03-handover',
+    'D04-after',
+    'D04-before',
+    'D05-draft',
+    'D05-pending',
+    'D06-configured',
+    'D06-absent',
+    'D07-transaction',
+    'D07-close',
+    'D07-admin',
+    'D07-refusal',
+    'D07-role-transaction',
+    'D07-role',
+    'D07-renewal-failed',
+    'A01-profile-identity',
+    'A01-profile-branch',
+    'A05-register',
+    'A06-existing',
+    'A19-renewal',
+  ];
+  for (const [platform, passed] of verifiedCases) {
+    const missing = required.filter((name) => !passed.has(name));
+    if (missing.length) {
+      console.log(platform + ' incomplete: ' + missing.join(', '));
+      process.exitCode = 1;
+    }
+  }
+} else if (mode === '--contracts') {
   const required = Object.values(contracts).flat();
   const missingJourneys = required.filter(
     (name) => !journeys[name] && name !== 'N08-release-build',

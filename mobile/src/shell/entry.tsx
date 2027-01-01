@@ -30,6 +30,7 @@ import { branchForm } from './branches';
 import { useGoogleSignIn } from '@/account/google';
 import { loginForm } from './login';
 import { releaseLabel } from '@/config/release';
+import { PublicLinks } from '@/account/public-links';
 import { nativeHref, useShell } from './provider';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -95,7 +96,11 @@ export function IdentitySheet({ title, children }: { title: string; children: Re
           </TopBarAction>
         </View>
         <Card variant="sheet">
-          <PageHeader title={title} variant="auth" focusOnMount={false} />
+          <PageHeader
+            title={title}
+            variant="auth"
+            focusOnMount={title === 'Excluir conta' || title === 'Resultado não confirmado'}
+          />
           {children}
         </Card>
       </ScreenScroll>
@@ -130,7 +135,7 @@ export function FailureNotice({ failure, title }: { failure: ActionFailure; titl
     />
   );
 }
-export function PasswordLogin() {
+export function PasswordLogin({ recovery }: { recovery?: ReactNode }) {
   const { engine, snapshot } = useSession();
   const shell = useShell();
   const router = useRouter();
@@ -159,6 +164,7 @@ export function PasswordLogin() {
   if (google.form) return <IdentitySheet title="Vincular conta">{google.form}</IdentitySheet>;
   return (
     <IdentitySheet title="Entrar">
+      {recovery}
       {snapshot.recovery && snapshot.status === 'anonymous' ? (
         <Notice kind="info" title={snapshot.recovery} />
       ) : null}
@@ -216,6 +222,7 @@ export function PasswordLogin() {
       <AppText variant="helper">
         Primeiro acesso? Abra o link do convite recebido por e-mail.
       </AppText>
+      <PublicLinks />
       {/* Support asks for this even when the person cannot sign in. */}
       <AppText variant="helper" tone="muted" testID="app-version">
         {releaseLabel()}

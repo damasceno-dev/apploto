@@ -14,6 +14,7 @@ const catalogRoutes: readonly Href[] = [
   { pathname: '/clientes/[id]/receber', params: { id: '20000000-0000-4000-8000-000000000001' } },
   '/clientes',
   '/conta/senha',
+  '/conta/excluir',
   '/conta',
   '/entrar/esqueci-senha',
   '/entrar',

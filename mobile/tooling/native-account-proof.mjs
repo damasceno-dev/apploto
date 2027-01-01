@@ -28,6 +28,7 @@ export function accountIdentity() {
         'native-account-proof.mjs',
         'native-account-run.mjs',
         'native-account-journeys.mjs',
+        'native-deletion-journeys.mjs',
         'native-account-flow.mjs',
         'native-account-checklist-journeys.mjs',
         'native-account-fixture.mjs',

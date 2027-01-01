@@ -55,6 +55,7 @@ export function nativeHref(path: string, branchId?: string): Href {
     '/filiais',
     '/conta',
     '/conta/senha',
+    '/conta/excluir',
     '/plataforma',
     '/entrar/esqueci-senha',
     '/reset-password',

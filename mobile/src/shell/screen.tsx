@@ -61,6 +61,8 @@ import {
   fallbackPath,
 } from './policy';
 import { useShell, nativeHref } from './provider';
+import { DeleteAccount } from '@/account/delete-account';
+import { DeletionRecovery, useHeldDeletion } from '@/account/deletion-recovery';
 import { CapabilityEntry } from '@/account/entry';
 import { capabilityLinks } from '@/account/capability';
 import { ChangePassword, ForgotPassword, Profile } from '@/account/password';
@@ -91,6 +93,7 @@ const navigationOf: () => {
 function FocusedRoute() {
   // usePathname is global, while local params belong to a particular native stack entry.
   // An outgoing/background entry must never interpret the new route with its old params.
+  const deletion = useHeldDeletion();
   const focused = useIsFocused();
   const navigation = navigationOf();
   const { leaving } = useShell();
@@ -119,9 +122,17 @@ function FocusedRoute() {
       offRemove?.();
     };
   }, [navigation, leaving, path]);
-  return focused ? <GuardedScreen /> : null;
+  if (!focused) return null;
+  if (deletion && !deletion.checked)
+    return (
+      <IdentitySheet title="Resultado não confirmado">
+        <DeletionRecovery record={deletion} />
+      </IdentitySheet>
+    );
+  return <GuardedScreen />;
 }
 function GuardedScreen() {
+  const deletion = useHeldDeletion();
   const { engine, snapshot, navigation } = useSession();
   const shell = useShell();
   const choiceForm = branchForm(engine);
@@ -154,7 +165,7 @@ function GuardedScreen() {
   }, [path]);
   const entry = matchDestination(path);
   const capability = ['/reset-password', '/invitation'].includes(path);
-  const profileRoute = path === '/conta' || path === '/conta/senha';
+  const profileRoute = path === '/conta' || path === '/conta/senha' || path === '/conta/excluir';
   const identityAvailability = profileRoute || path === '/plataforma';
   const picker = path === '/filiais';
   const identityRoute = identityAvailability || picker;
@@ -340,7 +351,8 @@ function GuardedScreen() {
     return <CapabilityEntry path={path === '/invitation' ? '/invitation' : '/reset-password'} />;
   if (path === '/entrar/esqueci-senha')
     return <ForgotPassword fromProfile={params.section === 'conta'} />;
-  if (gate === 'login') return <PasswordLogin />;
+  if (gate === 'login')
+    return <PasswordLogin recovery={deletion ? <DeletionRecovery record={deletion} /> : null} />;
   if (choice.pending !== null && snapshot.user) return <BranchPicker menu={null} />;
   if (gate === 'branch') return <BranchPicker menu={<SessionMenu />} />;
   if (snapshot.status === 'starting' && loginForm(engine).get().pending) return <PasswordLogin />;
@@ -372,8 +384,24 @@ function GuardedScreen() {
   if (picker) return <BranchPicker menu={<SessionMenu />} />;
   if (profileRoute) {
     const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
-    const title = path === '/conta' ? 'Minha conta' : 'Alterar senha';
-    const contents = path === '/conta' ? <Profile /> : <ChangePassword goBack={goBack} />;
+    const title =
+      path === '/conta/excluir'
+        ? 'Excluir conta'
+        : path === '/conta'
+          ? 'Minha conta'
+          : 'Alterar senha';
+    const contents =
+      path === '/conta/excluir' ? (
+        deletion ? (
+          <DeletionRecovery record={deletion} />
+        ) : (
+          <DeleteAccount goBack={goBack} />
+        )
+      ) : path === '/conta' ? (
+        <Profile />
+      ) : (
+        <ChangePassword goBack={goBack} />
+      );
     return snapshot.branch ? (
       <BranchFrame title={title} sessionPaused={gate !== 'allow'}>
         <PageHeader

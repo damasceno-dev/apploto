@@ -6,6 +6,19 @@ import type { CredentialEnvelope, CredentialStore } from '../session/types';
 import type { DeviceStore } from './ports';
 
 const secureKey = 'loto.session.v1';
+const receiptKey = 'loto.deletion.v1';
+export const deletionReceipt = {
+  async read() {
+    await ensureInstallation();
+    return SecureStore.getItemAsync(receiptKey, secureOptions);
+  },
+  write({ userId, receipt }: { userId: string; receipt: string }) {
+    return SecureStore.setItemAsync(receiptKey, JSON.stringify({ userId, receipt }), secureOptions);
+  },
+  clear() {
+    return SecureStore.deleteItemAsync(receiptKey, secureOptions);
+  },
+};
 const installKey = 'loto.install.v1';
 const signedOutKey = 'loto.session.signed-out.v1';
 const secureOptions = {
@@ -18,6 +31,7 @@ async function ensureInstallation() {
   if ((await AsyncStorage.getItem(installKey)) === null) {
     // iOS keychain can outlive app uninstallation; a new app install cannot inherit it.
     await SecureStore.deleteItemAsync(secureKey, secureOptions);
+    await deletionReceipt.clear();
     await AsyncStorage.setItem(installKey, '1');
   }
 }

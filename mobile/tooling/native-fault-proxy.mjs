@@ -18,7 +18,7 @@
 // Both devices' apps may be talking to this proxy at once, so every record names the app that sent
 // it (`client`, from the platform's own HTTP stack), a fault armed for a `client` applies to and is
 // triggered by that app's requests only, and the request log can be read for one client.
-// Only omit-item rewrites, no credential is logged and no request is invented. A write is recorded with
+// omit-item changes the response and omit-access drops Authorization on one request, no credential is logged and no request is invented. A write is recorded with
 // SHA-256 digests of its Idempotency-Key and body and its If-Match value, so a proof can tell an
 // identical resend from a new request without keeping either. `GET /identity` on the control port
 // names the version of this file that is running (it outlives edits to the file).
@@ -132,13 +132,16 @@ function serve(apiUrl, appPort, controlPort) {
         req.socket.destroy();
         return;
       }
+      // Exercise a definitive authentication refusal from the real disposable API.
+      const headers = { ...req.headers, host: target.host };
+      if (fault === 'omit-access') delete headers.authorization;
       const upstream = http.request(
         {
           host: target.hostname,
           port: target.port,
           method: req.method,
           path: req.url,
-          headers: { ...req.headers, host: target.host },
+          headers,
         },
         (answer) => {
           const parts = [];
@@ -225,7 +228,9 @@ function serve(apiUrl, appPort, controlPort) {
         if (req.method === 'POST' && req.url === '/arm') {
           const value = JSON.parse(Buffer.concat(chunks).toString() || '{}');
           if (
-            !['lose', 'drop-before', 'fail-read', 'delay', 'omit-item'].includes(value.mode) ||
+            !['lose', 'drop-before', 'fail-read', 'delay', 'omit-item', 'omit-access'].includes(
+              value.mode,
+            ) ||
             !value.method ||
             !value.pattern ||
             !['ios', 'android', undefined].includes(value.client)

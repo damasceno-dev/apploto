@@ -78,7 +78,7 @@ async function api(state) {
 }
 
 /** A manager, a member with an operator, and a fresh cashbox granted to that operator. */
-async function world(state, tag) {
+export async function world(state, tag) {
   const { call } = await api(state);
   const sfx = suffix();
   const manager = await registerFixture(
@@ -118,7 +118,7 @@ async function personToken(state, person) {
   return (await send('POST', '/branch/session', { branchId: state.branches.alfa }, identity)).body
     .token;
 }
-async function sessionAs(state, person) {
+export async function sessionAs(state, person) {
   const send = client(state.apiUrl);
   const token = await personToken(state, person);
   const call = async (method, path, body, headers) => {

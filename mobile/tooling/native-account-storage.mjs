@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { nativeAppId } from './native-app.mjs';
 import { nativeEnvironment } from './native-environment.mjs';
@@ -81,4 +83,71 @@ export async function scanOrdinaryAccountStorage(platform, passwords, capabiliti
     'Ordinary storage retained a sampled credential.',
   );
   return facts;
+}
+
+// Read live rows only. A byte scan can still find deleted rows in SQLite free pages.
+export async function userStorage(platform, userId) {
+  assert.match(userId, /^[0-9a-f-]{36}$/i);
+  const env = nativeEnvironment();
+  const app = nativeAppId({});
+  const run = (program, args) =>
+    execFileSync(program, args, { env, maxBuffer: 32 << 20, timeout: 60000 });
+  let rows;
+  if (platform === 'ios') {
+    const device = env.LOTO_IOS_DEVICE;
+    assert.match(device, /^[0-9a-f-]{36}$/i);
+    const root = run('xcrun', ['simctl', 'get_app_container', device, app, 'data'])
+      .toString()
+      .trim();
+    const folder = path.join(root, 'Library/Application Support', app, 'RCTAsyncLocalStorage_V1');
+    const manifest = JSON.parse(await readFile(path.join(folder, 'manifest.json'), 'utf8'));
+    rows = await Promise.all(
+      Object.entries(manifest).map(async ([key, value]) => {
+        if (value === null && key.startsWith('loto.draft.v1:' + userId + ':')) {
+          const name = createHash('md5').update(key).digest('hex');
+          value = await readFile(path.join(folder, name), 'utf8');
+        }
+        return { key, value };
+      }),
+    );
+  } else {
+    assert.equal(platform, 'android');
+    const serial = env.LOTO_ANDROID_SERIAL;
+    assert.match(serial, /^emulator-\d+$/);
+    const adb = (...args) =>
+      run(path.join(env.ANDROID_HOME, 'platform-tools/adb'), [
+        '-s',
+        serial,
+        'exec-out',
+        'run-as',
+        app,
+        ...args,
+      ]);
+    const dir = await mkdtemp(path.join(tmpdir(), 'loto-readback-'));
+    try {
+      const files = adb('ls', 'databases').toString().split(/\s+/);
+      assert.ok(files.includes('RKStorage'));
+      for (const name of ['RKStorage', 'RKStorage-wal'])
+        if (files.includes(name))
+          await writeFile(path.join(dir, name), adb('cat', 'databases/' + name), { mode: 0o600 });
+      rows = JSON.parse(
+        run('/usr/bin/sqlite3', [
+          '-json',
+          path.join(dir, 'RKStorage'),
+          "SELECT key,value FROM catalystLocalStorage WHERE key LIKE 'loto.%'",
+        ]).toString(),
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+  assert.ok(rows.some((r) => r.key === 'loto.install.v1' && r.value === '1'));
+  const owned = rows.filter((r) => r.key.includes(':' + userId + ':'));
+  const drafts = owned.filter((r) => r.key.startsWith('loto.draft.v1:'));
+  return {
+    owned: owned.length,
+    drafts: drafts.length,
+    marked: drafts.filter((r) => JSON.parse(r.value).value.sent).length,
+    operations: owned.filter((r) => r.key.startsWith('loto.operation.v1:')).length,
+  };
 }

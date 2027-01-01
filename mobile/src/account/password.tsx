@@ -11,6 +11,7 @@ import { useScopedApiClient, useSession } from '@/session/provider';
 import { SessionGateError } from '@/session/types';
 import { useShell, nativeHref } from '@/shell/provider';
 import { AppText, Button, DetailList, FormField, Notice, RuledSection, TextField } from '@/ui';
+import { PublicLinks } from './public-links';
 import { IdentitySheet } from '@/shell/entry';
 import { outcomeUnknown } from '@/data/failures';
 import { UnreadableReceiptError } from '@/data/sent-text';
@@ -226,6 +227,26 @@ export function Profile() {
             const path = user.hasPassword ? '/conta/senha' : '/entrar/esqueci-senha?section=conta';
             router.push(nativeHref(path));
             leaving(path);
+          }}
+        />
+      </RuledSection>
+      <RuledSection title="Privacidade e suporte">
+        <PublicLinks />
+        <Button
+          label="Excluir conta"
+          variant="danger"
+          testID="profile-delete"
+          disabled={action.pending || checking || needsRead || !unchanged || !writable}
+          disabledReason={
+            !unchanged
+              ? 'Salve ou descarte a alteração do nome antes de excluir a conta.'
+              : needsRead
+                ? 'Confira o resultado da alteração do nome.'
+                : undefined
+          }
+          onPress={() => {
+            router.push(nativeHref('/conta/excluir'));
+            leaving('/conta/excluir');
           }}
         />
       </RuledSection>

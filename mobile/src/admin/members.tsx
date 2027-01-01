@@ -419,7 +419,10 @@ function InvitationRow({
   const until = formatInstant(invitation.expiresAt, zone);
   const cancelled = isCancelledInvitation(invitation);
   return (
-    <GroupedRow title={invitation.email} testID={`invitation-row-${invitation.id}`}>
+    <GroupedRow
+      title={invitation.recipientErased ? 'Conta excluída' : invitation.email}
+      testID={`invitation-row-${invitation.id}`}
+    >
       <AppText>{`Função: ${roleLabels[invitation.role]}`}</AppText>
       {invitation.role === 'Member' ? (
         <AppText testID={`invitation-operator-${invitation.id}`}>
@@ -451,7 +454,7 @@ function InvitationRow({
         value={invitation.deliveryStatus}
         context="Envio:"
       />
-      {invitation.deliveryStatus === 'Failed' ? (
+      {!invitation.recipientErased && invitation.deliveryStatus === 'Failed' ? (
         <AppText variant="helper">
           O e-mail não foi entregue ao servidor de envio. Use Reenviar.
         </AppText>

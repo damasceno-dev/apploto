@@ -1,3 +1,4 @@
+import { requestTier } from './request-tier';
 import { isApiError, isOutcomeUncertain, type ApiErrorCode } from '@loto/api';
 import { UnreadableReceiptError } from './sent-text';
 export interface ActionFailure {
@@ -89,6 +90,16 @@ export function outcomeUnknown(error: unknown): boolean {
       error.kind === 'invalid-response')
   );
 }
+export function refusedWrite(error: unknown) {
+  return (
+    isApiError(error) &&
+    error.dispatched &&
+    error.method !== 'GET' &&
+    error.status === 401 &&
+    requestTier(error.method, error.path) === 'branch'
+  );
+}
+export const writeRefusal = 'Nada foi salvo. Confira os dados e envie novamente.';
 export function actionFailure(error: unknown): ActionFailure {
   const messages = isApiError(error)
     ? error.errorMessages
@@ -122,8 +133,9 @@ export function actionFailure(error: unknown): ActionFailure {
     retryAfter,
     code,
     rereadFirst: serverStateRefusal(error),
-    recovery:
-      kind === 'conflict'
+    recovery: refusedWrite(error)
+      ? writeRefusal
+      : kind === 'conflict'
         ? 'Recarregue e confira os dados antes de continuar.'
         : busy
           ? 'Nada foi alterado. Tente novamente em instantes.'

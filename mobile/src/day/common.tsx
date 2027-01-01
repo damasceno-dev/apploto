@@ -421,6 +421,18 @@ export function useDayCommand(durable?: DurableCommand) {
           ended = { kind: 'refused', failure };
         // Refused outright, a first attempt was not applied: its text is unsent again.
         if (leaving && ended.kind === 'refused') sent.text?.unseal();
+        if (
+          leaving &&
+          !sent.everUncertain &&
+          sent.storage &&
+          resource &&
+          failure instanceof ApiError &&
+          !failure.dispatched
+        ) {
+          await store
+            .rollbackUnsent(sent.storage, resource, sent.key, null, sent.text?.id)
+            .catch(() => undefined);
+        }
         if (!current()) return;
         if (confirmed) setPostWriteError(failure);
         else {

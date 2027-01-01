@@ -1,4 +1,5 @@
 import {
+  isApiError,
   postBankMovement,
   postBankStatementConfirm,
   postCardSettlement,
@@ -407,6 +408,16 @@ export class FinancialOperation {
       );
       if ('kind' in prepared) return prepared;
       await this.engine.refresh();
+      if (
+        this.engine.getSnapshot().scope !== this.scope.generation &&
+        !prepared.everUncertain &&
+        intent?.textId
+      ) {
+        await this.store
+          .rollbackUnsent(this.scope, this.resource, null, null, intent.textId)
+          .catch(() => undefined);
+        return { kind: 'cancelled' };
+      }
       this.store.assert(this.scope);
       if (this.engine.getSnapshot().writesPaused) return { kind: 'paused' };
       const now = this.engine.serverNow();
@@ -449,6 +460,20 @@ export class FinancialOperation {
         // A 2xx without what it registered is not a receipt: unknown, and verified with its key.
         if (!readableReceipt(response)) throw new UnreadableReceiptError();
       } catch (error) {
+        if (isApiError(error) && !error.dispatched && before !== undefined) {
+          await this.store
+            .rollbackUnsent(
+              this.scope,
+              this.resource,
+              pending.key,
+              before,
+              pending.everUncertain ? null : intent?.textId,
+            )
+            .catch(() => undefined);
+          if (this.engine.getSnapshot().scope !== this.scope.generation)
+            return { kind: 'cancelled' };
+          return { kind: 'paused' };
+        }
         const failure = actionFailure(error);
         const failed: OperationRecord = {
           ...pending,

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { ApiError } from '@loto/api';
-import { outcomeUnknown } from '@/data/failures';
+import { outcomeUnknown, refusedWrite, writeRefusal } from '@/data/failures';
 import { UnsealedError, type SentText } from '@/data/sent-text';
 import { useSession } from '@/session/provider';
 import { Button, Notice, Skeleton } from '@/ui';
@@ -35,6 +35,8 @@ export function ReadState({
   ) : null;
 }
 export function errorMessages(error: unknown): readonly string[] {
+  if (error instanceof ApiError && refusedWrite(error))
+    return [...error.errorMessages, writeRefusal];
   return error instanceof ApiError
     ? error.errorMessages
     : error instanceof Error && error.name !== 'AbortError'

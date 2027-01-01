@@ -1215,8 +1215,20 @@ Verify every spine flow on physical devices before production store submission:
 - Mobile M11.5 step 6 (full report and account matrices) stays deferred to the pre-deploy batch.
 - At the largest size the compact top bar shortens long titles with an ellipsis (`Registrar turno esque…`); the page heading below shows the whole title. The cancel dialog title takes the first screen on the iPhone SE and the dialog scrolls to its buttons.
 - `BANKING_STATE_CONFLICT` ("O estado da operação bancária mudou…") has no error code on the server; the banking screens read again on any such refusal.
-- With one-minute tokens a write sent on an expired token is refused with 401 and is not renewed and sent again (the Mobile M8 token-expiry follow-up); the native proof runs on a stack with 15-minute tokens.
+- The M8 expired-access write follow-up was completed in M14. A dispatched write is never replayed automatically.
 - iOS N08 builds the staging profile for the simulator with `xcodebuild`, signed ad hoc (app-link entitlements need a signature; no account is used). A store build through EAS was not tried.
 - After a lost create the typed form stays kept on the device; signing out then asks first (**Sair e manter os dados**), as it should.
 - N07 runs on its own fresh stack: on a stack where the other N journeys ran first, the close form at the largest size lists every product they created, and its search for the deactivated row ran out before reaching it.
 - Docker's disk on this machine is nearly full of dangling volumes from earlier stacks of every lane (the database volumes this batch's stacks had left were removed; stopping a stack now removes its own).
+
+## Milestone 14 — Account deletion and short access tokens
+
+Complete on the iOS simulator and Android emulator. Independent review accepted. Account deletion requires fresh proof and confirmation. Check an unknown result by receipt across restarts. Block deletion for unresolved operations and clear only the deleted user’s local data. Renew expiring access before writes and retain input on a 401 for manual submission.
+
+- Merged development builds on iOS and Android passed the operator day, manager approval and invitation registration smoke checks.
+- Typecheck, lint, formatting, 105 tooling tests, 1,658 Jest tests and both production exports and bundle checks passed.
+- Reviewed sign-in, profile, deletion, receipt recovery, invalid receipts and erased invitations at default and largest text in light and dark on both platforms. Screenshots are outside Git.
+- D01–D07 and A01 (both profiles), A05-register, A06-existing and A19-renewal passed with API readbacks. `node tooling/check-account-proof.mjs <private-directory> --deletion` verified 50 records and rejected a copy missing Android D05-draft.
+- A negative receipt check retained the receipt through a second restart. Device readbacks confirmed that deletion erased the named draft and the previous user’s records.
+- One-minute access checks covered transactions, close autosave and Conferir, administrative saves, manual resubmission, failed renewal and a changed role. A role change during renewal left the transaction draft editable with no pending operation and no transaction sent.
+- Google used the signed fixture. Public links used a test host and an unconfigured build. Physical devices, production providers and hosted pages remain external. M11.5 step 6 stays deferred.

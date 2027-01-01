@@ -1,10 +1,15 @@
+import {
+  restoreDeletion,
+  discardInvalidReceipt,
+  InvalidDeletionReceipt,
+} from '../../src/account/deletion-recovery';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { useEffect, useEffect as mockEffect, type ReactNode } from 'react';
 import { SessionProvider } from '../../src/session/provider';
 import { ShellProvider, useShell } from '../../src/shell/provider';
 import { MobileScreen } from '../../src/shell/screen';
 import { ShellNavigationStore } from '../../src/shell/navigation';
-import { nativeDeviceStore, emailPartitionKey } from '../../src/storage/native';
+import { nativeDeviceStore, emailPartitionKey, deletionReceipt } from '../../src/storage/native';
 import { ScopedDeviceStore } from '../../src/storage/scoped';
 import { BranchPicker } from '../../src/shell/entry';
 import { capabilityLinks } from '../../src/account/capability';
@@ -1382,4 +1387,68 @@ describe('a route change the router shows later', () => {
     ]);
     await waitFor(() => expect(shell().notice).toBe('Não foi possível abrir a tela.'));
   });
+});
+
+it('keeps only a receipt and UUID through a lost deletion, checks anonymously and never replays', async () => {
+  const r = rig();
+  await r.login();
+  const write = jest.spyOn(deletionReceipt, 'write').mockResolvedValue();
+  const clear = jest.spyOn(deletionReceipt, 'clear').mockResolvedValue();
+  const outcomes = [
+    response({ errorMessages: ['Recibo recusado.'] }, 401),
+    response({ confirmed: false }),
+    response({ confirmed: true }),
+  ];
+  r.intercept(async (path) => {
+    if (path === '/user/delete-account') throw new TypeError('Network request failed');
+    if (path === '/user/deletion-receipt') return outcomes.shift();
+  });
+  mockPath = '/conta/excluir';
+  mount(r);
+  const field = await screen.findByTestId('delete-password');
+  await waitFor(() => expect(field.props.editable).not.toBe(false));
+  fireEvent.changeText(field, 'memoria');
+  fireEvent.press(screen.getByTestId('delete-continue'));
+  fireEvent.press(await screen.findByTestId('delete-final'));
+  fireEvent.press(await screen.findByTestId('delete-check'));
+  expect(await screen.findByText('Recibo recusado.')).toBeTruthy();
+  expect(screen.queryByText(/Nada foi salvo/)).toBeNull();
+  expect(r.credentials.value).not.toBeNull();
+  fireEvent.press(screen.getByTestId('delete-check'));
+  expect(await screen.findByText(/Ainda não há confirmação/)).toBeTruthy();
+  expect(clear).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Voltar sem confirmar/)).toBeNull();
+  expect(screen.queryByTestId('delete-password')).toBeNull();
+  fireEvent.press(screen.getByTestId('delete-check'));
+  await waitFor(() => expect(clear).toHaveBeenCalledTimes(1));
+  const requests = r.calls.filter((c) => c.path === '/user/delete-account');
+  expect(requests).toHaveLength(1);
+  const { receipt } = requests[0]!.body as { receipt: string };
+  expect(write.mock.calls).toEqual([[{ userId, receipt }]]);
+  expect(
+    r.calls
+      .filter((c) => c.path === '/user/deletion-receipt')
+      .map((c) => [c.body, c.authorization]),
+  ).toEqual(Array(3).fill([{ receipt }, null]));
+  expect(r.credentials.value).toBeNull();
+  expect(await screen.findByText('Conta excluída')).toBeTruthy();
+  write.mockRestore();
+  clear.mockRestore();
+});
+
+it('allows discarding malformed receipts only, even if a re-read fails', async () => {
+  const read = jest.spyOn(deletionReceipt, 'read').mockResolvedValue('{');
+  const clear = jest.spyOn(deletionReceipt, 'clear').mockResolvedValue();
+  try {
+    await expect(restoreDeletion()).rejects.toBeInstanceOf(InvalidDeletionReceipt);
+    read.mockRejectedValueOnce(new Error('keychain'));
+    await expect(discardInvalidReceipt()).rejects.toThrow('keychain');
+    expect(clear).not.toHaveBeenCalled();
+    read.mockResolvedValueOnce('{}');
+    await discardInvalidReceipt();
+    expect(clear).toHaveBeenCalledTimes(1);
+  } finally {
+    read.mockRestore();
+    clear.mockRestore();
+  }
 });

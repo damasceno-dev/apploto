@@ -883,3 +883,26 @@ it('an unreadable saved operation blocks new writes until it is read', async () 
   });
   expect(posts()).toHaveLength(1);
 });
+
+it('restores the durable editor after losing its scope before transport', async () => {
+  const { r, wrap, posts } = await setup(lost);
+  render(wrap(<Durable recovered={() => {}} />));
+  await waitFor(() => expect(handle.current?.recovery).toBe('ready'));
+  let recorded = false;
+  await act(async () => {
+    await handle.current!.run(
+      fingerprint,
+      async (key, client) => {
+        recorded = (await operationKeys()).length === 1;
+        r.role('Member');
+        await r.engine.refresh();
+        return send(fingerprint)(key, client);
+      },
+      () => {},
+    );
+  });
+  expect(recorded).toBe(true);
+  expect(r.engine.getSnapshot().branch?.role).toBe('Member');
+  expect(posts()).toHaveLength(0);
+  expect(await operationKeys()).toHaveLength(0);
+});

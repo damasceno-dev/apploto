@@ -1,3 +1,5 @@
+import { isOperationRecord } from '../data/operations';
+import { inOrder } from './in-order';
 import type { SessionEngine } from '../session/engine';
 import { SessionGateError, SessionSupersededError } from '../session/types';
 import { assertDeviceSafe } from './privacy';
@@ -54,6 +56,99 @@ export class ScopedDeviceStore {
           key.startsWith(`loto.operation.v1:${user.userId}:${emailKey}:`),
         ).length,
       };
+    });
+  }
+  /** Review every branch of the UUID, including copies kept under an earlier email hash. */
+  reviewDeletion(userId: string) {
+    return this.exclusive(async () => {
+      const drafts: string[] = [];
+      let blocked = this.operationFlights.size > 0;
+      for (const key of await this.storage.getAllKeys()) {
+        if (key.startsWith(`loto.operation.v1:${userId}:`)) {
+          // A retained financial refusal can be edited. Unknown, unreadable and pending
+          // records (including day commands) still have to be reconciled.
+          try {
+            const operation = JSON.parse((await this.storage.getItem(key)) ?? 'null');
+            if (
+              operation?.userId !== userId ||
+              !isOperationRecord(operation.value) ||
+              operation.value.everUncertain ||
+              operation.value.status === 'pending'
+            )
+              blocked = true;
+          } catch {
+            blocked = true;
+          }
+          continue;
+        }
+        if (!key.startsWith(`loto.draft.v1:${userId}:`)) continue;
+        const record = JSON.parse((await this.storage.getItem(key)) ?? 'null');
+        if (
+          record?.userId !== userId ||
+          !isDeviceDraft(record.value) ||
+          record.value.sent !== undefined
+        )
+          blocked = true;
+        const [, , , , resource] = key.split(':');
+        const [area, form] = (resource ?? '').split('/');
+        const names: Record<string, string> = {
+          'ledger/create': 'Nova transação',
+          'ledger/plan': 'Plano de cheques',
+          'ledger/edit': 'Correção de transação',
+          'ledger/payment': 'Pagamento',
+          'ledger/safe-deposit': 'Depósito no cofre',
+          'admin/client': 'Clientes',
+          'admin/operator': 'Operadores',
+          'admin/invitation': 'Convites',
+          'admin/product': 'Produtos',
+          'admin/account': 'Contas',
+          'admin/type': 'Tipos de transação',
+          'admin/category': 'Categorias',
+          'admin/settings': 'Configurações',
+          'admin/holidays': 'Feriados',
+          'admin/employee': 'Adicionar funcionário',
+          'banking/card-provider': 'Credenciadora',
+          'banking/card-settlement': 'Liquidação de cartões',
+          'banking/fee-evidence': 'Taxas',
+          'banking/statement-identity': 'Extrato bancário',
+          'people/config': 'Configurações de pessoal',
+          'people/hour-bank': 'Banco de horas',
+          'people/statement': 'Demonstrativo',
+          'people/special-draws': 'Sorteios especiais',
+          'day/count': 'Fechamento',
+          day: 'Meu turno',
+          time: 'Ponto',
+          'time-tap': 'Registro de ponto',
+          admin: 'Cadastros',
+          team: 'Equipe',
+          people: 'Gestão de pessoas',
+          banking: 'Movimento bancário',
+          manager: 'Conferência',
+        };
+        drafts.push(names[area + '/' + form] ?? names[area ?? ''] ?? 'Formulário da filial');
+      }
+      if (this.engine.getSnapshot().user?.userId !== userId) throw new SessionSupersededError();
+      return { drafts: drafts.sort(), blocked: blocked || this.operationFlights.size > 0 };
+    });
+  }
+
+  async eraseDeletedUser(userId: string) {
+    await Promise.all(
+      ['loto.workstation', 'loto.shell.navigation', 'loto.report.ledger-account'].map((line) =>
+        inOrder(this.storage, line, async () => undefined),
+      ),
+    );
+    await this.exclusive(async () => {
+      for (const key of await this.storage.getAllKeys()) {
+        const [kind, owner] = key.split(':');
+        if (
+          owner === userId &&
+          /^loto\.(draft|operation|intent|selection|workstation|shell\.navigation|report\.ledger-account)\.v1$/.test(
+            kind ?? '',
+          )
+        )
+          await this.storage.removeItem(key);
+      }
     });
   }
   /** Counts only, including quarantined owners; never exposes another person's input. */
@@ -139,6 +234,40 @@ export class ScopedDeviceStore {
     if (!/^[A-Za-z0-9][A-Za-z0-9:/._-]{0,199}$/.test(resource) || resource.includes('..'))
       throw new RangeError('Invalid storage resource');
     return `loto.${kind}.v1:${scope.userId}:${scope.emailKey}:${scope.branchId}:${resource}`;
+  }
+  // A token-provider refusal can outlive its scope. Only undo this exact attempt,
+  // never an operation or draft a newer visit has written in the meantime.
+  rollbackUnsent(
+    scope: StorageScope,
+    resource: string,
+    attempt: string | null,
+    before: string | null,
+    mark?: string | null,
+  ) {
+    return this.exclusive(async () => {
+      if (attempt) {
+        const operation = this.key('operation', scope, resource);
+        const raw = await this.storage.getItem(operation);
+        if (!raw || JSON.parse(raw)?.value?.key !== attempt) return;
+        if (before === null) await this.storage.removeItem(operation);
+        else await this.storage.setItem(operation, before);
+      }
+      if (!mark) return;
+      const key = this.key('draft', scope, resource);
+      const record = JSON.parse((await this.storage.getItem(key)) ?? 'null');
+      if (
+        record?.v !== 1 ||
+        record.userId !== scope.userId ||
+        record.emailKey !== scope.emailKey ||
+        record.branchId !== scope.branchId ||
+        record.resource !== resource ||
+        !isDeviceDraft(record.value) ||
+        record.value.sent !== mark
+      )
+        return;
+      delete record.value.sent;
+      await this.storage.setItem(key, JSON.stringify(record));
+    });
   }
   /** Serialize read/modify/write and acknowledges; always fail before dispatch on storage error. */
   exclusive<T>(action: () => Promise<T>): Promise<T> {

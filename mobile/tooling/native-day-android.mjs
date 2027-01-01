@@ -157,9 +157,9 @@ function revealDrag(list, down, low, high) {
  * many dumps in a row without the node anywhere in the tree (an optional search for a control that
  * a completed step already removed, such as a saved form's button).
  */
-async function reveal(selector, budget = 60, absentLimit = Infinity) {
-  for (const direction of ['down', 'up'])
-    for (let i = 0, absent = 0; i < budget; i++) {
+async function reveal(selector, budget = 60, absentLimit = Infinity, first = 'DOWN') {
+  for (const direction of first === 'UP' ? ['up', 'down'] : ['down', 'up'])
+    for (let i = 0, previous = '', repeats = 0, absent = 0; i < budget; i++) {
       const list = nodes();
       const hit = find(selector, list);
       if (process.env.DAY_DEBUG)
@@ -172,6 +172,11 @@ async function reveal(selector, budget = 60, absentLimit = Infinity) {
             .join(' '),
         );
       if (hit) return hit;
+      // Reverse after repeated stationary frames at the edge of a scroll view.
+      const frame = list.map((n) => [n['resource-id'], n.text, n.bounds].join('|')).join('\n');
+      repeats = previous === frame ? repeats + 1 : 0;
+      previous = frame;
+      if (repeats >= 4) break;
       const off = list.find((n) => matches(n, selector) && n.box && n.box[3] > n.box[1]);
       absent = off ? 0 : absent + 1;
       if (absent >= absentLimit) break;
@@ -199,10 +204,15 @@ async function waitFor(selector, timeout, visible = true) {
 }
 async function revealPartly(selector, budget = 20) {
   for (const direction of ['down', 'up'])
-    for (let i = 0; i < budget; i++) {
+    for (let i = 0, previous = '', repeats = 0; i < budget; i++) {
       const list = nodes();
       const seen = findPartly(selector, list);
       if (seen) return seen;
+      // Reverse after repeated stationary frames at the edge of a scroll view.
+      const frame = list.map((n) => [n['resource-id'], n.text, n.bounds].join('|')).join('\n');
+      repeats = previous === frame ? repeats + 1 : 0;
+      previous = frame;
+      if (repeats >= 4) break;
       const off = list.find((n) => matches(n, selector) && n.box && n.box[3] > n.box[1]);
       const down = off ? off.box[1] > height / 2 : direction === 'down';
       const low = Math.min(height * 0.82, bottom - 60);
@@ -573,7 +583,7 @@ async function run(list, depth = 0) {
           break;
         }
         case 'scrollUntilVisible': {
-          const hit = await reveal(arg.element, 60, arg.optional ? 6 : Infinity);
+          const hit = await reveal(arg.element, 60, arg.optional ? 6 : Infinity, arg.direction);
           if (!hit && !arg.optional) throw new Error('Not found: ' + label);
           if (!hit) result.status = 'WARNED';
           result.ran = hit ? { seen: elementOf(arg.element, hit) } : { missing: true };

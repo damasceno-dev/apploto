@@ -1,3 +1,4 @@
+import { expiryHint } from './expiry';
 import {
   createApiClient,
   getUserProfile,
@@ -17,7 +18,7 @@ import {
   type ResponseGetCurrentBranchSummaryJson,
 } from '@loto/api';
 import { parseCalendarDate, formatWallDateTime } from '@loto/core';
-import { authPolicy } from '../data/auth-policy.generated';
+import { requestTier } from '../data/request-tier';
 import { isServerId } from './credentials';
 import {
   SessionGateError,
@@ -72,6 +73,7 @@ export class SessionEngine {
   private navigationSuppressed = false;
   private lastNavigationUser: string | null = null;
   private lastNavigationBranch: string | null = null;
+  private observedAt = 0;
   private observedServerMs: number | null = null;
   private snapshot: SessionSnapshot = {
     status: 'starting',
@@ -193,7 +195,18 @@ export class SessionEngine {
   private observe(response: Response) {
     const date = response.headers.get('date');
     const value = date ? Date.parse(date) : NaN;
-    if (Number.isFinite(value)) this.observedServerMs = value;
+    if (Number.isFinite(value)) {
+      this.observedServerMs = value;
+      this.observedAt = this.options.monotonicNow();
+    }
+  }
+  private dueForRenewal(token: string) {
+    const expires = expiryHint(token);
+    const now =
+      this.observedServerMs === null
+        ? Date.now()
+        : this.observedServerMs + Math.max(0, this.options.monotonicNow() - this.observedAt);
+    return expires !== null && expires <= now + 15000;
   }
   private async command<T>(action: () => Promise<T>): Promise<T> {
     if (this.commandActive || this.closing)
@@ -328,6 +341,12 @@ export class SessionEngine {
     this.profileRevision++;
     this.profile = profile;
     this.publish({ user: profile });
+  }
+  async endDeletedAccount(userId: string) {
+    if (this.envelope && this.envelope.user.userId !== userId) return false;
+    this.lastNavigationUser = null;
+    this.lastNavigationBranch = null;
+    return this.endAfterPassword('Conta excluída', this.identityGeneration);
   }
   /** Password changes revoke refresh credentials at the API. Fence authorized UI immediately. */
   async endAfterPassword(recovery: string, identity: number) {
@@ -938,20 +957,7 @@ export class SessionEngine {
     if (url.origin !== base.origin) return null;
     const prefix = base.pathname.replace(/\/$/, '');
     const pathname = url.pathname.slice(prefix.length);
-    const segments = pathname.split('/');
-    return (
-      authPolicy.find(
-        ([m, template]) =>
-          m === method &&
-          template.split('/').length === segments.length &&
-          template
-            .split('/')
-            .every(
-              (part, index) =>
-                part.startsWith('{') || part.toLowerCase() === segments[index]?.toLowerCase(),
-            ),
-      )?.[2] ?? null
-    );
+    return requestTier(method, pathname);
   }
   /** Immutable scope + cancellation fences cover token wait, response headers AND response body. */
   client(): ApiClient {
@@ -974,7 +980,37 @@ export class SessionEngine {
     const token = async (tier: AuthTier, method: string) => {
       guard();
       if (tier === 'anonymous') return null;
-      if (this.renewal) await this.renewal;
+      let renewed = false;
+      if (this.renewal) {
+        renewed = true;
+        if (!(await this.renewal) && method !== 'GET') throw new SessionGateError();
+      } else if (
+        method !== 'GET' &&
+        this.envelope &&
+        this.snapshot.foreground &&
+        this.snapshot.online &&
+        ['branch', 'identity'].includes(this.snapshot.status)
+      ) {
+        const access = tier === 'branch' ? this.envelope.branch?.token : this.envelope.tokens.token;
+        if (access && this.dueForRenewal(access)) {
+          if (!(await this.renewIdentity())) throw new SessionGateError();
+          renewed = true;
+        }
+      }
+      // Returning to the branch during renewal can trigger a focused screen's own
+      // authority check. Let that check settle before evaluating the write gates.
+      if (renewed && tier === 'branch' && method !== 'GET' && this.authorityChecks.size) {
+        guard();
+        await new Promise<void>((resolve) => {
+          const stop = this.subscribe(() => {
+            if (!this.authorityChecks.size || signal.aborted || this.closing) {
+              stop();
+              resolve();
+            }
+          });
+        });
+      }
+      // Renewal rebuilds authority. Check the original scope and all gates again before dispatch.
       guard();
       if (
         !this.envelope ||
