@@ -30,9 +30,12 @@ public class GoLiveImportUseCase(
     GoLiveHistoryStage history,
     GoLivePeopleStage people,
     ISettingsRepository settings,
-    IBranchClock clock)
+    IBranchClock clock,
+    IGoLiveHistoryRepository historyRecords)
 {
-    public const string ToolVersion = "m10-import-1";
+    // Bump whenever the rules deciding what a preview may activate change: a confirmation issued under older rules is stale.
+    // m10-import-2 (2026-12-31): lock over existing work, fiado Tab destination, catalog quarantine, plan root.
+    public const string ToolVersion = "m10-import-2";
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
     private readonly Dictionary<Guid, (string Evidence, AccessSource Source)> sourceCache = new();
@@ -99,7 +102,7 @@ public class GoLiveImportUseCase(
     public Task<ResponseGoLiveImportJson> Map(Guid id, RequestGoLiveMappingJson request, string? key, CancellationToken ct)
     {
         var result = new GoLiveMappingFluentValidation().Validate(request);
-        if (!result.IsValid) throw new OnValidationException(result.Errors.Select(x => x.ErrorMessage).ToList());
+        if (!result.IsValid) throw new OnValidationException(result.Errors.Select(x => x.ErrorMessage).Distinct().Take(20).ToList());
         return runner.Run<object, ResponseGoLiveImportJson>("POST /go-live/imports/{id}/mapping", new { Id = id, Request = request }, key,
             (actor, token) => Task.FromResult<IReadOnlyCollection<Guid>>([actor.BranchId]),
             async (actor, token) =>
@@ -108,20 +111,26 @@ public class GoLiveImportUseCase(
                 if (row.Status == "Activated" || request.ExpectedRevision != row.MappingRevision)
                     throw new ConflictException(ResourcesErrorMessages.GOLIVE_IMPORT_STALE);
                 var source = Source(row);
+                var errors = new List<string>();
                 foreach (var resolution in request.Resolutions)
                 {
-                    if (source.Find(resolution.Table, resolution.SourceId) is null)
-                        throw new OnValidationException([ResourcesErrorMessages.GOLIVE_SOURCE_INVALID]);
-                    if (resolution.SourceTerminalId is { } sourceTerminal)
+                    string RowError(string message) => string.Format(ResourcesErrorMessages.GOLIVE_RESOLUTION_ROW, GoLiveSourceRules.Label(resolution.Table, resolution.SourceId), message);
+                    if (source.Find(resolution.Table, resolution.SourceId) is null) { errors.Add(RowError(ResourcesErrorMessages.GOLIVE_RESOLUTION_UNKNOWN_ROW)); continue; }
+                    if (resolution.SourceTerminalId is { } sourceTerminal
+                        && (resolution.Table != "TblContas" || source.Find("TblContas", sourceTerminal)?["con_tipo"] != "Terminal"
+                            || source.Row("TblContas", resolution.SourceId)["con_tipo"] != "Fiado"))
+                    { errors.Add(RowError(ResourcesErrorMessages.GOLIVE_RESOLUTION_FIADO_PAIR)); continue; }
+                    try
                     {
-                        if (resolution.Table != "TblContas" || source.Find("TblContas", sourceTerminal)?["con_tipo"] != "Terminal"
-                            || source.Row("TblContas", resolution.SourceId)["con_tipo"] != "Fiado")
-                            throw new OnValidationException([ResourcesErrorMessages.GOLIVE_SOURCE_INVALID]);
+                        await ValidateTargets(actor.BranchId, resolution, token);
+                        if (resolution.Table == "TblConfiguracao" && resolution.Action == "LockBoundary")
+                            ValidateSourceLock(resolution, source.Row("TblConfiguracao", resolution.SourceId));
                     }
-                    await ValidateTargets(actor.BranchId, resolution, token);
+                    catch (ServerException error) { errors.AddRange(error.GetErrorMessages.Select(RowError)); }
+                    if (errors.Count >= 20) break;
                 }
-                foreach (var boundary in request.Resolutions.Where(x => x.Table == "TblConfiguracao" && x.Action == "LockBoundary"))
-                    ValidateSourceLock(boundary, source.Row("TblConfiguracao", boundary.SourceId));
+                // Report every refused decision at once (bounded), each naming its record, instead of one generic refusal.
+                if (errors.Count > 0) throw new OnValidationException(errors);
                 row.SourceLockDate = request.Resolutions.Where(x => x.Table == "TblConfiguracao" && x.Action == "LockBoundary" && x.SourceDate.HasValue).Select(x => x.SourceDate).DefaultIfEmpty(null).Max();
                 await Audit(row, actor.UserId, "MappingBefore", row.MappingJson, token);
                 row.MappingJson = JsonSerializer.Serialize(request.Resolutions, Json);
@@ -148,7 +157,16 @@ public class GoLiveImportUseCase(
                 "TblItemRel" => resolution.PayCategoryId.HasValue,
                 _ => false
             };
-            if (!valid) throw new OnValidationException([ResourcesErrorMessages.GOLIVE_IMPORT_UNRESOLVED]);
+            if (!valid) throw new OnValidationException([string.Format(ResourcesErrorMessages.GOLIVE_RESOLUTION_TARGET_MISSING, resolution.Table switch
+            {
+                "TblContas" => "conta da filial ou operador",
+                "TblClientes" => "cliente",
+                "TblTipoCategoria" => "tipo",
+                "TblProduto" => "um produto físico ou um campo de fechamento, não os dois",
+                "TblUsuario" => "operador",
+                "TblItemRel" => "categoria de remuneração",
+                _ => "nenhum destino: este registro só pode ser excluído"
+            })]);
         }
         if (resolution.PayCategoryId is { } categoryId) await people.ValidatePayCategory(branchId, categoryId, ct);
         if (resolution.TerminalId is { } terminalId && await terminals.GetActiveByIdAndBranchIdAsNoTracking(terminalId, branchId, ct) is null)
@@ -158,7 +176,7 @@ public class GoLiveImportUseCase(
         if (resolution.TerminalId is { } terminal && resolution.AccountId is { } mappedAccount)
         {
             var account = await accounts.GetActiveByIdAndBranchIdAsNoTracking(mappedAccount, branchId, ct);
-            if (account?.TerminalId != terminal) throw new OnValidationException([ResourcesErrorMessages.GOLIVE_IMPORT_UNRESOLVED]);
+            if (account?.TerminalId != terminal) throw new OnValidationException([ResourcesErrorMessages.GOLIVE_RESOLUTION_TERMINAL_ACCOUNT]);
         }
         if (resolution.AccountId is { } a && await accounts.GetActiveByIdAndBranchIdAsNoTracking(a, branchId, ct) is null)
             throw new NotFoundException(ResourcesErrorMessages.ACCOUNT_NOT_FOUND);
@@ -169,8 +187,8 @@ public class GoLiveImportUseCase(
         if (resolution.TransactionTypeId is { } t)
         {
             var type = await types.GetActiveByIdAndBranchIdWithCategoryAsNoTracking(t, branchId, ct);
-            if (type is null || type.SystemRole is not null)
-                throw new NotFoundException(ResourcesErrorMessages.TRANSACTION_TYPE_NOT_FOUND);
+            if (type is null) throw new NotFoundException(ResourcesErrorMessages.TRANSACTION_TYPE_NOT_FOUND);
+            if (type.SystemRole is not null) throw new OnValidationException([string.Format(ResourcesErrorMessages.GOLIVE_TYPE_SYSTEM_OWNED, type.Name)]);
         }
     }
 
@@ -234,7 +252,7 @@ public class GoLiveImportUseCase(
                         else
                         {
                             try { await ValidateTargets(actor.BranchId, resolution, token); }
-                            catch (ServerException) { issue.Code = "target-unavailable"; issue.Message = "O destino mudou ou não está ativo nesta filial."; }
+                            catch (ServerException error) { issue.Code = "target-unavailable"; issue.Message = string.Join(" ", error.GetErrorMessages); }
                             if (issue.Code.Length == 0 && GoLivePeopleStage.Supported(resolution))
                             {
                                 try
@@ -250,7 +268,7 @@ public class GoLiveImportUseCase(
                             {
                                 try
                                 {
-                                    await history.Validate(actor.BranchId, resolution, record, token);
+                                    await history.Validate(actor.BranchId, resolution, record, GoLiveHistoryStage.SourceAccountKind(source, record), token);
                                     preview.HistoricalPlan.Add(resolution); preview.SupportedRows++; continue;
                                 }
                                 catch (ServerException error)
@@ -302,17 +320,30 @@ public class GoLiveImportUseCase(
                         preview.Issues.Add(issue);
                     }
                 }
+                // An explicit "unknown history" on a catalog record blocks like it does on an operational row.
+                var operationalTables = new HashSet<string> { "TblLancamentos", "TblEstoque", "TblRegistroPonto", "TblMovimentacaoBancoHoras", "TblRelMensal", "TblLoteriaEspecial", "TblConfiguracao" };
+                foreach (var quarantined in resolutions.Where(x => !operationalTables.Contains(x.Table) && x.Action == "Exclude" && x.ExclusionDisposition == "UnresolvedHistory"))
+                {
+                    preview.QuarantinedRows++;
+                    preview.Issues.Add(new ResponseGoLiveIssueJson { Table = quarantined.Table, SourceId = quarantined.SourceId, Code = "quarantined-history",
+                        Message = string.Format(ResourcesErrorMessages.GOLIVE_CATALOG_QUARANTINED, GoLiveSourceRules.Label(quarantined.Table, quarantined.SourceId)) });
+                }
                 // Preserve cheque plan origins only when every sibling is explicitly reviewed and compatible.
-                var openingRows = source.Tables["TblLancamentos"].Where(x => x["lco_origem"].Length > 0)
-                    .GroupBy(x => x["lco_origem"]);
+                var openingRows = source.Tables["TblLancamentos"].Where(x => GoLiveSourceRules.PlanOrigin(x) is not null)
+                    .GroupBy(x => GoLiveSourceRules.PlanOrigin(x)!);
                 var openingByReference = preview.OpeningPlan.ToDictionary(p => p.SourceReference);
                 var mergedOpenings = new HashSet<RequestGoLiveOpeningJson>();
                 foreach (var group in openingRows)
                 {
-                    var candidates = group.Select(r => openingByReference.GetValueOrDefault(row.SourceDigest[..16] + ":" + r.First().Value)).Where(p => p is not null).Cast<RequestGoLiveOpeningJson>().ToList();
+                    var candidates = OrderPlan(group, group.Key).Select(r => openingByReference.GetValueOrDefault(row.SourceDigest[..16] + ":" + r.First().Value)).Where(p => p is not null).Cast<RequestGoLiveOpeningJson>().ToList();
                     if (candidates.Count == 0) continue;
+                    if (!GoLiveSourceRules.HasPlanRoot(source, group.Key))
+                    {
+                        preview.Issues.Add(new ResponseGoLiveIssueJson { Table = "TblLancamentos", SourceId = group.First().First().Value, Code = "plan-root-missing", Message = string.Format(ResourcesErrorMessages.GOLIVE_PLAN_ROOT_MISSING, group.Key) });
+                        continue;
+                    }
                     var first = candidates[0];
-                    if (!System.Text.RegularExpressions.Regex.IsMatch(group.Key, "^[1-9][0-9]{0,9}$") || !first.IsCheque || candidates.Count != group.Count() || candidates.Count > 120
+                    if (!GoLiveSourceRules.IsValidPlanOrigin(group.Key) || !first.IsCheque || candidates.Count != group.Count() || candidates.Count > 120
                         || candidates.Any(p => !p.IsCheque || p.AccountId != first.AccountId || p.ClientId != first.ClientId || p.RecordedByOperatorId != first.RecordedByOperatorId || p.TransactionTypeId != first.TransactionTypeId || p.AsOfDate != first.AsOfDate))
                     {
                         preview.Issues.Add(new ResponseGoLiveIssueJson { Table = "TblLancamentos", SourceId = group.Key, Code = "opening-plan-conflict", Message = "Revise todas as parcelas da mesma origem, conta, cliente, tipo e data antes da ativação." });
@@ -336,6 +367,8 @@ public class GoLiveImportUseCase(
                 await history.ApplyReviewedComparison(actor.BranchId, source, preview, token);
                 try { await people.ValidatePlan(actor.BranchId, source, preview.HistoricalPlan.Where(GoLivePeopleStage.Supported).ToList(), token); }
                 catch (ServerException error) { preview.Issues.Add(new ResponseGoLiveIssueJson { Code = "people-chain-required", Message = string.Join(" ", error.GetErrorMessages) }); }
+                if (await LockCoversOperations(actor.BranchId, row.SourceLockDate, token) is { } coveredLock)
+                    preview.Issues.Add(new ResponseGoLiveIssueJson { Table = "TblConfiguracao", Code = "source-lock-covers-operations", Message = coveredLock, SourceValue = row.SourceLockDate!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) });
                 preview.CanActivate = preview.Issues.Count == 0 && preview.SupportedRows > 0;
                 await Audit(row, actor.UserId, "Preview", JsonSerializer.Serialize(preview, Json), token);
                 row.PreviewId = preview.Id; row.TargetFingerprint = preview.TargetFingerprint;
@@ -370,15 +403,23 @@ public class GoLiveImportUseCase(
                 if (await imports.Fingerprint(actor.BranchId, token) != request.TargetFingerprint)
                     throw new ConflictException(ResourcesErrorMessages.GOLIVE_IMPORT_STALE);
                 foreach (var resolution in Resolutions(row)) await ValidateTargets(actor.BranchId, resolution, token);
+                // Re-checked under the activation boundary: a lock date may only freeze the imported evidence itself.
+                if (await LockCoversOperations(actor.BranchId, row.SourceLockDate, token) is { } coveredLock)
+                    throw new ConflictException(coveredLock);
                 var ids = new List<Guid>();
                 ids.AddRange(await history.Stage(actor, row, Source(row), preview.HistoricalPlan.Where(GoLiveHistoryStage.Supported).ToList(), token));
                 ids.AddRange(await people.Stage(actor, row, Source(row), preview.HistoricalPlan.Where(GoLivePeopleStage.Supported).ToList(), token));
                 var included = Resolutions(row).Where(x => x.Table == "TblLancamentos" && x.Action is "OpeningFiado" or "OpeningCheque").ToDictionary(x => x.SourceId);
                 var membersByReference = new Dictionary<string, List<RequestGoLiveResolutionJson>>();
-                foreach (var record in Source(row).Tables["TblLancamentos"])
+                var ledgerRows = Source(row).Tables["TblLancamentos"];
+                // Plan members in installment order (the Access root first), matching the opening items built at preview.
+                var ordered = ledgerRows.Where(r => GoLiveSourceRules.PlanOrigin(r) is null)
+                    .Concat(ledgerRows.Where(r => GoLiveSourceRules.PlanOrigin(r) is not null).GroupBy(r => GoLiveSourceRules.PlanOrigin(r)!).SelectMany(g => OrderPlan(g, g.Key)));
+                foreach (var record in ordered)
                 {
                     if (!included.TryGetValue(record.First().Value, out var resolution)) continue;
-                    foreach (var reference in new[] { row.SourceDigest[..16] + ":" + resolution.SourceId, row.SourceDigest[..16] + ":plan:" + record["lco_origem"] })
+                    var planOrigin = GoLiveSourceRules.PlanOrigin(record);
+                    foreach (var reference in planOrigin is null ? new[] { row.SourceDigest[..16] + ":" + resolution.SourceId } : new[] { row.SourceDigest[..16] + ":" + resolution.SourceId, row.SourceDigest[..16] + ":plan:" + planOrigin })
                     {
                         if (!membersByReference.TryGetValue(reference, out var members)) membersByReference[reference] = members = [];
                         members.Add(resolution);
@@ -433,6 +474,20 @@ public class GoLiveImportUseCase(
             }, ct, coordinatePeople: true);
     }
 
+    /// <summary>Installments of one Access plan with the root (lco_id equal to the origin) first, then by numeric id.</summary>
+    internal static IEnumerable<Dictionary<string, string>> OrderPlan(IEnumerable<Dictionary<string, string>> members, string origin) =>
+        members.OrderBy(r => r.First().Value == origin ? 0 : 1).ThenBy(r => long.Parse(r.First().Value, CultureInfo.InvariantCulture));
+
+    private async Task<string?> LockCoversOperations(Guid branchId, DateTime? sourceLock, CancellationToken ct)
+    {
+        if (sourceLock is not { } boundary) return null;
+        var setting = await settings.GetByBranchId(branchId, ct);
+        if (setting is not null && setting.LockDate.Date >= boundary.Date) return null;
+        return await historyRecords.HasOperationsThrough(branchId, boundary, ct)
+            ? string.Format(ResourcesErrorMessages.GOLIVE_SOURCE_LOCK_COVERS_OPERATIONS, boundary.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture))
+            : null;
+    }
+
     private static void DescribeSourceExceptions(AccessSource source, List<RequestGoLiveResolutionJson> resolutions, ResponseGoLivePreviewJson preview)
     {
         var tables = source.Tables;
@@ -464,35 +519,87 @@ public class GoLiveImportUseCase(
             preview.ExplainedIssues.Add(new ResponseGoLiveIssueJson { Table = "TblLogExclusao", SourceId = row.First().Value, Code = "readonly-deletion-evidence", Message = "Registro de exclusão preservado somente como evidência; não recria dinheiro nem apaga destinos." });
     }
 
-    private static List<RequestGoLiveResolutionJson> Suggestions(Dictionary<string, List<Dictionary<string, string>>> tables)
+    private async Task<List<RequestGoLiveResolutionJson>> Suggestions(Guid branchId, Dictionary<string, List<Dictionary<string, string>>> tables)
     {
+        const string Provenance = "Sugestão: confirme a interpretação e a evidência antes de salvar.";
         var suggestions = new List<RequestGoLiveResolutionJson>();
+        var branchTypes = await types.ListActiveByBranchIdAsNoTracking(branchId);
+        var branchProducts = await products.ListActiveByBranchIdAsNoTracking(branchId);
+        Guid? ProductFor(string sourceProduct) => GoLiveSourceRules.PhysicalProducts.TryGetValue(sourceProduct, out var name)
+            ? branchProducts.FirstOrDefault(x => x.Name == name)?.Id : null;
+        SessionCloseField? FieldFor(string sourceProduct) => sourceProduct switch
+        { "7" => SessionCloseField.BolaoFee, "12" => SessionCloseField.TerminalReport, "14" => SessionCloseField.SpecialFee, _ => null };
         foreach (var row in tables.GetValueOrDefault("TblEstoque") ?? [])
         {
             var product = row["prod_id"];
             var proposed = new RequestGoLiveResolutionJson { Table = "TblEstoque", SourceId = row["est_id"], Reason = "Sugestão do registro M9.5; confirme a interpretação e a evidência antes de salvar." };
             if (product is "1" or "8" or "9" or "10" or "13")
             { proposed.Action = "Exclude"; proposed.ExclusionDisposition = "KnownIrrelevant"; proposed.Reason = "Sugestão M9.5: slot legado não físico ou diferença histórica preservada como evidência; confirmar exclusão do efeito operacional."; }
-            else if (product is "7" or "12" or "14")
-            { proposed.Action = "SessionField"; proposed.Field = product switch { "7" => SessionCloseField.BolaoFee, "12" => SessionCloseField.TerminalReport, _ => SessionCloseField.SpecialFee }; }
-            else { proposed.Action = "CountedSession"; }
+            else if (FieldFor(product) is { } field) { proposed.Action = "SessionField"; proposed.Field = field; }
+            else { proposed.Action = "CountedSession"; proposed.ProductId = ProductFor(product); }
+            if (GoLiveSourceRules.FloatArtifactCents(row["est_valor"]) is { } cents)
+            { proposed.TargetValue = cents; proposed.Reason = $"Valor gravado pelo Access como {row["est_valor"]} (arredondamento binário de {cents.ToString("0.00", CultureInfo.InvariantCulture)}). {Provenance}"; }
             suggestions.Add(proposed);
         }
+        var categories = (tables.GetValueOrDefault("TblCategoria") ?? []).ToDictionary(x => x["cat_id"], x => x["cat_nome"]);
         foreach (var row in tables.GetValueOrDefault("TblTipoCategoria") ?? [])
-            suggestions.Add(new RequestGoLiveResolutionJson { Table = "TblTipoCategoria", SourceId = row["tipo_id"], Action = "Map", TargetName = row["tipo_nome"], Reason = "Sugestão de correspondência de tipo M9.5; escolha o destino real e confirme categoria e sinal." });
+        {
+            // Only a suggestion with a concrete destination proposes "Map"; otherwise it is an explanation, not a decision.
+            var proposed = new RequestGoLiveResolutionJson { Table = "TblTipoCategoria", SourceId = row["tipo_id"], TargetName = row["tipo_nome"], Reason = "Sugestão de correspondência de tipo M9.5; escolha o destino real e confirme categoria e sinal." };
+            var match = GoLiveSourceRules.TypeSeedKeys.TryGetValue(row["tipo_id"], out var key)
+                ? branchTypes.FirstOrDefault(x => x.SeedKey == key)
+                : branchTypes.FirstOrDefault(x => x.SystemRole is null && x.SeedKey is not null
+                    && string.Equals(x.Name.Trim(), row["tipo_nome"].Trim(), StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(x.Category.Name, categories.GetValueOrDefault(row["id_categoria"]), StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
+            { proposed.Action = "Map"; proposed.TransactionTypeId = match.Id; proposed.Reason = $"Tipo {row["tipo_id"]} do Access corresponde ao tipo padrão \"{match.Name}\" ({match.Category.Name}) do catálogo da filial. {Provenance}"; }
+            else if (branchTypes.Any(x => x.SystemRole is not null && string.Equals(x.Name.Trim(), row["tipo_nome"].Trim(), StringComparison.OrdinalIgnoreCase)))
+                proposed.Reason = "O tipo com este nome é gerado pelo sistema e não recebe histórico. Escolha um tipo comum (crie um, se preciso) ou exclua estes lançamentos.";
+            suggestions.Add(proposed);
+        }
+        foreach (var row in tables.GetValueOrDefault("TblProduto") ?? [])
+        {
+            var id = row["produto_id"];
+            var proposed = new RequestGoLiveResolutionJson { Table = "TblProduto", SourceId = id, Reason = Provenance };
+            if (ProductFor(id) is { } productId) { proposed.Action = "Map"; proposed.ProductId = productId; }
+            else if (FieldFor(id) is { } field) { proposed.Action = "Map"; proposed.Field = field; }
+            else { proposed.Action = "Exclude"; proposed.ExclusionDisposition = "KnownIrrelevant"; proposed.Reason = "Sugestão M9.5: produto do Access sem contagem física (fiado, totais, horas, faltas ou diferença); a evidência fica preservada."; }
+            suggestions.Add(proposed);
+        }
+        foreach (var (fiado, terminal) in GoLiveSourceRules.AccessFiadoPairs(tables.GetValueOrDefault("TblContas") ?? []))
+            suggestions.Add(new RequestGoLiveResolutionJson
+            {
+                Table = "TblContas", SourceId = fiado, Action = "Map", SourceTerminalId = terminal,
+                Reason = $"O Access liga esta conta Fiado ao caixa {terminal} pelo nome (regra idFiado: \"<caixa>_Fiado\"). Escolha a conta Fiado de destino e confirme."
+            });
+        var accountTypes = (tables.GetValueOrDefault("TblContas") ?? []).ToDictionary(x => x["con_id"], x => x["con_tipo"]);
+        foreach (var row in tables.GetValueOrDefault("TblLancamentos") ?? [])
+        {
+            var onFiado = accountTypes.GetValueOrDefault(row["id_conta"]) == "Fiado";
+            var cents = GoLiveSourceRules.FloatArtifactCents(row["lco_valor"]);
+            if (!onFiado && cents is null) continue;
+            var proposed = new RequestGoLiveResolutionJson { Table = "TblLancamentos", SourceId = row["lco_id"], Reason = Provenance };
+            if (onFiado && row["id_tipo"] == "2" && row["lco_sinal"] == "Negativo")
+            { proposed.Action = "ImportedDebt"; proposed.Reason = "Venda fiado do Access (id_tipo 2 na conta Fiado): entra como dívida histórica do cliente; os pagamentos são lançamentos separados. " + Provenance; }
+            else if (onFiado && row["lco_sinal"] == "Positivo")
+            { proposed.Action = "Transaction"; proposed.Reason = "Pagamento de fiado do Access (Positivo na conta Fiado): entra como lançamento histórico que abate a dívida do cliente. " + Provenance; }
+            if (cents is { } value)
+            { proposed.TargetValue = value; proposed.Reason = $"Valor gravado pelo Access como {row["lco_valor"]} (arredondamento binário de {value.ToString("0.00", CultureInfo.InvariantCulture)}). " + proposed.Reason; }
+            suggestions.Add(proposed);
+        }
         return suggestions;
     }
 
     private void ValidateSourceLock(RequestGoLiveResolutionJson resolution, Dictionary<string, string> source)
     {
         if (!resolution.HistoryComplete || resolution.SourceDate is { } chosen && (chosen.TimeOfDay != TimeSpan.Zero || chosen > clock.LocalBusinessDate(clock.UtcNow())))
-            throw new OnValidationException([ResourcesErrorMessages.GOLIVE_IMPORT_UNRESOLVED]);
+            throw new OnValidationException([ResourcesErrorMessages.GOLIVE_RESOLUTION_LOCK]);
         if (!string.IsNullOrEmpty(source["conf_dtfechamento"]))
         {
             var original = GoLiveHistoryStage.Date(source["conf_dtfechamento"]);
-            if (resolution.SourceDate is null || resolution.SourceDate != original) throw new OnValidationException([ResourcesErrorMessages.GOLIVE_IMPORT_UNRESOLVED]);
+            if (resolution.SourceDate is null || resolution.SourceDate != original) throw new OnValidationException([ResourcesErrorMessages.GOLIVE_RESOLUTION_LOCK]);
         }
-        else if (resolution.SourceDate is not null) throw new OnValidationException([ResourcesErrorMessages.GOLIVE_IMPORT_UNRESOLVED]);
+        else if (resolution.SourceDate is not null) throw new OnValidationException([ResourcesErrorMessages.GOLIVE_RESOLUTION_LOCK]);
     }
 
     private static RequestGoLiveResolutionJson ResolveReferences(RequestGoLiveResolutionJson original, Dictionary<string, string> record, Dictionary<(string Table, string SourceId), RequestGoLiveResolutionJson> lookup)
@@ -500,8 +607,9 @@ public class GoLiveImportUseCase(
         var row = JsonSerializer.Deserialize<RequestGoLiveResolutionJson>(JsonSerializer.Serialize(original, Json), Json)!;
         RequestGoLiveResolutionJson? Reference(string table, string? id) => id is not null && lookup.TryGetValue((table, id), out var mapped) && mapped.Action == "Map" ? mapped : null;
         var account = Reference("TblContas", record.GetValueOrDefault("id_conta") ?? record.GetValueOrDefault("con_id") ?? record.GetValueOrDefault("rel_idconta"));
-        row.AccountId ??= account?.AccountId;
-        row.TerminalId ??= account?.TerminalId;
+        // The physical terminal belongs to the source cashbox's account: inherit it only with that account, never onto an
+        // explicitly chosen destination such as the cofre of an opening cheque.
+        if (row.AccountId is null) { row.AccountId = account?.AccountId; row.TerminalId ??= account?.TerminalId; }
         row.ProductId ??= Reference("TblProduto", record.GetValueOrDefault("prod_id"))?.ProductId;
         row.Field ??= Reference("TblProduto", record.GetValueOrDefault("prod_id"))?.Field;
         row.ClientId ??= Reference("TblClientes", record.GetValueOrDefault("id_cliente"))?.ClientId;
@@ -552,7 +660,7 @@ public class GoLiveImportUseCase(
             MappingRevision = row.MappingRevision,
             PreviewId = row.PreviewId,
             TargetFingerprint = row.TargetFingerprint,
-            Suggestions = detail ? Suggestions(tables) : [],
+            Suggestions = detail ? await Suggestions(row.BranchId, tables) : [],
             Resolutions = detail ? Resolutions(row) : [],
             Tables = tables,
             Preview = detail && row.PreviewJson is not null ? JsonSerializer.Deserialize<ResponseGoLivePreviewJson>(row.PreviewJson, Json) : null,
@@ -567,16 +675,24 @@ public class GoLiveMappingFluentValidation : AbstractValidator<RequestGoLiveMapp
     public GoLiveMappingFluentValidation()
     {
         RuleFor(x => x.ExpectedRevision).GreaterThanOrEqualTo(0).WithMessage(ResourcesErrorMessages.GOLIVE_IMPORT_STALE);
-        RuleFor(x => x.Resolutions).NotNull().Must(x => x is not null && x.All(r => r is not null) && x.Count <= AccessSourceReader.MaxRows
-            && x.Select(r => (r.Table, r.SourceId)).Distinct().Count() == x.Count).WithMessage(ResourcesErrorMessages.GOLIVE_SOURCE_INVALID);
-        RuleForEach(x => x.Resolutions).SetValidator(new GoLiveResolutionFluentValidation());
+        RuleFor(x => x.Resolutions).NotNull().Must(x => x is not null && x.All(r => r is not null) && x.Count <= AccessSourceReader.MaxRows)
+            .WithMessage(ResourcesErrorMessages.GOLIVE_SOURCE_ROW_LIMIT);
+        RuleFor(x => x.Resolutions).Must(x => x is null || x.Where(r => r is not null).Select(r => (r.Table, r.SourceId)).Distinct().Count() == x.Count(r => r is not null))
+            .WithMessage(x => string.Format(ResourcesErrorMessages.GOLIVE_RESOLUTION_DUPLICATE,
+                x.Resolutions.Where(r => r is not null).GroupBy(r => (r.Table, r.SourceId)).Where(g => g.Count() > 1).Select(g => GoLiveSourceRules.Label(g.Key.Table, g.Key.SourceId)).FirstOrDefault()));
+        RuleForEach(x => x.Resolutions).SetValidator(new GoLiveResolutionFluentValidation()).When(x => x.Resolutions is not null && x.Resolutions.All(r => r is not null));
     }
 }
 
 public class GoLiveResolutionFluentValidation : AbstractValidator<RequestGoLiveResolutionJson>
 {
+    private static string Row(RequestGoLiveResolutionJson x, string message) =>
+        string.Format(ResourcesErrorMessages.GOLIVE_RESOLUTION_ROW, GoLiveSourceRules.Label(x.Table ?? string.Empty, x.SourceId ?? string.Empty), message);
+
     public GoLiveResolutionFluentValidation()
     {
+        RuleFor(x => x.Table).NotEmpty().MaximumLength(80).WithMessage(ResourcesErrorMessages.GOLIVE_SOURCE_INVALID);
+        RuleFor(x => x.SourceId).NotEmpty().MaximumLength(30).WithMessage(ResourcesErrorMessages.GOLIVE_SOURCE_INVALID);
         RuleFor(x=>x).Must(x=>x.Table switch {
             "TblLancamentos"=>x.Action is "Transaction" or "ImportedDebt" or "OpeningFiado" or "OpeningCheque" or "Exclude",
             "TblEstoque"=>x.Action is "CountedSession" or "SessionField" or "Exclude",
@@ -587,18 +703,18 @@ public class GoLiveResolutionFluentValidation : AbstractValidator<RequestGoLiveR
             "TblConfiguracao"=>x.Action=="LockBoundary",
             "TblContas" or "TblClientes" or "TblTipoCategoria" or "TblProduto" or "TblUsuario" or "TblItemRel"=>x.Action is "Map" or "Exclude",
             _=>x.Action=="Exclude"
-        }).WithMessage(ResourcesErrorMessages.GOLIVE_SOURCE_INVALID);
-        RuleFor(x => x.Table).NotEmpty().MaximumLength(80).WithMessage(ResourcesErrorMessages.GOLIVE_SOURCE_INVALID);
-        RuleFor(x => x.SourceId).NotEmpty().MaximumLength(30).WithMessage(ResourcesErrorMessages.GOLIVE_SOURCE_INVALID);
-        RuleFor(x => x.Action).Must(x => x is "Exclude" or "Map" or "OpeningFiado" or "OpeningCheque" or "CountedSession" or "Transaction" or "ImportedDebt" or "SessionField" or "PayItem" or "HourOpening" or "HourPayment" or "HourAdjustment" or "Attendance" or "AttendanceEvidence" or "SpecialDraw" or "LockBoundary").WithMessage(ResourcesErrorMessages.GOLIVE_SOURCE_INVALID);
-        RuleFor(x => x.ExclusionDisposition).Must(x => x is "KnownIrrelevant" or "OutsideScope" or "UnresolvedHistory").When(x => x.Action == "Exclude").WithMessage(ResourcesErrorMessages.GOLIVE_SOURCE_INVALID);
-        RuleFor(x => x.Reason).NotEmpty().MaximumLength(1000).WithMessage(ResourcesErrorMessages.GOLIVE_SOURCE_INVALID);
-        RuleFor(x => x.TargetValue).Must(x => x is null || decimal.Abs(x.Value) <= 999999999999.99m && decimal.Round(x.Value, 2) == x).WithMessage(ResourcesErrorMessages.GOLIVE_SOURCE_INVALID);
-        RuleFor(x => x.PayKind).IsInEnum().WithMessage(ResourcesErrorMessages.GOLIVE_SOURCE_INVALID);
-        RuleFor(x => x.AttendanceStatus).IsInEnum().WithMessage(ResourcesErrorMessages.GOLIVE_SOURCE_INVALID);
-        RuleFor(x => x.TargetHours).Must(x => x is null || decimal.Round(x.Value, 4) == x && decimal.Abs(x.Value) <= 99999999m).WithMessage(ResourcesErrorMessages.GOLIVE_SOURCE_INVALID);
-        RuleFor(x => x.Field).IsInEnum().WithMessage(ResourcesErrorMessages.GOLIVE_SOURCE_INVALID);
-        RuleFor(x => x.Year).Must(x => x is null or >= 1 and <= 9999).WithMessage(ResourcesErrorMessages.GOLIVE_SOURCE_INVALID);
+        }).WithMessage(x => Row(x, string.Format(ResourcesErrorMessages.GOLIVE_RESOLUTION_ACTION, x.Action)));
+        RuleFor(x => x.ExclusionDisposition).Must(x => x is "KnownIrrelevant" or "OutsideScope" or "UnresolvedHistory").When(x => x.Action == "Exclude")
+            .WithMessage(x => Row(x, ResourcesErrorMessages.GOLIVE_RESOLUTION_DISPOSITION));
+        RuleFor(x => x.Reason).NotEmpty().MaximumLength(1000).WithMessage(x => Row(x, ResourcesErrorMessages.GOLIVE_RESOLUTION_REASON));
+        RuleFor(x => x.TargetValue).Must(x => x is null || decimal.Abs(x.Value) <= 999999999999.99m && decimal.Round(x.Value, 2) == x)
+            .WithMessage(x => Row(x, ResourcesErrorMessages.GOLIVE_RESOLUTION_VALUE));
+        RuleFor(x => x.PayKind).IsInEnum().WithMessage(x => Row(x, ResourcesErrorMessages.GOLIVE_RESOLUTION_ENUM));
+        RuleFor(x => x.AttendanceStatus).IsInEnum().WithMessage(x => Row(x, ResourcesErrorMessages.GOLIVE_RESOLUTION_ENUM));
+        RuleFor(x => x.TargetHours).Must(x => x is null || decimal.Round(x.Value, 4) == x && decimal.Abs(x.Value) <= 99999999m)
+            .WithMessage(x => Row(x, ResourcesErrorMessages.GOLIVE_RESOLUTION_HOURS));
+        RuleFor(x => x.Field).IsInEnum().WithMessage(x => Row(x, ResourcesErrorMessages.GOLIVE_RESOLUTION_ENUM));
+        RuleFor(x => x.Year).Must(x => x is null or >= 1 and <= 9999).WithMessage(x => Row(x, ResourcesErrorMessages.GOLIVE_RESOLUTION_YEAR));
     }
 }
 
@@ -610,6 +726,7 @@ public class ActivateGoLiveImportFluentValidation : AbstractValidator<RequestAct
         RuleFor(x => x.PreviewId).NotEmpty().WithMessage(ResourcesErrorMessages.GOLIVE_IMPORT_STALE);
         RuleFor(x => x.SourceDigest).Matches("^[0-9a-f]{64}$").WithMessage(ResourcesErrorMessages.GOLIVE_IMPORT_STALE);
         RuleFor(x => x.TargetFingerprint).Matches("^[0-9a-f]{64}$").WithMessage(ResourcesErrorMessages.GOLIVE_IMPORT_STALE);
-        RuleFor(x => x.DryRunVersion).Equal(GoLiveImportUseCase.ToolVersion).WithMessage(ResourcesErrorMessages.GOLIVE_IMPORT_STALE);
+        // The version itself is compared in the use case, after an exact retry has had the chance to replay its stored result.
+        RuleFor(x => x.DryRunVersion).NotEmpty().WithMessage(ResourcesErrorMessages.GOLIVE_IMPORT_STALE);
     }
 }

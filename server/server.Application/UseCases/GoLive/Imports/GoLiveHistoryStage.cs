@@ -32,59 +32,71 @@ public class GoLiveHistoryStage(
     internal static bool Supported(RequestGoLiveResolutionJson r) =>
         r.Table == "TblEstoque" && r.Action is "CountedSession" or "SessionField" || r.Table == "TblLancamentos" && r.Action is "Transaction" or "ImportedDebt";
 
-    internal async Task Validate(Guid branchId, RequestGoLiveResolutionJson resolution, Dictionary<string, string> source, CancellationToken ct)
+    internal async Task Validate(Guid branchId, RequestGoLiveResolutionJson resolution, Dictionary<string, string> source, string? sourceAccountKind, CancellationToken ct)
     {
         NormalizeIntervals(resolution);
-        var account = await accounts.GetActiveByIdAndBranchIdAsNoTracking(resolution.AccountId ?? Guid.Empty, branchId, ct)
-            ?? throw new NotFoundException(ResourcesErrorMessages.ACCOUNT_NOT_FOUND);
-        var op = await operators.GetActiveByIdAndBranchIdAsNoTracking(resolution.OperatorId ?? Guid.Empty, branchId, ct)
-            ?? throw new NotFoundException(ResourcesErrorMessages.OPERATOR_NOT_FOUND);
+        var account = resolution.AccountId is { } accountId ? await accounts.GetActiveByIdAndBranchIdAsNoTracking(accountId, branchId, ct) : null;
+        if (account is null) Fail(ResourcesErrorMessages.GOLIVE_ROW_ACCOUNT_REQUIRED);
+        if (resolution.OperatorId is not { } operatorId || await operators.GetActiveByIdAndBranchIdAsNoTracking(operatorId, branchId, ct) is null)
+            Fail(ResourcesErrorMessages.GOLIVE_ROW_OPERATOR_REQUIRED);
         var date = Date(source[resolution.Table == "TblEstoque" ? "est_data" : "lco_data"]);
-        if (date > clock.LocalBusinessDate(clock.UtcNow())) Invalid();
+        if (date > clock.LocalBusinessDate(clock.UtcNow())) Fail(ResourcesErrorMessages.GOLIVE_ROW_FUTURE_DATE);
         await locks.EnsureNotLocked(branchId, date, ResourcesErrorMessages.TRANSACTION_DATE_LOCKED, ct);
         var value = Value(resolution, source[resolution.Table == "TblEstoque" ? "est_valor" : "lco_valor"]);
         if (resolution.Action == "SessionField")
         {
-            if (account.Type != AccountType.Terminal || resolution.Sequence is null or < 1 || resolution.Field is null
-                || !Enum.IsDefined(resolution.Field.Value) || resolution.Field != SessionCloseField.TerminalReport && value < 0)
-                Invalid();
+            if (account!.Type != AccountType.Terminal) Fail(ResourcesErrorMessages.GOLIVE_ROW_TERMINAL_ACCOUNT);
+            if (resolution.Sequence is null or < 1) Fail(ResourcesErrorMessages.GOLIVE_ROW_SEQUENCE_REQUIRED);
+            if (resolution.Field is null || !Enum.IsDefined(resolution.Field.Value)) Fail(ResourcesErrorMessages.GOLIVE_ROW_FIELD_REQUIRED);
+            if (resolution.Field != SessionCloseField.TerminalReport && value < 0) Fail(ResourcesErrorMessages.GOLIVE_ROW_NEGATIVE_VALUE);
         }
         else if (resolution.Action == "CountedSession")
         {
-            if (account.Type != AccountType.Terminal || resolution.TerminalId is null || resolution.TerminalId != account.TerminalId
-                || resolution.Sequence is null or < 1 || !resolution.HistoryComplete
-                || resolution.StartsAt is not { Kind: DateTimeKind.Utc } start || resolution.EndsAt is not { Kind: DateTimeKind.Utc } end
+            if (account!.Type != AccountType.Terminal) Fail(ResourcesErrorMessages.GOLIVE_ROW_TERMINAL_ACCOUNT);
+            if (resolution.TerminalId is null || resolution.TerminalId != account.TerminalId) Fail(ResourcesErrorMessages.GOLIVE_ROW_TERMINAL_REQUIRED);
+            if (resolution.Sequence is null or < 1) Fail(ResourcesErrorMessages.GOLIVE_ROW_SEQUENCE_REQUIRED);
+            if (!resolution.HistoryComplete) Fail(ResourcesErrorMessages.GOLIVE_ROW_HISTORY_CONFIRMATION);
+            if (resolution.StartsAt is not { Kind: DateTimeKind.Utc } start || resolution.EndsAt is not { Kind: DateTimeKind.Utc } end
                 || end <= start || end > clock.UtcNow() || clock.LocalBusinessDate(start) != date || clock.LocalBusinessDate(end.AddTicks(-1)) != date)
-                Invalid();
-            if (await history.HasCashboxHistory(branchId, account.Id, ct)) throw new ConflictException(ResourcesErrorMessages.GOLIVE_IMPORT_STALE);
+                Fail(ResourcesErrorMessages.GOLIVE_ROW_SESSION_WINDOW);
+            if (await history.HasCashboxHistory(branchId, account.Id, ct)) Fail(ResourcesErrorMessages.GOLIVE_ROW_CASHBOX_HAS_HISTORY, conflict: true);
             var product = await products.GetActiveByIdAndBranchIdAsNoTracking(resolution.ProductId ?? Guid.Empty, branchId);
-            if (source["prod_id"] is "1" or "7" or "8" or "9" or "10" or "12" or "13" or "14") Invalid();
-            if (product is null || product.Name == "Diferença Caixa" || value < 0) Invalid();
+            if (source["prod_id"] is "1" or "7" or "8" or "9" or "10" or "12" or "13" or "14" || product is null || product.Name == "Diferença Caixa")
+                Fail(ResourcesErrorMessages.GOLIVE_ROW_PRODUCT_NOT_PHYSICAL);
+            if (value < 0) Fail(ResourcesErrorMessages.GOLIVE_ROW_NEGATIVE_VALUE);
         }
         else
         {
-            if (!resolution.HistoryComplete || source["lco_status"].Length > 0
-                || source["lco_origem"].Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(source["lco_origem"], "^[1-9][0-9]{0,9}$")) Invalid();
-            if (value <= 0 || source["lco_sinal"] is not "Positivo" and not "Negativo") Invalid();
+            if (!resolution.HistoryComplete) Fail(ResourcesErrorMessages.GOLIVE_ROW_HISTORY_CONFIRMATION);
+            if (source["lco_status"].Length > 0) Fail(ResourcesErrorMessages.GOLIVE_ROW_SOURCE_STATUS);
+            if (GoLiveSourceRules.PlanOrigin(source) is { } plan && !GoLiveSourceRules.IsValidPlanOrigin(plan)) Fail(ResourcesErrorMessages.GOLIVE_ROW_PLAN_ORIGIN);
+            if (value <= 0 || source["lco_sinal"] is not "Positivo" and not "Negativo") Fail(ResourcesErrorMessages.GOLIVE_ROW_VALUE_SIGN);
             var type = await types.GetActiveByIdAndBranchIdWithCategoryAsNoTracking(resolution.TransactionTypeId ?? Guid.Empty, branchId, ct);
             if (type is null || type.SystemRole is not null || !type.Category.Active
-                || type.Category.DefaultDirection != (source["lco_sinal"] == "Positivo" ? Direction.In : Direction.Out)) Invalid();
-            if (resolution.ClientId is { } clientId && await clients.GetActiveByIdAndBranchIdAsNoTracking(clientId, branchId, ct) is null) Invalid();
+                || type.Category.DefaultDirection != (source["lco_sinal"] == "Positivo" ? Direction.In : Direction.Out))
+                Fail(string.Format(ResourcesErrorMessages.GOLIVE_ROW_TYPE_DIRECTION, source["lco_sinal"]));
+            if (resolution.ClientId is { } clientId && await clients.GetActiveByIdAndBranchIdAsNoTracking(clientId, branchId, ct) is null)
+                Fail(ResourcesErrorMessages.GOLIVE_ROW_CLIENT_INACTIVE);
+            // A fiado movement only nets the client's balance on a Tab with that client; anywhere else it would vanish from it.
+            if ((sourceAccountKind == "Fiado" || type!.RequiresTabAccountAndClient) && (account!.Type != AccountType.Tab || resolution.ClientId is null))
+                Fail(ResourcesErrorMessages.GOLIVE_ROW_TAB_REQUIRED);
             if (resolution.Action == "ImportedDebt")
             {
-                if (await openings.Exists(branchId, $"fiado:{account.Id}:{resolution.ClientId}", ct)) throw new ConflictException(ResourcesErrorMessages.GOLIVE_OPENING_EXISTS);
+                if (await openings.Exists(branchId, $"fiado:{account!.Id}:{resolution.ClientId}", ct)) throw new ConflictException(ResourcesErrorMessages.GOLIVE_OPENING_EXISTS);
                 if (type!.FinancialClass != FinancialClass.CaixaAndClientMoney || type.MonthlyFinancialRole != MonthlyFinancialRole.None || type.SettlementInstrument != SettlementInstrument.None || type.FiadoPaymentKind is not null
                     || source["id_tipo"] != "2" || account.Type != AccountType.Tab || resolution.ClientId is null
-                    || !type!.RequiresTabAccountAndClient || type.Category.DefaultDirection != Direction.Out) Invalid();
+                    || !type.RequiresTabAccountAndClient || type.Category.DefaultDirection != Direction.Out)
+                    Fail(ResourcesErrorMessages.GOLIVE_ROW_IMPORTED_DEBT);
             }
-            else if (source["id_tipo"] == "2" || type!.RequiresTabAccountAndClient && resolution.ClientId is null) Invalid();
-            if (account.Type == AccountType.Terminal && resolution.Sequence is null) Invalid();
+            else if (source["id_tipo"] == "2") Fail(ResourcesErrorMessages.GOLIVE_ROW_FIADO_SALE_ACTION);
+            else if (type!.RequiresTabAccountAndClient && resolution.ClientId is null) Fail(ResourcesErrorMessages.GOLIVE_ROW_CLIENT_REQUIRED);
+            if (account!.Type == AccountType.Terminal && resolution.Sequence is null) Fail(ResourcesErrorMessages.GOLIVE_ROW_SEQUENCE_REQUIRED);
             _ = Date(source["lco_vencimento"]);
             if (source["lco_data_pagamento"].Length > 0)
             {
                 _ = PaidInstant(source["lco_data_pagamento"]);
                 var paid = Date(source["lco_data_pagamento"]);
-                if (paid < date || paid > clock.LocalBusinessDate(clock.UtcNow())) Invalid();
+                if (paid < date || paid > clock.LocalBusinessDate(clock.UtcNow())) Fail(ResourcesErrorMessages.GOLIVE_ROW_PAID_DATE);
             }
         }
     }
@@ -100,7 +112,7 @@ public class GoLiveHistoryStage(
         await readLocks.TransactionTypes(actor.BranchId, plan.Where(r => r.TransactionTypeId.HasValue).Select(r => r.TransactionTypeId!.Value).Distinct().Order().ToList(), ct);
         await readLocks.Clients(actor.BranchId, plan.Where(r => r.ClientId.HasValue).Select(r => r.ClientId!.Value).Distinct().Order().ToList(), ct);
         await readLocks.Operators(actor.BranchId, plan.Where(r => r.OperatorId.HasValue).Select(r => r.OperatorId!.Value).Distinct().Order().ToList(), ct);
-        foreach (var resolution in plan) await Validate(actor.BranchId, resolution, Row(source, resolution), ct);
+        foreach (var resolution in plan) await Validate(actor.BranchId, resolution, Row(source, resolution), SourceAccountKind(source, Row(source, resolution)), ct);
         var ids = new List<Guid>();
         var sessions = new Dictionary<(Guid AccountId, int Sequence), DailyClose>();
         foreach (var group in plan.Where(r => r.Action == "CountedSession").GroupBy(r => (AccountId: r.AccountId!.Value, Sequence: r.Sequence!.Value)).OrderBy(g => g.Key.AccountId).ThenBy(g => g.Key.Sequence))
@@ -200,11 +212,13 @@ public class GoLiveHistoryStage(
             await Register(actor, import, field, slot.Id, "SessionField", ct);
             ids.Add(slot.Id);
         }
-        var planOrigins = plan.Where(r => r.Table == "TblLancamentos").Select(r => Row(source, r)["lco_origem"])
-            .Where(x => x.Length > 0).Distinct().ToDictionary(x => x, _ => Guid.NewGuid());
-        var usedOrigins = new HashSet<string>();
+        var planOrigins = plan.Where(r => r.Table == "TblLancamentos").Select(r => GoLiveSourceRules.PlanOrigin(Row(source, r)))
+            .OfType<string>().Distinct().ToDictionary(x => x, _ => Guid.NewGuid());
         var pendingEvents = new List<(Transaction Row, DateTime Paid, DateTime PaidUtc, SettlementInstrument Instrument, bool Tab)>();
-        foreach (var resolution in plan.Where(r => r.Table == "TblLancamentos").OrderBy(r => Date(Row(source, r)["lco_data"])).ThenBy(r => r.SourceId, StringComparer.Ordinal))
+        // Numeric source order, and the Access root of each plan before its other installments.
+        foreach (var resolution in plan.Where(r => r.Table == "TblLancamentos").OrderBy(r => Date(Row(source, r)["lco_data"]))
+                     .ThenBy(r => GoLiveSourceRules.PlanOrigin(Row(source, r)) is { } o && o != r.SourceId ? 1 : 0)
+                     .ThenBy(r => long.Parse(r.SourceId, CultureInfo.InvariantCulture)))
         {
             var evidence = Row(source, resolution);
             var account = (await accounts.GetActiveByIdAndBranchIdAsNoTracking(resolution.AccountId!.Value, actor.BranchId, ct))!;
@@ -217,9 +231,10 @@ public class GoLiveHistoryStage(
                 sessionId = session!.Id;
                 session.LedgerRevision++;
             }
-            var originKey = evidence["lco_origem"];
-            Guid? origin = originKey.Length > 0 ? planOrigins[originKey] : null;
-            var rowId = origin is { } planRoot && usedOrigins.Add(originKey) ? planRoot : Guid.NewGuid();
+            var originKey = GoLiveSourceRules.PlanOrigin(evidence);
+            Guid? origin = originKey is null ? null : planOrigins[originKey];
+            // The application root is the transaction of the source row whose own id is the plan origin.
+            var rowId = origin is { } planRoot && resolution.SourceId == originKey ? planRoot : Guid.NewGuid();
             var row = new Transaction
             {
                 Id = rowId,
@@ -270,7 +285,7 @@ public class GoLiveHistoryStage(
     {
         var groups = preview.HistoricalPlan.Where(r => r.Action == "CountedSession").GroupBy(r => (r.AccountId, r.Sequence)).ToList();
         var countedBySession = groups.ToDictionary(g => g.Key, g => g.First());
-        var originCounts = source.Tables["TblLancamentos"].ToLookup(r => r["lco_origem"]);
+        var originCounts = source.Tables["TblLancamentos"].Where(r => GoLiveSourceRules.PlanOrigin(r) is not null).ToLookup(r => GoLiveSourceRules.PlanOrigin(r)!);
         var movementsBySession = preview.HistoricalPlan.Where(r => r.Table == "TblLancamentos").ToLookup(r => (r.AccountId, r.Sequence));
         var validSessions = new HashSet<(Guid?, int?, DateTime)>();
         foreach (var account in groups.GroupBy(g => g.Key.AccountId))
@@ -290,9 +305,14 @@ public class GoLiveHistoryStage(
         }
         foreach (var duplicate in preview.HistoricalPlan.Where(r => r.Action == "SessionField").GroupBy(r => (r.AccountId, r.Sequence, r.Field)).Where(g => g.Count() > 1))
             preview.Issues.Add(new ResponseGoLiveIssueJson { Code = "duplicate-field-effect", Message = "Cada relatório ou taxa pode ter apenas um efeito por turno." });
-        foreach (var origin in preview.HistoricalPlan.Where(r => r.Table == "TblLancamentos" && Row(source, r)["lco_origem"].Length > 0).GroupBy(r => Row(source, r)["lco_origem"]))
+        foreach (var origin in preview.HistoricalPlan.Where(r => r.Table == "TblLancamentos" && GoLiveSourceRules.PlanOrigin(Row(source, r)) is not null).GroupBy(r => GoLiveSourceRules.PlanOrigin(Row(source, r))!))
         {
             var first = origin.First();
+            if (!GoLiveSourceRules.HasPlanRoot(source, origin.Key))
+            {
+                preview.Issues.Add(new ResponseGoLiveIssueJson { Table = "TblLancamentos", SourceId = first.SourceId, Code = "plan-root-missing", Message = string.Format(ResourcesErrorMessages.GOLIVE_PLAN_ROOT_MISSING, origin.Key) });
+                continue;
+            }
             if (origin.Any(r => r.AccountId != first.AccountId || r.ClientId != first.ClientId || r.TransactionTypeId != first.TransactionTypeId || r.Action != first.Action)
                 || originCounts[origin.Key].Count() != origin.Count())
                 preview.Issues.Add(new ResponseGoLiveIssueJson { Table = "TblLancamentos", SourceId = first.SourceId, Code = "plan-origin-conflict", Message = "A origem deve conter todas as parcelas compatíveis; não misture tipos, contas, clientes ou recortes." });
@@ -367,7 +387,7 @@ public class GoLiveHistoryStage(
         if (instant is not { } value) return null;
         if (value.Kind == DateTimeKind.Utc) return value;
         if (value.Kind == DateTimeKind.Local) return value.ToUniversalTime();
-        var zone = TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo");
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(BranchClock.TimeZoneId);
         if (zone.IsInvalidTime(value) || zone.IsAmbiguousTime(value)) Invalid();
         try { return TimeZoneInfo.ConvertTimeToUtc(value, zone); }
         catch (ArgumentException) { Invalid(); throw; }
@@ -390,10 +410,12 @@ public class GoLiveHistoryStage(
             TargetKind = kind
         }, ct);
     private static Dictionary<string, string> Row(AccessSource source, RequestGoLiveResolutionJson r) => source.Row(r.Table, r.SourceId);
+    internal static string? SourceAccountKind(AccessSource source, Dictionary<string, string> record) =>
+        record.TryGetValue("id_conta", out var account) ? source.Find("TblContas", account)?.GetValueOrDefault("con_tipo") : null;
     internal static DateTime Date(string value) => DateTime.TryParseExact(value, ["yyyy/MM/dd H:mm:ss", "yyyy/MM/dd HH:mm:ss"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date.Date : throw new OnValidationException([ResourcesErrorMessages.GOLIVE_SOURCE_DATE_INVALID]);
     internal static decimal Value(RequestGoLiveResolutionJson resolution, string raw)
     {
-        if (!System.Text.RegularExpressions.Regex.IsMatch(raw, "^-?[0-9]{1,12}(?:\\.[0-9]{1,18})?$")) Invalid();
+        if (!System.Text.RegularExpressions.Regex.IsMatch(raw, "^-?[0-9]{1,12}(?:\\.[0-9]{1,18})?$")) Fail(ResourcesErrorMessages.GOLIVE_ROW_INVALID_VALUE);
         if (resolution.TargetValue is null && raw.Contains('.') && raw.Split('.')[1].Skip(2).Any(c => c != '0'))
             throw new OnValidationException([ResourcesErrorMessages.GOLIVE_MONEY_PRECISION_REQUIRED]);
         if (!decimal.TryParse(raw, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value)) Invalid();
@@ -404,4 +426,8 @@ public class GoLiveHistoryStage(
     }
     [System.Diagnostics.CodeAnalysis.DoesNotReturn]
     private static void Invalid() => throw new OnValidationException([ResourcesErrorMessages.GOLIVE_IMPORT_UNRESOLVED]);
+
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    private static void Fail(string message, bool conflict = false) =>
+        throw (conflict ? new ConflictException(message) : new OnValidationException([message]));
 }

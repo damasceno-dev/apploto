@@ -50,22 +50,27 @@ internal static class AccessSourceReader
     // identify a received source before profile-specific headers or decoding are applied.
     internal static string EvidenceDigest(RequestGoLiveImportJson request)
     {
-        if (request.Profile is not "windows" and not "mestre-1.5.0" || request.Encoding is not "cp1252" and not "utf-8-sig"
-            || request.Files is null || request.Files.Count is not 13 and not 19 || request.Files.Any(x => x is null)) Invalid();
+        if (request.Profile is not "windows" and not "mestre-1.5.0" || request.Encoding is not "cp1252" and not "utf-8-sig")
+            Fail(ResourcesErrorMessages.GOLIVE_SOURCE_PROFILE);
+        // Byte identity is profile-independent: either known table count is accepted here, so a repeated source with
+        // another interpretation still reaches the interpretation-conflict check; Read enforces the chosen profile.
+        if (request.Files is null || request.Files.Any(x => x is null) || request.Files.Count is not 13 and not 19)
+            Fail(string.Format(ResourcesErrorMessages.GOLIVE_SOURCE_FILE_COUNT, ProfileLabel(request.Profile), ExpectedCount(request.Profile), request.Files?.Count ?? 0));
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var names = new HashSet<string>(StringComparer.Ordinal);
         var total = 0;
         foreach (var file in request.Files!.OrderBy(x => x.Name, StringComparer.Ordinal))
         {
-            if (file.Name is null || !file.Name.EndsWith(".csv", StringComparison.Ordinal)) Invalid();
+            if (file.Name is null || !file.Name.EndsWith(".csv", StringComparison.Ordinal)
+                || !Schemas.ContainsKey(file.Name[..^4]) || !names.Add(file.Name[..^4]))
+                Fail(string.Format(ResourcesErrorMessages.GOLIVE_SOURCE_FILE_UNKNOWN, file.Name ?? string.Empty, ProfileLabel(request.Profile)));
             var table = file.Name![..^4];
-            if (!Schemas.ContainsKey(table) || !names.Add(table) || file.Base64 is null
-                || file.Base64.Length > (MaxFileBytes + 2) / 3 * 4) Invalid();
+            if (file.Base64 is null || file.Base64.Length > (MaxFileBytes + 2) / 3 * 4) Fail(string.Format(ResourcesErrorMessages.GOLIVE_SOURCE_FILE_SIZE, file.Name));
             byte[] bytes;
             try { bytes = Convert.FromBase64String(file.Base64!); }
-            catch (FormatException) { Invalid(); throw; }
+            catch (FormatException) { Fail(string.Format(ResourcesErrorMessages.GOLIVE_SOURCE_FILE_ENCODING, file.Name)); throw; }
             total = checked(total + bytes.Length);
-            if (bytes.Length > MaxFileBytes || total > MaxTotalBytes) Invalid();
+            if (bytes.Length > MaxFileBytes || total > MaxTotalBytes) Fail(string.Format(ResourcesErrorMessages.GOLIVE_SOURCE_FILE_SIZE, file.Name));
             digest.AppendData(Encoding.UTF8.GetBytes(table + "\0"));
             var length = new byte[8];
             System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(length, bytes.Length);
@@ -77,10 +82,9 @@ internal static class AccessSourceReader
 
     public static AccessSource Read(RequestGoLiveImportJson request, string? evidenceDigest = null)
     {
-        if (request.Profile is not "windows" and not "mestre-1.5.0" || request.Encoding is not "cp1252" and not "utf-8-sig"
-            || request.Files is null || request.Files.Count != (request.Profile == "windows" ? 13 : 19) || request.Files.Any(x => x is null))
-            Invalid();
         evidenceDigest ??= EvidenceDigest(request);
+        if (request.Files.Count != ExpectedCount(request.Profile))
+            Fail(string.Format(ResourcesErrorMessages.GOLIVE_SOURCE_FILE_COUNT, ProfileLabel(request.Profile), ExpectedCount(request.Profile), request.Files.Count));
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         var encoding = request.Encoding == "cp1252" ? Encoding.GetEncoding(1252, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback) : new UTF8Encoding(false, true);
         var expected = Schemas.Keys.Take(request.Profile == "windows" ? 13 : 19).ToHashSet(StringComparer.Ordinal);
@@ -89,39 +93,42 @@ internal static class AccessSourceReader
         var rowCount = 0;
         foreach (var file in request.Files!.OrderBy(x => x.Name, StringComparer.Ordinal))
         {
-            if (file is null || file.Name is null || !file.Name.EndsWith(".csv", StringComparison.Ordinal)) Invalid();
-            var table = file!.Name[..^4];
-            if (!expected.Remove(table) || file.Base64 is null || file.Base64.Length > (MaxFileBytes + 2) / 3 * 4) Invalid();
-            byte[] bytes;
-            try { bytes = Convert.FromBase64String(file.Base64!); }
-            catch (FormatException) { Invalid(); throw; }
-            total = checked(total + bytes.Length);
-            if (bytes.Length > MaxFileBytes || total > MaxTotalBytes) Invalid();
+            var table = file.Name[..^4];
+            if (!expected.Remove(table)) Fail(string.Format(ResourcesErrorMessages.GOLIVE_SOURCE_FILE_UNKNOWN, file.Name, ProfileLabel(request.Profile)));
+            var bytes = Convert.FromBase64String(file.Base64);
             string text;
             try { text = encoding.GetString(bytes).TrimStart('\uFEFF'); }
-            catch (DecoderFallbackException) { Invalid(); throw; }
-            if (text.Any(c => c < 32 && c is not '\r' and not '\n' and not '\t')) Invalid();
-            var records = Csv(text);
+            catch (DecoderFallbackException) { Fail(string.Format(ResourcesErrorMessages.GOLIVE_SOURCE_FILE_ENCODING, file.Name)); throw; }
+            var records = Csv(text, file.Name);
             var header = Schemas[table].Split(' ');
             if (table == "TblRegistroPonto" && request.Profile == "mestre-1.5.0") header = [.. header, "pon_totalMinutos", "pon_saldoMinutos"];
-            if (records.Count == 0 || !records[0].SequenceEqual(header)) Invalid();
+            if (records.Count == 0 || !records[0].SequenceEqual(header))
+                Fail(string.Format(ResourcesErrorMessages.GOLIVE_SOURCE_FILE_HEADER, file.Name, string.Join(",", header)));
             var ids = new HashSet<string>();
             var rows = new List<Dictionary<string, string>>();
+            var line = 1;
             foreach (var cells in records.Skip(1))
             {
-                if (++rowCount > MaxRows || cells.Length != header.Length || !Regex.IsMatch(cells[0], "^[1-9][0-9]{0,9}$") || !ids.Add(cells[0])) Invalid();
+                line++;
+                if (++rowCount > MaxRows) Fail(ResourcesErrorMessages.GOLIVE_SOURCE_ROW_LIMIT);
+                if (cells.Length != header.Length) Row(file.Name, line, ResourcesErrorMessages.GOLIVE_SOURCE_REASON_COLUMNS);
+                if (!Regex.IsMatch(cells[0], "^[1-9][0-9]{0,9}$") || !ids.Add(cells[0])) Row(file.Name, line, ResourcesErrorMessages.GOLIVE_SOURCE_REASON_ID);
                 rows.Add(header.Zip(cells).ToDictionary(x => x.First, x => x.Second));
             }
             tables.Add(table, rows);
         }
-        if (expected.Count != 0) Invalid();
+        foreach (var missing in expected.Order(StringComparer.Ordinal))
+            Fail(string.Format(ResourcesErrorMessages.GOLIVE_SOURCE_FILE_MISSING, missing + ".csv"));
         if (request.Profile == "mestre-1.5.0" && new[] { "TblVersaoBE", "TblVersaoFE" }.Any(table =>
-            tables[table].Count != 1 || tables[table][0][table == "TblVersaoBE" ? "VersaoBE" : "VersaoFE"] != "1.5.0")) Invalid();
+            tables[table].Count != 1 || tables[table][0][table == "TblVersaoBE" ? "VersaoBE" : "VersaoFE"] != "1.5.0"))
+            Fail(ResourcesErrorMessages.GOLIVE_SOURCE_VERSION);
         return new AccessSource(evidenceDigest, tables);
     }
 
-    private static List<string[]> Csv(string text)
+    private static List<string[]> Csv(string text, string file)
     {
+        var line = 1;
+        void Malformed() => Row(file, line, ResourcesErrorMessages.GOLIVE_SOURCE_REASON_CSV);
         var rows = new List<string[]>();
         var cells = new List<string>();
         var value = new StringBuilder();
@@ -136,11 +143,15 @@ internal static class AccessSourceReader
                     if (i + 1 < text.Length && text[i + 1] == '"') { value.Append('"'); i++; }
                     else { quoted = false; closed = true; }
                 }
-                else value.Append(c);
+                else
+                {
+                    if (c < 32 && c is not '\r' and not '\n' and not '\t') Malformed();
+                    value.Append(c);
+                }
             }
             else if (c == '"')
             {
-                if (value.Length != 0 || closed) Invalid();
+                if (value.Length != 0 || closed) Malformed();
                 quoted = true;
             }
             else if (c == ',' || c == '\r' || c == '\n')
@@ -148,23 +159,30 @@ internal static class AccessSourceReader
                 cells.Add(value.ToString()); value.Clear(); closed = false;
                 if (c != ',')
                 {
-                    rows.Add(cells.ToArray()); cells.Clear();
-                    if (rows.Count > MaxRows + 1) Invalid();
+                    rows.Add(cells.ToArray()); cells.Clear(); line++;
+                    if (rows.Count > MaxRows + 1) Fail(ResourcesErrorMessages.GOLIVE_SOURCE_ROW_LIMIT);
                     if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
                 }
             }
             else
             {
-                if (closed) Invalid();
+                if (closed || c < 32 && c != '\t') Malformed();
                 value.Append(c);
             }
-            if (value.Length > 16384 || cells.Count > 30) Invalid();
+            if (value.Length > 16384 || cells.Count > 30) Row(file, line, ResourcesErrorMessages.GOLIVE_SOURCE_REASON_FIELD);
         }
-        if (quoted) Invalid();
+        if (quoted) Malformed();
         if (value.Length > 0 || cells.Count > 0 || closed) { cells.Add(value.ToString()); rows.Add(cells.ToArray()); }
         return rows;
     }
 
+    private static int ExpectedCount(string profile) => profile == "windows" ? 13 : 19;
+    private static string ProfileLabel(string profile) => profile == "windows" ? "Windows" : "Mestre 1.5.0";
+
     [System.Diagnostics.CodeAnalysis.DoesNotReturn]
-    private static void Invalid() => throw new OnValidationException([ResourcesErrorMessages.GOLIVE_SOURCE_INVALID]);
+    private static void Fail(string message) => throw new OnValidationException([message]);
+
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    private static void Row(string file, int line, string reason) =>
+        Fail(string.Format(ResourcesErrorMessages.GOLIVE_SOURCE_FILE_ROW, file, line, reason));
 }

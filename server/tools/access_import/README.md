@@ -44,3 +44,20 @@ opening obligations and the protected Web desk are implemented separately. See
 [the local go-live guide](../../docs/go-live.md) for their exact supported scope,
 source→target map, launch settings and private D4 replay command. This Python
 inspection report remains evidence-only and cannot activate data.
+
+## Synthetic export for training, tests and the demo
+
+`synthetic.py` writes an invented export with the shapes a real lotérica export
+has (`lco_origem = 0` outside cheque plans, fiado sales and payments on the
+cashbox's `<conta>_Fiado` account, a cheque plan and single cheques, a binary
+float value, a test-like row, fiado typed on a cashbox, a cash deposit, counts
+whose recorded difference follows the Access formula, people rows and the
+Access closing date on the last day). The folder must not exist; put it under
+its own parent so the reader and replay accept it:
+
+```sh
+python3 server/tools/access_import/synthetic.py /tmp/loto-exemplo/tables
+python3 server/tools/access_import/synthetic.py /tmp/loto-exemplo-win/tables --profile windows
+```
+
+No name, document or value in it belongs to anyone.

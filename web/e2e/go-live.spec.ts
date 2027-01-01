@@ -72,7 +72,10 @@ test('manager reviews a real CSV import, activates once and resumes at compact w
   await page.getByRole('button', { name: 'Enviar para revisão' }).click();
   await expect(page.getByRole('heading', { name: 'Revisar mapeamento e resolução' })).toBeVisible();
   await page.getByLabel('Filtrar tabela ou pendência').fill('TblLancamentos');
-  await page.getByText('TblLancamentos · registro 1 · Pendente', { exact: true }).click();
+  await page
+    .locator('summary')
+    .filter({ hasText: /^Lançamentos · nº 1 · Pendente/ })
+    .click();
   await page.getByLabel('Destino do registro').selectOption('OpeningFiado');
   await page.getByLabel('Motivo e evidência').fill('Evidência sintética explícita de implantação');
   await page.getByLabel('Conta de destino').selectOption(tab.id);

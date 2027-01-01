@@ -21,7 +21,7 @@ public class AccessReplayTest
         RequestGoLiveImportJsonBuilder.ReplaceTable(request, "TblContas", "1,Box,,,Terminal\n2,Tab,,,Fiado\n");
         RequestGoLiveImportJsonBuilder.ReplaceTable(request, "TblEstoque", "1,2026/11/01 0:00:00,6,100,1,2026/11/01 0:00:00\n2,2026/11/02 0:00:00,6,120,1,2026/11/02 0:00:00\n3,2026/11/02 0:00:00,7,5,1,2026/11/02 0:00:00\n4,2026/11/02 0:00:00,12,-2,1,2026/11/02 0:00:00\n");
         var ledger = "1,2026/11/02 0:00:00,10,1,1,In,,2026/11/02 0:00:00,,1,Positivo,1,,,,2026/11/02 0:00:00\n2,2026/11/02 0:00:00,4,1,1,Out,,2026/11/02 0:00:00,,1,Negativo,1,,,,2026/11/02 0:00:00\n";
-        if (withTab) ledger += "3,2026/11/02 0:00:00,12,2,2,Debt,,2026/11/02 0:00:00,,2,Negativo,1,,,,2026/11/02 0:00:00\n4,2026/11/02 0:00:00,5,2,1,Payment,,2026/11/02 0:00:00,,2,Positivo,1,,,,2026/11/02 0:00:00\n";
+        if (withTab) ledger += "3,2026/11/02 0:00:00,12,2,2,Debt,,2026/11/02 0:00:00,,2,Negativo,1,,,,2026/11/02 0:00:00\n4,2026/11/02 0:00:00,5,2,1,Payment,,2026/11/02 0:00:00,,2,Positivo,1,1,,,2026/11/02 0:00:00\n";
         if (netOutgoing) ledger = ledger.Replace(",10,1,1,In", ",4,1,1,In").Replace(",4,1,1,Out", ",10,1,1,Out");
         RequestGoLiveImportJsonBuilder.ReplaceTable(request, "TblLancamentos", ledger);
         var source = AccessSourceReader.Read(request);
@@ -30,13 +30,60 @@ public class AccessReplayTest
         day.SignedSourceMovements.ShouldBe(netOutgoing ? "-6" : "6");
         day.SourceFeesAndReport.ShouldBe("3");
         day.SourceFiadoDelta.ShouldBe(withTab ? "7" : "0");
-        // Access: 120 + 14 - 100 - 3 + (12 - 5). App: 120 - 100 - (10 - 4 + 3).
+        // Access: 120 + 14 - 100 - 3 + (12 - 5). App: 120 - 100 - (10 - 4 + 3), plus the paired cashbox legs of the
+        // associated Tab (counter sale 12 Out, cash repayment 5 In) when the Tab moved.
         day.AccessDifference.ShouldBe(withTab ? 38m : 31m);
         day.RawAccessDifference.ShouldBe(withTab ? "38" : "31");
-        day.RawAppDifference.ShouldBe(netOutgoing ? "23" : "11");
-        if (withTab) day.AppDifference.ShouldBeNull(); else day.AppDifference.ShouldBe(netOutgoing ? 23m : 11m);
+        var app = (netOutgoing ? 23m : 11m) + (withTab ? 7m : 0m);
+        day.RawAppDifference.ShouldBe(app.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        day.AppDifference.ShouldBe(app);
         day.PositiveRowDifference.ShouldBe(netOutgoing ? 8m : 20m);
-        day.Completeness.ShouldBe(withTab ? "FiadoMethodUnresolved" : "ArithmeticOnlyCustodyUnresolved");
+        day.Completeness.ShouldBe(withTab ? "ArithmeticOnlyCustodyUnresolved;FiadoCounterparts" : "ArithmeticOnlyCustodyUnresolved");
+    }
+
+    [Theory]
+    [InlineData("abc", "Positivo", "1", "InvalidSourceValue")]
+    [InlineData("10", "Outro", "1", "InvalidSourceValue")]
+    [InlineData("10", "Positivo", "", "FiadoMethodUnresolved")]
+    [InlineData("-10", "Positivo", "1", "InvalidSourceValue")]
+    [InlineData("0", "Positivo", "1", "InvalidSourceValue")]
+    [InlineData("10", "Positivo", "1", "ArithmeticOnlyCustodyUnresolved;FiadoCounterparts")]
+    public void Invalid_or_unproved_associated_tab_evidence_never_counts_as_a_matching_day(string amount, string sign, string form, string completeness)
+    {
+        // Two equal counts; the only movement of the day is a payment on the cashbox's own fiado account.
+        var request = RequestGoLiveImportJsonBuilder.BuildWindows();
+        RequestGoLiveImportJsonBuilder.ReplaceTable(request, "TblContas", "1,Box,,,Terminal\n2,Box_Fiado,,,Fiado\n");
+        RequestGoLiveImportJsonBuilder.ReplaceTable(request, "TblEstoque", "1,2026/11/01 0:00:00,6,100,1,2026/11/01 0:00:00\n2,2026/11/02 0:00:00,6,110,1,2026/11/02 0:00:00\n");
+        RequestGoLiveImportJsonBuilder.ReplaceTable(request, "TblLancamentos", $"1,2026/11/02 0:00:00,{amount},3,23,Payment,,2026/11/02 0:00:00,,2,{sign},1,{form},0,,2026/11/02 0:00:00\n");
+        var day = AccessFinancialReplay.Compare(AccessSourceReader.Read(request).Tables, new Dictionary<string, string> { ["2"] = "1" }).Single(x => x.Date == "2026-11-02");
+        day.Completeness.ShouldBe(completeness);
+        if (completeness.StartsWith("Arithmetic"))
+        {
+            day.AccessDifference.ShouldBe(0m);
+            day.AppDifference.ShouldBe(0m);
+        }
+        else
+        {
+            day.AppDifference.ShouldBeNull();
+            if (completeness == "InvalidSourceValue") day.AccessDifference.ShouldBeNull();
+        }
+    }
+
+    [Fact]
+    public void A_fiado_payment_with_another_payment_form_keeps_the_method_unresolved_and_another_cashbox_tab_does_not_block()
+    {
+        var request = RequestGoLiveImportJsonBuilder.BuildWindows();
+        RequestGoLiveImportJsonBuilder.ReplaceTable(request, "TblContas", "1,Box,,,Terminal\n2,Box_Fiado,,,Fiado\n3,Other,,,Terminal\n4,Other_Fiado,,,Fiado\n");
+        RequestGoLiveImportJsonBuilder.ReplaceTable(request, "TblEstoque", "1,2026/11/01 0:00:00,6,100,1,2026/11/01 0:00:00\n2,2026/11/02 0:00:00,6,100,1,2026/11/02 0:00:00\n3,2026/11/01 0:00:00,6,50,3,2026/11/01 0:00:00\n4,2026/11/02 0:00:00,6,55,3,2026/11/02 0:00:00\n");
+        RequestGoLiveImportJsonBuilder.ReplaceTable(request, "TblLancamentos",
+            "1,2026/11/02 0:00:00,5,3,23,Payment,,2026/11/02 0:00:00,,4,Positivo,1,2,0,,2026/11/02 0:00:00\n");
+        var days = AccessFinancialReplay.Compare(AccessSourceReader.Read(request).Tables, new Dictionary<string, string> { ["2"] = "1", ["4"] = "3" });
+        var own = days.Single(x => x.SourceAccountId == "1" && x.Date == "2026-11-02");
+        own.AppDifference.ShouldBe(0m);
+        own.Completeness.ShouldBe("ArithmeticOnlyCustodyUnresolved");
+        var other = days.Single(x => x.SourceAccountId == "3" && x.Date == "2026-11-02");
+        other.AppDifference.ShouldBeNull();
+        other.Completeness.ShouldBe("FiadoMethodUnresolved");
     }
 
     [Theory]
@@ -149,5 +196,22 @@ public class AccessReplayTest
     {
         Should.Throw<OnValidationException>(()=>GoLiveHistoryStage.Value(new RequestGoLiveResolutionJson(),"125.500000000000000001"));
         GoLiveHistoryStage.Value(new RequestGoLiveResolutionJson {TargetValue=125.50m},"125.500000000000000001").ShouldBe(125.50m);
+    }
+
+    [Theory]
+    [InlineData("-10")]
+    [InlineData("0")]
+    public void A_nonpositive_cashbox_movement_is_never_compared_while_a_negative_terminal_report_still_is(string amount)
+    {
+        var request = RequestGoLiveImportJsonBuilder.BuildWindows();
+        RequestGoLiveImportJsonBuilder.ReplaceTable(request, "TblContas", "1,Box,,,Terminal\n");
+        RequestGoLiveImportJsonBuilder.ReplaceTable(request, "TblEstoque", "1,2026/11/01 0:00:00,6,100,1,2026/11/01 0:00:00\n2,2026/11/02 0:00:00,6,95,1,2026/11/02 0:00:00\n3,2026/11/02 0:00:00,12,-5,1,2026/11/02 0:00:00\n");
+        RequestGoLiveImportJsonBuilder.ReplaceTable(request, "TblLancamentos", $"1,2026/11/02 0:00:00,{amount},9,16,PIX,,2026/11/02 0:00:00,,1,Negativo,1,1,0,,2026/11/02 0:00:00\n");
+        var invalid = AccessFinancialReplay.Compare(AccessSourceReader.Read(request).Tables).Single(x => x.Date == "2026-11-02");
+        (invalid.Completeness, invalid.AccessDifference, invalid.AppDifference).ShouldBe(("InvalidSourceValue", (decimal?)null, (decimal?)null));
+        RequestGoLiveImportJsonBuilder.ReplaceTable(request, "TblLancamentos", "");
+        var report = AccessFinancialReplay.Compare(AccessSourceReader.Read(request).Tables).Single(x => x.Date == "2026-11-02");
+        // Negative terminal report (prod 12) is a supported signed slot: 95 - 100 - (-5) = 0.
+        report.AppDifference.ShouldBe(0m);
     }
 }

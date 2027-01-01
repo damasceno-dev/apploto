@@ -27,6 +27,14 @@ import { MoneyInput, blankMoney } from '@/components/ui/money-input';
 import { Notice } from '@/components/ui/notice';
 import { useScopedApiClient } from '@/client/query/scoped-query-provider';
 import { importStatusLabels, Picker, useCommand, useEntities } from './go-live-controls';
+import {
+  BlockingSummary,
+  GroupDecisions,
+  actionLabels,
+  compact,
+  numberShifts,
+  sourceTableLabels,
+} from './go-live-import-groups';
 const sourceActions: Record<string, readonly string[]> = {
   TblLancamentos: ['Transaction', 'ImportedDebt', 'OpeningFiado', 'OpeningCheque', 'Exclude'],
   TblEstoque: ['CountedSession', 'SessionField', 'Exclude'],
@@ -62,6 +70,9 @@ export function ImportEditor({ id, today }: { id: string; today: string }) {
   const [filter, setFilter] = useState(''),
     [page, setPage] = useState(0);
   const [confirmed, setConfirmed] = useState(false);
+  const [dayLimit, setDayLimit] = useState(60);
+  const [planLimit, setPlanLimit] = useState(50);
+  const [issueLimit, setIssueLimit] = useState(20);
   const [rangeTable, setRangeTable] = useState('TblLancamentos');
   const [fromId, setFromId] = useState('');
   const [toId, setToId] = useState('');
@@ -100,12 +111,27 @@ export function ImportEditor({ id, today }: { id: string; today: string }) {
     imported.resolutions.map((item) => [`${item.table}:${item.sourceId}`, item]),
   );
   const combined = { ...saved, ...edits };
-  const change = (key: string, value: RequestGoLiveResolutionJson) => {
-    const next = { ...edits, [key]: value };
+  const remember = (next: Record<string, RequestGoLiveResolutionJson>) => {
     setEdits(next);
-    setDraftFailed(!draft.save({ revision: imported.mappingRevision, edits: next }).ok);
+    setDraftFailed(
+      !draft.save({
+        revision: imported.mappingRevision,
+        edits: Object.fromEntries(Object.entries(next).map(([k, v]) => [k, compact(v)])),
+      }).ok,
+    );
     setConfirmed(false);
   };
+  const change = (key: string, value: RequestGoLiveResolutionJson) =>
+    remember({ ...edits, [key]: value });
+  // Only complete decisions go in bulk: catalog associations and kept-as-evidence slots. Shift, fiado
+  // and value suggestions need custody/operator and are used when their group is decided.
+  const undecided = imported.suggestions.filter(
+    (item) =>
+      !combined[`${item.table}:${item.sourceId}`]?.action &&
+      (item.action === 'Exclude' ||
+        (item.action === 'Map' &&
+          ['TblContas', 'TblTipoCategoria', 'TblProduto'].includes(item.table))),
+  );
   const rangeRows = rows.filter((row) => {
     if (row.table !== rangeTable || row.table === 'TblConfiguracao') return false;
     if (fromId && (!/^\d+$/.test(fromId) || BigInt(row.sourceId) < BigInt(fromId))) return false;
@@ -269,15 +295,45 @@ export function ImportEditor({ id, today }: { id: string; today: string }) {
                 reason: rangeReason,
                 exclusionDisposition: disposition,
               };
-            setEdits(next);
-            setDraftFailed(!draft.save({ revision: imported.mappingRevision, edits: next }).ok);
+            remember(next);
             setRangeConfirmed(false);
-            setConfirmed(false);
           }}
         >
           Aplicar recorte ao rascunho
         </Button>
       </details>
+      <GroupDecisions
+        imported={imported}
+        rows={rows}
+        decided={combined}
+        today={today}
+        disabled={command.busy || imported.status === 'Activated'}
+        operatorOptions={entities.operatorOptions}
+        accountOptions={entities.accountOptions}
+        onApply={(next) => remember({ ...edits, ...next })}
+      />
+      <section className="flex flex-col gap-stack-sm" aria-label="Sugestões do servidor">
+        <p>
+          {undecided.length} cadastros e campos sem decisão têm sugestão do servidor (tipos e
+          produtos padrão, ligação Fiado→caixa do Access, campos do Access sem efeito). Revise antes
+          de aplicar: a sugestão vira rascunho, não decisão salva. As sugestões de turno, fiado e
+          valor com arredondamento binário entram quando você decide o grupo.
+        </p>
+        <Button
+          disabled={undecided.length === 0 || command.busy || imported.status === 'Activated'}
+          onClick={() => {
+            const next = { ...edits };
+            for (const item of undecided)
+              next[`${item.table}:${item.sourceId}`] = compact({
+                ...combined[`${item.table}:${item.sourceId}`],
+                ...compact(item),
+              });
+            remember(next);
+          }}
+        >
+          Aplicar {undecided.length} sugestões ao rascunho
+        </Button>
+      </section>
       <Button
         onClick={() => {
           const file = new Blob(
@@ -334,7 +390,14 @@ export function ImportEditor({ id, today }: { id: string; today: string }) {
           return (
             <details key={key} className="rounded-panel border border-border-default p-4">
               <summary>
-                {table} · registro {sourceId} · {resolution.action || 'Pendente'}
+                {sourceTableLabels[table] ?? table} · nº {sourceId} ·{' '}
+                {resolution.action
+                  ? (actionLabels[resolution.action] ?? resolution.action)
+                  : 'Pendente'}
+                <span className="text-text-muted">
+                  {' '}
+                  ({table} {sourceId})
+                </span>
               </summary>
               <dl className="grid gap-2 medium:grid-cols-2">
                 {Object.entries(record).map(([column, value]) => (
@@ -384,7 +447,7 @@ export function ImportEditor({ id, today }: { id: string; today: string }) {
                     const suggestion = imported.suggestions.find(
                       (x) => x.table === table && x.sourceId === sourceId,
                     )!;
-                    change(key, { ...resolution, ...suggestion });
+                    change(key, { ...resolution, ...compact(suggestion) });
                   }}
                 >
                   Usar sugestão M9.5 para revisar
@@ -689,7 +752,9 @@ export function ImportEditor({ id, today }: { id: string; today: string }) {
               id,
               request: {
                 expectedRevision: imported.mappingRevision,
-                resolutions: Object.values(combined),
+                resolutions: Object.values({ ...combined, ...numberShifts(rows, combined) }).map(
+                  compact,
+                ),
               },
             })
           }
@@ -719,22 +784,45 @@ export function ImportEditor({ id, today }: { id: string; today: string }) {
             <summary>
               Exceções explicadas e exclusões revisadas ({imported.preview.explainedIssues.length})
             </summary>
-            {imported.preview.explainedIssues.map((issue, index) => (
-              <p key={index}>
-                {issue.table} · {issue.sourceId}: {issue.message}
-                {issue.sourceValue && ` · origem: ${issue.sourceValue}`}
+            {Object.entries(
+              imported.preview.explainedIssues.reduce<Record<string, number>>((acc, issue) => {
+                acc[issue.message] = (acc[issue.message] ?? 0) + 1;
+                return acc;
+              }, {}),
+            ).map(([message, count]) => (
+              <p key={message}>
+                {count} · {message}
               </p>
             ))}
           </details>
-          {imported.preview.issues.map((issue, index) => (
-            <Notice
-              key={`${issue.table}:${issue.sourceId}:${index}`}
-              kind="warning"
-              title={`${issue.table} · ${issue.sourceId}: ${issue.message}`}
-            >
-              {issue.sourceValue && <p>Valor original: {issue.sourceValue}</p>}
-            </Notice>
-          ))}
+          <BlockingSummary
+            issues={imported.preview.issues}
+            onShow={(code) => {
+              setFilter(code);
+              setPage(0);
+            }}
+          />
+          {imported.preview.issues
+            .filter(
+              (issue) =>
+                !filter ||
+                issue.code.includes(filter) ||
+                issue.table.includes(filter) ||
+                issue.message.includes(filter),
+            )
+            .slice(0, issueLimit)
+            .map((issue, index) => (
+              <Notice
+                key={`${issue.table}:${issue.sourceId}:${index}`}
+                kind="warning"
+                title={`${issue.table ? `${sourceTableLabels[issue.table] ?? issue.table} nº ${issue.sourceId}` : 'Recorte'}: ${issue.message}`}
+              >
+                {issue.sourceValue && <p>Valor original: {issue.sourceValue}</p>}
+              </Notice>
+            ))}
+          {imported.preview.issues.length > issueLimit && (
+            <Button onClick={() => setIssueLimit(issueLimit + 50)}>Mostrar mais pendências</Button>
+          )}
           <details>
             <summary>
               Conferir ponto e política vigente ({imported.preview.attendanceComparisons.length})
@@ -759,20 +847,67 @@ export function ImportEditor({ id, today }: { id: string; today: string }) {
           </details>
           <details>
             <summary>Comparação por caixa e dia</summary>
-            {imported.preview.days.map((day) => (
-              <p key={`${day.sourceAccountId}:${day.date}`}>
-                Caixa de origem {day.sourceAccountId} · {formatDate(asCalendarDate(day.date)!)} ·
-                Access:{' '}
-                {day.accessDifference === null || day.accessDifference === undefined
-                  ? 'Indisponível'
-                  : formatSignedBrlWire(day.accessDifference)}{' '}
-                · Aplicativo:{' '}
-                {day.appDifference === null || day.appDifference === undefined
-                  ? 'Indisponível'
-                  : formatSignedBrlWire(day.appDifference)}{' '}
-                · {day.completeness}
-              </p>
-            ))}
+            <p>
+              {imported.preview.days.length} caixas/dia ·{' '}
+              {
+                imported.preview.days.filter(
+                  (d) =>
+                    d.accessDifference != null &&
+                    d.appDifference != null &&
+                    d.accessDifference === d.appDifference,
+                ).length
+              }{' '}
+              iguais ·{' '}
+              {
+                imported.preview.days.filter(
+                  (d) =>
+                    d.accessDifference != null &&
+                    d.appDifference != null &&
+                    d.accessDifference !== d.appDifference,
+                ).length
+              }{' '}
+              diferentes ·{' '}
+              {
+                imported.preview.days.filter(
+                  (d) => d.accessDifference == null || d.appDifference == null,
+                ).length
+              }{' '}
+              sem comparação (falta evidência). Os diferentes aparecem primeiro.
+            </p>
+            {[...imported.preview.days]
+              .sort(
+                (a, b) =>
+                  Number(
+                    a.accessDifference == null ||
+                      a.appDifference == null ||
+                      a.accessDifference === a.appDifference,
+                  ) -
+                  Number(
+                    b.accessDifference == null ||
+                      b.appDifference == null ||
+                      b.accessDifference === b.appDifference,
+                  ),
+              )
+              .slice(0, dayLimit)
+              .map((day) => (
+                <p key={`${day.sourceAccountId}:${day.date}`}>
+                  Caixa de origem {day.sourceAccountId} · {formatDate(asCalendarDate(day.date)!)} ·
+                  Access:{' '}
+                  {day.accessDifference === null || day.accessDifference === undefined
+                    ? 'Indisponível'
+                    : formatSignedBrlWire(day.accessDifference)}{' '}
+                  · Aplicativo:{' '}
+                  {day.appDifference === null || day.appDifference === undefined
+                    ? 'Indisponível'
+                    : formatSignedBrlWire(day.appDifference)}{' '}
+                  · {day.completeness}
+                </p>
+              ))}
+            {imported.preview.days.length > dayLimit && (
+              <Button onClick={() => setDayLimit(dayLimit + 120)}>
+                Mostrar mais dias ({imported.preview.days.length - dayLimit} restantes)
+              </Button>
+            )}
           </details>
           <details>
             <summary>Obrigações e destinos desta prévia</summary>
@@ -806,7 +941,17 @@ export function ImportEditor({ id, today }: { id: string; today: string }) {
                 ))}
               </div>
             ))}
-            {imported.preview.historicalPlan.map((plan) => (
+            <p>
+              {Object.entries(
+                imported.preview.historicalPlan.reduce<Record<string, number>>((acc, plan) => {
+                  acc[plan.action] = (acc[plan.action] ?? 0) + 1;
+                  return acc;
+                }, {}),
+              )
+                .map(([action, count]) => `${count} ${actionLabels[action] ?? action}`)
+                .join(' · ') || 'Nenhum histórico incluído.'}
+            </p>
+            {imported.preview.historicalPlan.slice(0, planLimit).map((plan) => (
               <p key={`${plan.table}:${plan.sourceId}`}>
                 {plan.table} · {plan.sourceId} · {plan.action} ·{' '}
                 {entities.accountOptions.find((x) => x.value === plan.accountId)?.label ?? ''} ·{' '}
@@ -817,6 +962,12 @@ export function ImportEditor({ id, today }: { id: string; today: string }) {
                 · {plan.reason}
               </p>
             ))}
+            {imported.preview.historicalPlan.length > planLimit && (
+              <Button onClick={() => setPlanLimit(planLimit + 200)}>
+                Mostrar mais destinos ({imported.preview.historicalPlan.length - planLimit}{' '}
+                restantes)
+              </Button>
+            )}
           </details>
           <details>
             <summary>Versão exata e destinos revisados</summary>
@@ -825,17 +976,33 @@ export function ImportEditor({ id, today }: { id: string; today: string }) {
               {imported.preview.toolVersion} · revisão {imported.mappingRevision} · prévia{' '}
               {imported.preview.id} · estado {imported.preview.targetFingerprint}
             </p>
-            <pre className="whitespace-pre-wrap break-all">
-              {JSON.stringify(
-                {
-                  obrigacoes: imported.preview.openingPlan,
-                  historico: imported.preview.historicalPlan,
-                  exclusoes: imported.preview.explainedIssues,
-                },
-                null,
-                2,
-              )}
-            </pre>
+            <Button
+              onClick={() => {
+                const file = new Blob(
+                  [
+                    JSON.stringify(
+                      {
+                        obrigacoes: imported.preview!.openingPlan,
+                        historico: imported.preview!.historicalPlan,
+                        dias: imported.preview!.days,
+                        exclusoes: imported.preview!.explainedIssues,
+                      },
+                      null,
+                      2,
+                    ),
+                  ],
+                  { type: 'application/json' },
+                );
+                const url = URL.createObjectURL(file);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = 'previa-implantacao.json';
+                link.click();
+                URL.revokeObjectURL(url);
+              }}
+            >
+              Baixar destinos revisados desta prévia
+            </Button>
           </details>
           <label>
             <input
